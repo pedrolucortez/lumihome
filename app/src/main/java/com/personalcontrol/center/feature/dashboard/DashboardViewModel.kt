@@ -18,6 +18,11 @@ import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import com.personalcontrol.center.domain.model.Reminder
 import com.personalcontrol.center.domain.model.ReminderPriority
 import com.personalcontrol.center.integrations.gmail.GmailAlertSnapshot
+import com.personalcontrol.center.feature.redmine.PendingTimerStop
+import com.personalcontrol.center.feature.redmine.RedmineTimerController
+import com.personalcontrol.center.feature.redmine.RedmineTimerMath
+import com.personalcontrol.center.feature.redmine.TimerTarget
+import com.personalcontrol.center.feature.redmine.TimerToggleResult
 import com.personalcontrol.center.integrations.gmail.GmailNotificationBridge
 import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
@@ -31,12 +36,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.ViewModel
 import javax.inject.Inject
-import kotlin.math.ceil
 
 /**
  * Splits visible dashboard widgets evenly into two balanced rows in landscape
@@ -77,6 +82,7 @@ data class DashboardUiState(
     val pomodoro: PomodoroState = PomodoroState(),
     val activeRedmineTimerIssueId: Int? = null,
     val activeRedmineTimerStartedMs: Long? = null,
+    val pendingTimerStop: PendingTimerStop? = null,
     val quickLogRedmineIssue: RedmineIssue? = null,
     val redmineActivities: List<RedmineTimeActivity> = emptyList(),
     val isCharging: Boolean = false,
@@ -87,6 +93,7 @@ private data class DashboardExtras(
     val weather: WeatherSnapshot?,
     val pomodoro: PomodoroState,
     val timer: Pair<Int, Long>?,
+    val pendingTimerStop: PendingTimerStop?,
     val quickLogIssue: RedmineIssue?,
     val isCharging: Boolean,
     val redmineActivities: List<RedmineTimeActivity>,
@@ -105,11 +112,11 @@ class DashboardViewModel @Inject constructor(
     private val pomodoroController: PomodoroController,
     private val idleModeController: IdleModeController,
     private val syncEngine: IntegrationSyncEngine,
+    private val timerController: RedmineTimerController,
 ) : ViewModel() {
 
     private val _showQuickAddReminder = MutableStateFlow(false)
     private val _spotifyFeedback = MutableStateFlow<String?>(null)
-    private val _redmineTimer = MutableStateFlow<Pair<Int, Long>?>(null)
     private val _quickLogIssue = MutableStateFlow<RedmineIssue?>(null)
     private val _redmineActivities = MutableStateFlow<List<RedmineTimeActivity>>(emptyList())
 
@@ -120,12 +127,13 @@ class DashboardViewModel @Inject constructor(
             pomodoroController.state,
         ) { gmail, weather, pomodoro -> Triple(gmail, weather, pomodoro) },
         combine(
-            _redmineTimer.asStateFlow(),
+            timerController.active.map { timer -> timer?.let { it.issueId to it.startedMs } },
+            timerController.pendingStop,
             _quickLogIssue.asStateFlow(),
             idleModeController.isCharging,
             _redmineActivities.asStateFlow(),
-        ) { timer, quickLog, charging, activities ->
-            listOf(timer, quickLog, charging, activities)
+        ) { timer, pendingStop, quickLog, charging, activities ->
+            listOf(timer, pendingStop, quickLog, charging, activities)
         },
     ) { left, right ->
         @Suppress("UNCHECKED_CAST")
@@ -134,9 +142,10 @@ class DashboardViewModel @Inject constructor(
             weather = left.second,
             pomodoro = left.third,
             timer = right[0] as Pair<Int, Long>?,
-            quickLogIssue = right[1] as RedmineIssue?,
-            isCharging = right[2] as Boolean,
-            redmineActivities = right[3] as List<RedmineTimeActivity>,
+            pendingTimerStop = right[1] as PendingTimerStop?,
+            quickLogIssue = right[2] as RedmineIssue?,
+            isCharging = right[3] as Boolean,
+            redmineActivities = right[4] as List<RedmineTimeActivity>,
         )
     }
 
@@ -157,6 +166,7 @@ class DashboardViewModel @Inject constructor(
             pomodoro = extras.pomodoro,
             activeRedmineTimerIssueId = extras.timer?.first,
             activeRedmineTimerStartedMs = extras.timer?.second,
+            pendingTimerStop = extras.pendingTimerStop,
             quickLogRedmineIssue = extras.quickLogIssue,
             redmineActivities = extras.redmineActivities,
             isCharging = extras.isCharging,
@@ -392,21 +402,42 @@ class DashboardViewModel @Inject constructor(
         _quickLogIssue.value = null
     }
 
+    /** ▶/⏹ no card da tarefa: liga o cronômetro, ou abre a confirmação para parar e registrar. */
     fun toggleRedmineTimer(issue: RedmineIssue) {
-        val active = _redmineTimer.value
-        if (active != null && active.first == issue.id) {
-            val elapsedMs = (System.currentTimeMillis() - active.second).coerceAtLeast(1_000L)
-            val rawHours = elapsedMs / 3_600_000.0
-            val roundedHours = (ceil(rawHours * 4.0) / 4.0).coerceAtLeast(0.25)
-            _redmineTimer.value = null
-            logRedmineHours(issue.id, roundedHours, "Cronômetro do painel")
-        } else {
-            _redmineTimer.value = issue.id to System.currentTimeMillis()
-            _quickLogIssue.value = null
-            _spotifyFeedback.value = "Cronômetro iniciado em #${issue.id}"
-            viewModelScope.launch(Dispatchers.IO) {
-                redmineRepository.autoMoveToInProgressIfNew(issue.id)
+        _quickLogIssue.value = null
+        viewModelScope.launch {
+            when (timerController.toggle(TimerTarget(issue.id, issue.subject))) {
+                TimerToggleResult.STARTED -> _spotifyFeedback.value = "Cronômetro iniciado em #${issue.id}"
+                TimerToggleResult.STOP_REQUESTED, TimerToggleResult.SWITCH_REQUESTED -> ensureRedmineActivities()
             }
+        }
+    }
+
+    fun confirmTimerStop(hours: Double, activityId: Int?) {
+        val issueId = timerController.pendingStop.value?.timer?.issueId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            timerController.confirmStop(hours, activityId)
+                .onSuccess { _spotifyFeedback.value = "+${RedmineTimerMath.formatHours(hours)}h registradas em #$issueId" }
+                .onFailure { err ->
+                    _spotifyFeedback.value = (err.message ?: "Erro ao registrar horas no Redmine") +
+                        " — o cronômetro continua ligado"
+                }
+        }
+    }
+
+    fun discardTimerStop() {
+        viewModelScope.launch(Dispatchers.IO) {
+            timerController.discardStop()
+            _spotifyFeedback.value = "Cronômetro descartado"
+        }
+    }
+
+    fun cancelTimerStop() = timerController.cancelStop()
+
+    private fun ensureRedmineActivities() {
+        if (_redmineActivities.value.isNotEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            redmineRepository.fetchTimeEntryActivities().onSuccess { _redmineActivities.value = it }
         }
     }
 

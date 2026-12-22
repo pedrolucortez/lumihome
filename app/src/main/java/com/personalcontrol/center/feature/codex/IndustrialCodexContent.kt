@@ -53,6 +53,7 @@ fun IndustrialCodexContent(
 ) {
     val summary = state.summary
     val isConnected = summary.source != CodexDataSource.UNAVAILABLE
+    val hasTime = isConnected && summary.hasTimeUsage
     val dailyPct = (summary.dailyPercent * 100f).toInt()
     val weeklyPct = (summary.weeklyPercent * 100f).toInt()
     val tokenProgress = if (summary.dailyTokenGoal > 0L) {
@@ -110,17 +111,17 @@ fun IndustrialCodexContent(
         ) {
             IndustrialMetricCard(
                 label = "LIMITE ${TimeFormatters.formatMinutesAsHours(summary.dailyLimitMinutes).uppercase()}",
-                value = if (isConnected) "$dailyPct%" else "—",
+                value = if (hasTime) "$dailyPct%" else "—",
                 valueColor = IndustrialColors.Orange,
-                progress = if (isConnected) summary.dailyPercent else 0f,
+                progress = if (hasTime) summary.dailyPercent else 0f,
                 barColor = IndustrialColors.Orange,
                 modifier = Modifier.weight(1f),
             )
             IndustrialMetricCard(
                 label = "LIMITE SEMANAL",
-                value = if (isConnected) "$weeklyPct%" else "—",
+                value = if (hasTime) "$weeklyPct%" else "—",
                 valueColor = IndustrialColors.Gold,
-                progress = if (isConnected) summary.weeklyPercent else 0f,
+                progress = if (hasTime) summary.weeklyPercent else 0f,
                 barColor = IndustrialColors.Gold,
                 modifier = Modifier.weight(1f),
             )

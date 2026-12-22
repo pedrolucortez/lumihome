@@ -1,10 +1,13 @@
 package com.personalcontrol.center.integrations.redmine
 
+import com.personalcontrol.center.core.common.NotificationTonePlayer
+import com.personalcontrol.center.core.common.SoundEvent
 import com.personalcontrol.center.core.database.RedmineDao
 import com.personalcontrol.center.core.database.RedmineIssueEntity
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
 import com.personalcontrol.center.core.security.CredentialKeys
 import com.personalcontrol.center.core.security.SecureCredentialStore
+import com.personalcontrol.center.domain.model.RedmineClosedIssue
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -160,6 +163,7 @@ data class RedmineIssueDto(
     @SerialName("due_date") val dueDate: String? = null,
     @SerialName("created_on") val createdOn: String? = null,
     @SerialName("updated_on") val updatedOn: String? = null,
+    @SerialName("closed_on") val closedOn: String? = null,
     @SerialName("estimated_hours") val estimatedHours: Double? = null,
     @SerialName("spent_hours") val spentHours: Double? = null,
     @SerialName("done_ratio") val doneRatio: Int = 0,
@@ -462,6 +466,7 @@ class RedmineApiClient @Inject constructor(
     private val credentials: SecureCredentialStore,
     private val redmineDao: RedmineDao,
     private val preferencesDataStore: UserPreferencesDataStore,
+    private val tonePlayer: NotificationTonePlayer,
 ) {
     @Volatile
     private var cachedUserId: Int? = null
@@ -553,6 +558,8 @@ class RedmineApiClient @Inject constructor(
         val targetSprintId = selectedVersion?.id ?: preferredVersionId
         val now = System.currentTimeMillis()
         val previousById = redmineDao.getAllSnapshot().associateBy { it.id }
+        // Sprint que o quadro mostrava antes deste sync (persistido; sobrevive a reinício do processo).
+        val previousBoardName = prefs.redmineActiveSprintName
         if (forceFull || needsDiscovery || now - lastWatchedMs >= SLOW_TTL_MS) {
             cachedWatchedIssues = fetchWatchedOpenIssues(baseUrl, apiKey)
             lastWatchedMs = now
@@ -579,6 +586,23 @@ class RedmineApiClient @Inject constructor(
                 hasUnreadActivity = isUnread,
                 isWatchedByMe = dto.id in watchedIds,
             )
+        }
+
+        /**
+         * Grava o quadro e toca o som se apareceu alguma tarefa que não estava no sync anterior.
+         * Não toca no primeiro sync nem quando o quadro mudou (troca de sprint), pois nesses
+         * casos todas as tarefas pareceriam "novas".
+         */
+        suspend fun commitBoard(issues: Collection<RedmineIssueDto>, boardName: String?) {
+            redmineDao.replaceAllIssues(issues.map(::buildEntity))
+            val boardWasKnown = previousById.isNotEmpty() || previousBoardName != null
+            val sameBoard = previousBoardName == boardName
+            val newIssues = issues.filter { it.id !in previousById }
+            if (boardWasKnown && sameBoard && newIssues.isNotEmpty()) {
+                // Tarefa urgente tem som próprio, para dar para distinguir sem olhar a tela.
+                val hasUrgent = newIssues.any { RedmineMapper.priorityWeight(it.priority.name) >= 4 }
+                tonePlayer.play(if (hasUrgent) SoundEvent.URGENT_TASK else SoundEvent.NEW_TASK)
+            }
         }
 
         if (targetSprintId != null) {
@@ -635,7 +659,7 @@ class RedmineApiClient @Inject constructor(
             val merged = LinkedHashMap<Int, RedmineIssueDto>()
             allOpen.forEach { merged[it.id] = it }
             watchedIssues.forEach { merged.putIfAbsent(it.id, it) }
-            redmineDao.replaceAllIssues(merged.values.map(::buildEntity))
+            commitBoard(merged.values, sprintName)
         } else {
             val response = httpClient.get("$baseUrl/issues.json") {
                 header("X-Redmine-API-Key", apiKey)
@@ -654,7 +678,7 @@ class RedmineApiClient @Inject constructor(
             val merged = LinkedHashMap<Int, RedmineIssueDto>()
             response.body<RedmineIssuesResponse>().issues.forEach { merged[it.id] = it }
             watchedIssues.forEach { merged.putIfAbsent(it.id, it) }
-            redmineDao.replaceAllIssues(merged.values.map(::buildEntity))
+            commitBoard(merged.values, null)
         }
 
         // Sync logged hours for today & current week (never fail issue sync if restricted).
@@ -676,6 +700,41 @@ class RedmineApiClient @Inject constructor(
                 preferencesDataStore.setRedmineLoggedHours(todayH, weekH)
             }
         }
+    }
+
+    /**
+     * Tarefas atribuídas ao usuário que foram concluídas hoje (data local do aparelho).
+     *
+     * O filtro do servidor usa `updated_on` (suportado em qualquer versão do Redmine) com folga de
+     * um dia; a data exata é conferida aqui pelo campo `closed_on` (ou `updated_on` como reserva).
+     */
+    suspend fun fetchClosedToday(): Result<List<RedmineClosedIssue>> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val response = httpClient.get("$baseUrl/issues.json") {
+            header("X-Redmine-API-Key", apiKey)
+            parameter("status_id", "closed")
+            parameter("assigned_to_id", "me")
+            parameter("updated_on", ">=${today.minusDays(1)}")
+            parameter("sort", "updated_on:desc")
+            parameter("limit", 100)
+        }
+        if (!response.status.isSuccess()) {
+            error("Redmine HTTP ${response.status.value}")
+        }
+        response.body<RedmineIssuesResponse>().issues
+            .mapNotNull { dto ->
+                val closedMs = RedmineMapper.parseDateMs(dto.closedOn ?: dto.updatedOn) ?: return@mapNotNull null
+                if (Instant.ofEpochMilli(closedMs).atZone(zone).toLocalDate() != today) return@mapNotNull null
+                RedmineClosedIssue(
+                    id = dto.id,
+                    subject = dto.subject,
+                    projectName = dto.project.name,
+                    closedAtMs = closedMs,
+                )
+            }
+            .sortedByDescending { it.closedAtMs }
     }
 
     suspend fun fetchIssueDetail(issueId: Int): Result<RedmineIssueEntity> = runCatching {

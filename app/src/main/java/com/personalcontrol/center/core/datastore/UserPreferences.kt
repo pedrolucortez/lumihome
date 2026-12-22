@@ -1,6 +1,8 @@
 package com.personalcontrol.center.core.datastore
 
 import com.personalcontrol.center.core.common.ServiceType
+import com.personalcontrol.center.core.common.SoundEvent
+import com.personalcontrol.center.core.common.TonePreset
 
 enum class AppThemeStyle(val label: String) {
     INDUSTRIAL_OLED("Industrial OLED"),
@@ -13,10 +15,16 @@ enum class BrightnessMode(val label: String) {
     NIGHT_DIM("Noturno"),
 }
 
+/**
+ * Fator aplicado ao tamanho de TODAS as fontes do app.
+ *
+ * Os nomes ORIGINAL e LARGE são novos de propósito: o seletor antigo (COMPACT/COMFORTABLE) não tinha
+ * efeito algum, e um valor antigo salvo volta para o padrão em vez de travar as fontes pequenas.
+ */
 enum class UiScale(val label: String, val factor: Float) {
-    COMPACT("Compacto", 0.92f),
-    STANDARD("Padrão", 1.0f),
-    COMFORTABLE("Confortável", 1.08f),
+    ORIGINAL("Original", 1.0f),
+    STANDARD("Padrão", 1.2f),
+    LARGE("Grande", 1.4f),
 }
 
 data class UserPreferences(
@@ -60,7 +68,15 @@ data class UserPreferences(
     val endOfDayHour: Int = 17,
     val endOfDayMinute: Int = 45,
     val endOfDayDismissedDate: String? = null,
+    /** Tom escolhido por evento; o que não estiver aqui usa [SoundEvent.defaultTone]. */
+    val soundTones: Map<SoundEvent, TonePreset> = emptyMap(),
+    /** Cronômetro de tarefa do Redmine em andamento (persistido para sobreviver ao app fechar). */
+    val redmineTimerIssueId: Int? = null,
+    val redmineTimerSubject: String? = null,
+    val redmineTimerStartedMs: Long? = null,
 ) {
+    fun toneFor(event: SoundEvent): TonePreset = soundTones[event] ?: event.defaultTone
+
     companion object {
         val DEFAULT_SYNC_INTERVALS: Map<ServiceType, Int> = mapOf(
             ServiceType.SPOTIFY to 8,

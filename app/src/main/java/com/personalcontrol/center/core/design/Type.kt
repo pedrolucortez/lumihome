@@ -4,9 +4,20 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
+/**
+ * O estilo-base do Material (bodyLarge: 16sp com linha de 24sp) é herdado por todo `Text` que só
+ * troca o `fontSize` — ou seja, quase todos os rótulos do app. Em fonte "Grande" essa linha fixa
+ * vira ~34dp dentro de pílulas e cartões de altura fixa: o texto desalinha e é cortado. Com a altura
+ * de linha proporcional à fonte (em), o texto acompanha o tamanho que o próprio Text define.
+ */
+private val MaterialDefaults = Typography()
+
 val StandByTypography = Typography(
+    bodyLarge = MaterialDefaults.bodyLarge.copy(lineHeight = 1.3.em),
+    labelLarge = MaterialDefaults.labelLarge.copy(lineHeight = 1.3.em),
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,

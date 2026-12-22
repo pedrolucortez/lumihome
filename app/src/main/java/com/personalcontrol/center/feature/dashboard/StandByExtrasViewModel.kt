@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
 import com.personalcontrol.center.data.repository.RedmineRepository
 import com.personalcontrol.center.data.repository.ReminderRepository
+import com.personalcontrol.center.domain.model.RedmineClosedIssue
 import com.personalcontrol.center.domain.model.RedmineIssue
 import com.personalcontrol.center.domain.model.Reminder
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,12 +20,20 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
 data class StandByExtrasUiState(
     val feedback: String? = null,
+)
+
+/** Tarefas concluídas hoje no Redmine, carregadas ao abrir o checklist de fim do dia. */
+data class ClosedTodayState(
+    val isLoading: Boolean = false,
+    val issues: List<RedmineClosedIssue> = emptyList(),
+    val hasError: Boolean = false,
 )
 
 @HiltViewModel
@@ -40,6 +49,9 @@ class StandByExtrasViewModel @Inject constructor(
     private val _scratchpad = MutableStateFlow("")
     val scratchpad: StateFlow<String> = _scratchpad.asStateFlow()
 
+    private val _closedToday = MutableStateFlow(ClosedTodayState())
+    val closedToday: StateFlow<ClosedTodayState> = _closedToday.asStateFlow()
+
     val uiState: StateFlow<StandByExtrasUiState> = _feedback
         .map { StandByExtrasUiState(feedback = it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), StandByExtrasUiState())
@@ -54,6 +66,16 @@ class StandByExtrasViewModel @Inject constructor(
 
     fun clearFeedback() {
         _feedback.value = null
+    }
+
+    /** Busca no Redmine as tarefas concluídas hoje; mantém a lista anterior enquanto recarrega. */
+    fun loadClosedToday() {
+        viewModelScope.launch {
+            _closedToday.update { it.copy(isLoading = true, hasError = false) }
+            redmineRepository.fetchClosedToday()
+                .onSuccess { list -> _closedToday.value = ClosedTodayState(issues = list) }
+                .onFailure { _closedToday.update { it.copy(isLoading = false, hasError = true) } }
+        }
     }
 
     // ---------------- Scratchpad ----------------

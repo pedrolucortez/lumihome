@@ -42,10 +42,12 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -90,6 +92,7 @@ import com.personalcontrol.center.core.design.StandByFilterPill
 import com.personalcontrol.center.core.design.StandByTypography
 import com.personalcontrol.center.core.design.StandByWidgetCard
 import com.personalcontrol.center.core.design.StatusPill
+import com.personalcontrol.center.core.design.UnscaledFonts
 import com.personalcontrol.center.domain.model.RedmineIssueDetail
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import com.personalcontrol.center.integrations.redmine.RedmineSprintResolver
@@ -102,6 +105,19 @@ fun RedmineDetailScreen(
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
     viewModel: RedmineDetailViewModel = hiltViewModel(),
+) {
+    // Esta tela tem tamanhos de fonte próprios, então não recebe a escala global do app.
+    UnscaledFonts {
+        RedmineDetailScreenContent(initialIssueId, onOpenSettings, onBack, viewModel)
+    }
+}
+
+@Composable
+private fun RedmineDetailScreenContent(
+    initialIssueId: Int?,
+    onOpenSettings: () -> Unit,
+    onBack: () -> Unit,
+    viewModel: RedmineDetailViewModel,
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -276,6 +292,15 @@ private fun RenderActiveRedmineDialog(
 ) {
     val context = LocalContext.current
     val activeIssue = state.selectedIssue
+    state.pendingTimerStop?.let { pending ->
+        RedmineTimerStopDialog(
+            pending = pending,
+            activities = state.timeActivities,
+            onLog = viewModel::confirmTimerStop,
+            onDiscard = viewModel::discardTimerStop,
+            onContinue = viewModel::cancelTimerStop,
+        )
+    }
     when (val dialog = state.activeDialog) {
         RedmineDetailDialog.Status -> activeIssue?.let { issue ->
             UpdateStatusDialog(
@@ -541,6 +566,7 @@ private fun RedmineDetailColumn(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val detailState by viewModel.uiState.collectAsStateWithLifecycle()
     StandByWidgetCard(modifier = modifier, accentColor = accent) {
         if (issue == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -553,7 +579,7 @@ private fun RedmineDetailColumn(
                     Text("Conecte sua instância Redmine", style = StandByTypography.titleMedium)
                     Text(
                         "Informe a URL HTTPS e sua API Key pessoal em Ajustes para sincronizar tarefas, subtarefas, comentários e registro de horas.",
-                        style = StandByTypography.bodySmall,
+                        style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp),
                         color = StandByColors.TextSecondary,
                     )
                     Button(
@@ -567,144 +593,151 @@ private fun RedmineDetailColumn(
             }
         } else {
             val overdue = issue.isOverdue(nowMs)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                StatusPill(text = "#${issue.id}", color = accent)
-                StatusPill(text = issue.statusName, color = StandByColors.DotAccent)
-                StatusPill(
-                    text = issue.priorityName,
-                    color = if (issue.isUrgent || overdue) StandByColors.MuseAccent else StandByColors.TextSecondary,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "${issue.doneRatio}%",
-                    style = StandByTypography.labelMedium,
-                    color = accent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(accent.copy(alpha = 0.14f))
-                        .clickable { viewModel.openDoneRatioDialog() }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            Spacer(modifier = Modifier.height(5.dp))
-            Text(issue.subject, style = StandByTypography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(modifier = Modifier.height(4.dp))
-            LinearProgressIndicator(
-                progress = { (issue.doneRatio / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                color = accent,
-                trackColor = StandByColors.SurfaceElevated,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-            ) {
-                if (!issue.versionName.isNullOrBlank()) {
-                    val vLabel = RedmineSprintResolver.shortSprintLabel(issue.versionName) ?: issue.versionName
-                    val displayLabel = if (vLabel.startsWith("Sprint", ignoreCase = true)) vLabel else "Sprint: $vLabel"
-                    Text(displayLabel, style = StandByTypography.labelSmall, color = accent)
-                }
-                Text("Proj.: ${issue.projectName}", style = StandByTypography.labelSmall, color = StandByColors.TextSecondary)
-                Text(
-                    text = "Resp.: ${issue.assignedToName ?: "—"}",
-                    style = StandByTypography.labelSmall,
-                    color = StandByColors.DotAccent,
-                    modifier = Modifier.clickable { viewModel.openReassignDialog(issue.projectId) },
-                )
-                Text("Autor: ${issue.authorName ?: "—"}", style = StandByTypography.labelSmall, color = StandByColors.TextTertiary)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)) {
-                Text(
-                    "Prazo: ${issue.dueDateMs?.let(TimeFormatters::formatShortDate) ?: "—"}",
-                    style = StandByTypography.labelSmall,
-                    color = if (overdue) accent else StandByColors.TextSecondary,
-                )
-                Text("Est.: ${issue.estimatedHours?.let { "${it}h" } ?: "—"}", style = StandByTypography.labelSmall, color = StandByColors.TextSecondary)
-                Text("Reg.: ${issue.spentHours?.let { "${it}h" } ?: "—"}", style = StandByTypography.labelSmall, color = StandByColors.TextSecondary)
-            }
-
+            // Cabeçalho e descrição rolam juntos; só a barra de ações (abaixo) fica fixa.
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(StandByColors.SurfaceSecondary)
-                    .padding(9.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Descrição", style = StandByTypography.labelSmall, color = accent)
-                Text(
-                    text = issue.description.ifBlank { "Sem descrição registrada." },
-                    style = StandByTypography.bodySmall,
-                    color = StandByColors.TextPrimary,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusPill(text = "#${issue.id}", color = accent, fontSize = 13.sp)
+                    StatusPill(text = issue.statusName, color = StandByColors.DotAccent, fontSize = 13.sp)
+                    StatusPill(
+                        text = issue.priorityName,
+                        color = if (issue.isUrgent || overdue) StandByColors.MuseAccent else StandByColors.TextSecondary,
+                        fontSize = 13.sp,
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "${issue.doneRatio}%",
+                        style = StandByTypography.labelMedium.copy(fontSize = 16.sp),
+                        color = accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(accent.copy(alpha = 0.14f))
+                            .clickable { viewModel.openDoneRatioDialog() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(issue.subject, style = StandByTypography.titleMedium.copy(fontSize = 22.sp, lineHeight = 27.sp))
+                Spacer(modifier = Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { (issue.doneRatio / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                    color = accent,
+                    trackColor = StandByColors.SurfaceElevated,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                 )
-                if (issue.customFields.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text("Campos personalizados", style = StandByTypography.labelSmall, color = StandByColors.CodexAccent)
-                    issue.customFields.forEach { field ->
-                        Text(
-                            text = "${field.name}: ${field.value}",
-                            style = StandByTypography.bodySmall,
-                            color = StandByColors.TextSecondary,
-                        )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    if (!issue.versionName.isNullOrBlank()) {
+                        val vLabel = RedmineSprintResolver.shortSprintLabel(issue.versionName) ?: issue.versionName
+                        val displayLabel = if (vLabel.startsWith("Sprint", ignoreCase = true)) vLabel else "Sprint: $vLabel"
+                        Text(displayLabel, style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = accent)
                     }
+                    Text("Proj.: ${issue.projectName}", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.TextSecondary)
+                    Text(
+                        text = "Resp.: ${issue.assignedToName ?: "—"}",
+                        style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp),
+                        color = StandByColors.DotAccent,
+                        modifier = Modifier.clickable { viewModel.openReassignDialog(issue.projectId) },
+                    )
+                    Text("Autor: ${issue.authorName ?: "—"}", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.TextTertiary)
                 }
-                if (issue.subtasks.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text("Subtarefas / Etapas (${issue.subtasks.size})", style = StandByTypography.labelSmall, color = StandByColors.DotAccent)
-                    issue.subtasks.forEach { sub ->
-                        Text(
-                            text = "• #${sub.id} ${sub.subject}",
-                            style = StandByTypography.bodySmall,
-                            color = StandByColors.TextSecondary,
-                            modifier = Modifier.clickable { viewModel.openRelatedIssue(sub.id) },
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)) {
+                    Text(
+                        "Prazo: ${issue.dueDateMs?.let(TimeFormatters::formatShortDate) ?: "—"}",
+                        style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp),
+                        color = if (overdue) accent else StandByColors.TextSecondary,
+                    )
+                    Text("Est.: ${issue.estimatedHours?.let { "${it}h" } ?: "—"}", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.TextSecondary)
+                    Text("Reg.: ${issue.spentHours?.let { "${it}h" } ?: "—"}", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.TextSecondary)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(StandByColors.SurfaceSecondary)
+                        .padding(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("Descrição", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = accent)
+                    Text(
+                        text = issue.description.ifBlank { "Sem descrição registrada." },
+                        style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp),
+                        color = StandByColors.TextPrimary,
+                    )
+                    if (issue.customFields.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("Campos personalizados", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.CodexAccent)
+                        issue.customFields.forEach { field ->
+                            Text(
+                                text = "${field.name}: ${field.value}",
+                                style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp),
+                                color = StandByColors.TextSecondary,
+                            )
+                        }
                     }
-                }
-                if (issue.relations.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text("Relacionadas (${issue.relations.size})", style = StandByTypography.labelSmall, color = StandByColors.RemindersAccent)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        issue.relations.forEach { rel ->
-                            SmallPillAction("${rel.label} #${rel.relatedIssueId}", Icons.Rounded.Link, StandByColors.RemindersAccent) {
-                                viewModel.openRelatedIssue(rel.relatedIssueId)
+                    if (issue.subtasks.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("Subtarefas / Etapas (${issue.subtasks.size})", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.DotAccent)
+                        issue.subtasks.forEach { sub ->
+                            Text(
+                                text = "• #${sub.id} ${sub.subject}",
+                                style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp),
+                                color = StandByColors.TextSecondary,
+                                modifier = Modifier.clickable { viewModel.openRelatedIssue(sub.id) },
+                            )
+                        }
+                    }
+                    if (issue.relations.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("Relacionadas (${issue.relations.size})", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.RemindersAccent)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            issue.relations.forEach { rel ->
+                                SmallPillAction("${rel.label} #${rel.relatedIssueId}", Icons.Rounded.Link, StandByColors.RemindersAccent, large = true) {
+                                    viewModel.openRelatedIssue(rel.relatedIssueId)
+                                }
                             }
                         }
                     }
-                }
-                if (issue.attachments.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text("Anexos (${issue.attachments.size})", style = StandByTypography.labelSmall, color = StandByColors.MuseAccent)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        issue.attachments.forEach { att ->
-                            SmallPillAction(att.filename.take(18), Icons.Rounded.AttachFile, StandByColors.MuseAccent) {
-                                viewModel.openAttachment(att)
+                    if (issue.attachments.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("Anexos (${issue.attachments.size})", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.MuseAccent)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            issue.attachments.forEach { att ->
+                                SmallPillAction(att.filename.take(18), Icons.Rounded.AttachFile, StandByColors.MuseAccent, large = true) {
+                                    viewModel.openAttachment(att)
+                                }
                             }
                         }
                     }
-                }
-                if (issue.journals.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text("Histórico / Comentários (${issue.journals.size})", style = StandByTypography.labelSmall, color = StandByColors.MuseAccent)
-                    issue.journals.take(8).forEach { j ->
-                        Text(
-                            text = "${j.author}: ${j.notes}",
-                            style = StandByTypography.bodySmall,
-                            color = StandByColors.TextSecondary,
-                        )
+                    if (issue.journals.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("Histórico / Comentários (${issue.journals.size})", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = StandByColors.MuseAccent)
+                        issue.journals.take(8).forEach { j ->
+                            Text(
+                                text = "${j.author}: ${j.notes}",
+                                style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp),
+                                color = StandByColors.TextSecondary,
+                            )
+                        }
                     }
                 }
             }
@@ -714,15 +747,30 @@ private fun RedmineDetailColumn(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SmallPillAction("Status", Icons.Rounded.SwapHoriz, StandByColors.DotAccent, viewModel::openStatusDialog)
-                SmallPillAction("Horas", Icons.Rounded.Schedule, StandByColors.RemindersAccent, viewModel::openTimeDialog)
-                SmallPillAction("Comentar", Icons.AutoMirrored.Rounded.Comment, StandByColors.MuseAccent, viewModel::openCommentDialog)
-                SmallPillAction("Atribuir", Icons.Rounded.Person, StandByColors.CodexAccent) { viewModel.openReassignDialog(issue.projectId) }
-                SmallPillAction("IA", Icons.Rounded.AutoAwesome, Color(0xFF10A37F), viewModel::openAiAnalyzeDialog)
-                SmallPillAction("Subtarefa", Icons.Rounded.Add, StandByColors.TextSecondary, viewModel::openCreateIssueDialog)
+                val timerHere = detailState.activeTimer?.takeIf { it.issueId == issue.id }
+                val timerNow = rememberTimerNowMs(active = timerHere != null)
+                if (timerHere != null) {
+                    SmallPillAction(
+                        label = "Parar ${RedmineTimerMath.formatElapsed(timerNow - timerHere.startedMs)}",
+                        icon = Icons.Rounded.Stop,
+                        accent = StandByColors.Danger,
+                        large = true,
+                        onClick = { viewModel.toggleTimer(issue) },
+                    )
+                } else {
+                    SmallPillAction("Iniciar", Icons.Rounded.PlayArrow, StandByColors.Success, large = true) {
+                        viewModel.toggleTimer(issue)
+                    }
+                }
+                SmallPillAction("Status", Icons.Rounded.SwapHoriz, StandByColors.DotAccent, large = true, onClick = viewModel::openStatusDialog)
+                SmallPillAction("Horas", Icons.Rounded.Schedule, StandByColors.RemindersAccent, large = true, onClick = viewModel::openTimeDialog)
+                SmallPillAction("Comentar", Icons.AutoMirrored.Rounded.Comment, StandByColors.MuseAccent, large = true, onClick = viewModel::openCommentDialog)
+                SmallPillAction("Atribuir", Icons.Rounded.Person, StandByColors.CodexAccent, large = true) { viewModel.openReassignDialog(issue.projectId) }
+                SmallPillAction("IA", Icons.Rounded.AutoAwesome, Color(0xFF10A37F), large = true, onClick = viewModel::openAiAnalyzeDialog)
+                SmallPillAction("Subtarefa", Icons.Rounded.Add, StandByColors.TextSecondary, large = true, onClick = viewModel::openCreateIssueDialog)
                 val validUrl = issue.issueUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 if (validUrl != null) {
-                    SmallPillAction("Abrir", Icons.AutoMirrored.Rounded.OpenInNew, accent) {
+                    SmallPillAction("Abrir", Icons.AutoMirrored.Rounded.OpenInNew, accent, large = true) {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(validUrl))) }
                     }
                 }
@@ -736,6 +784,7 @@ private fun SmallPillAction(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     accent: Color,
+    large: Boolean = false,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -743,17 +792,17 @@ private fun SmallPillAction(
         color = accent.copy(alpha = 0.14f),
         border = BorderStroke(0.7.dp, accent.copy(alpha = 0.35f)),
         modifier = Modifier
-            .height(26.dp)
+            .height(if (large) 42.dp else 26.dp)
             .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp),
+            modifier = Modifier.padding(horizontal = if (large) 16.dp else 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (large) 6.dp else 4.dp),
         ) {
-            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(12.dp))
-            Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(if (large) 20.dp else 12.dp))
+            Text(label, fontSize = if (large) 17.sp else 12.5.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
         }
     }
 }

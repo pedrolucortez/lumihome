@@ -2,7 +2,6 @@ package com.personalcontrol.center.data.repository
 
 import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.core.database.CodexDao
-import com.personalcontrol.center.core.database.CodexUsageEntity
 import com.personalcontrol.center.core.database.DotDao
 import com.personalcontrol.center.core.database.MuseDao
 import com.personalcontrol.center.core.database.SyncStatusDao
@@ -17,13 +16,11 @@ import com.personalcontrol.center.domain.model.MuseAlert
 import com.personalcontrol.center.domain.model.ServiceSyncStatus
 import com.personalcontrol.center.domain.model.WidgetOverviewItem
 import com.personalcontrol.center.integrations.codex.CodexJsonlParser
+import com.personalcontrol.center.integrations.codex.CodexUsageRecalculator
 import com.personalcontrol.center.integrations.dot.ChatGptExportParser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import java.time.LocalDate
-import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -71,6 +68,7 @@ class WidgetOverviewRepository @Inject constructor(
 class CodexRepository @Inject constructor(
     private val codexDao: CodexDao,
     private val preferencesDataStore: UserPreferencesDataStore,
+    private val recalculator: CodexUsageRecalculator,
 ) {
     fun observeSummary(): Flow<CodexUsageSummary> = combine(
         codexDao.observeUsage(),
@@ -129,52 +127,8 @@ class CodexRepository @Inject constructor(
         val parsed = CodexJsonlParser.parseSession(fileName, content)
             ?: error("Nenhum evento válido encontrado em $fileName.")
         codexDao.upsertExecutions(listOf(parsed))
-        recalculateLocalAggregates()
+        recalculator.recalculate()
         1
-    }
-
-    private suspend fun recalculateLocalAggregates() {
-        val executions = codexDao.observeExecutions(limit = 500).first()
-        val now = System.currentTimeMillis()
-        val zone = ZoneId.systemDefault()
-        val startOfToday = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-        val startOfWeek = LocalDate.now(zone).minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
-        val prefs = preferencesDataStore.preferences.first()
-
-        val dailyExecs = executions.filter { it.startedAt >= startOfToday }
-        val weeklyExecs = executions.filter { it.startedAt >= startOfWeek }
-
-        val dailyMinutes = dailyExecs.sumOf { it.durationSeconds } / 60
-        val weeklyMinutes = weeklyExecs.sumOf { it.durationSeconds } / 60
-        val dailyTokens = dailyExecs.sumOf { (it.inputTokens ?: 0L) + (it.outputTokens ?: 0L) }
-        val weeklyTokens = weeklyExecs.sumOf { (it.inputTokens ?: 0L) + (it.outputTokens ?: 0L) }
-
-        codexDao.upsertUsage(
-            listOf(
-                CodexUsageEntity(
-                    id = "DAILY",
-                    periodType = "DAILY",
-                    usedMinutes = dailyMinutes,
-                    limitMinutes = prefs.codexDailyLimitMinutes,
-                    tokensUsed = dailyTokens,
-                    tokenLimit = prefs.codexDailyTokenGoal,
-                    costUsd = null,
-                    sourceType = "LOCAL_JSONL",
-                    updatedAt = now,
-                ),
-                CodexUsageEntity(
-                    id = "WEEKLY",
-                    periodType = "WEEKLY",
-                    usedMinutes = weeklyMinutes,
-                    limitMinutes = prefs.codexWeeklyLimitMinutes,
-                    tokensUsed = weeklyTokens,
-                    tokenLimit = prefs.codexWeeklyTokenGoal,
-                    costUsd = null,
-                    sourceType = "LOCAL_JSONL",
-                    updatedAt = now,
-                ),
-            ),
-        )
     }
 }
 

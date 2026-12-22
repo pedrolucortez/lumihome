@@ -13,6 +13,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.personalcontrol.center.core.common.ServiceType
+import com.personalcontrol.center.core.common.SoundEvent
+import com.personalcontrol.center.core.common.TonePreset
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -85,6 +87,13 @@ class UserPreferencesDataStore @Inject constructor(
             endOfDayHour = prefs[Keys.END_OF_DAY_HOUR] ?: 17,
             endOfDayMinute = prefs[Keys.END_OF_DAY_MINUTE] ?: 45,
             endOfDayDismissedDate = prefs[Keys.END_OF_DAY_DISMISSED],
+            soundTones = SoundEvent.entries.mapNotNull { event ->
+                val saved = prefs[Keys.soundToneKey(event)] ?: return@mapNotNull null
+                TonePreset.entries.firstOrNull { it.name == saved }?.let { event to it }
+            }.toMap(),
+            redmineTimerIssueId = prefs[Keys.REDMINE_TIMER_ISSUE_ID],
+            redmineTimerSubject = prefs[Keys.REDMINE_TIMER_SUBJECT],
+            redmineTimerStartedMs = prefs[Keys.REDMINE_TIMER_STARTED_MS],
         )
     }
 
@@ -232,7 +241,27 @@ class UserPreferencesDataStore @Inject constructor(
         it[Keys.END_OF_DAY_DISMISSED] = isoDate
     }
 
+    suspend fun setSoundTone(event: SoundEvent, tone: TonePreset) = context.userPrefsDataStore.edit {
+        it[Keys.soundToneKey(event)] = tone.name
+    }
+
+    suspend fun setRedmineTimer(issueId: Int, subject: String, startedMs: Long) =
+        context.userPrefsDataStore.edit {
+            it[Keys.REDMINE_TIMER_ISSUE_ID] = issueId
+            it[Keys.REDMINE_TIMER_SUBJECT] = subject.take(200)
+            it[Keys.REDMINE_TIMER_STARTED_MS] = startedMs
+        }
+
+    suspend fun clearRedmineTimer() = context.userPrefsDataStore.edit {
+        it.remove(Keys.REDMINE_TIMER_ISSUE_ID)
+        it.remove(Keys.REDMINE_TIMER_SUBJECT)
+        it.remove(Keys.REDMINE_TIMER_STARTED_MS)
+    }
+
     private object Keys {
+        val REDMINE_TIMER_ISSUE_ID = intPreferencesKey("redmine_timer_issue_id")
+        val REDMINE_TIMER_SUBJECT = stringPreferencesKey("redmine_timer_subject")
+        val REDMINE_TIMER_STARTED_MS = longPreferencesKey("redmine_timer_started_ms")
         val SCRATCHPAD_TEXT = stringPreferencesKey("scratchpad_text")
         val AUTO_WORK_NIGHT = booleanPreferencesKey("auto_work_night_mode")
         val END_OF_DAY_HOUR = intPreferencesKey("end_of_day_hour")
@@ -268,6 +297,9 @@ class UserPreferencesDataStore @Inject constructor(
         val REDMINE_DAILY_HOURS_GOAL = doublePreferencesKey("redmine_daily_hours_goal")
         val MUSE_MODEL = stringPreferencesKey("muse_model")
         val DOT_MODEL = stringPreferencesKey("dot_model")
+
+        fun soundToneKey(event: SoundEvent) =
+            stringPreferencesKey("sound_tone_${event.name.lowercase()}")
 
         fun syncIntervalKey(service: ServiceType) =
             intPreferencesKey("sync_interval_${service.name.lowercase()}")

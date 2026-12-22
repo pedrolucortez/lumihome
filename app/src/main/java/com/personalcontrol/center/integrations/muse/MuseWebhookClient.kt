@@ -1,5 +1,7 @@
 package com.personalcontrol.center.integrations.muse
 
+import com.personalcontrol.center.core.common.NotificationTonePlayer
+import com.personalcontrol.center.core.common.SoundEvent
 import com.personalcontrol.center.core.database.MuseAlertEntity
 import com.personalcontrol.center.core.database.MuseDao
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
@@ -35,6 +37,7 @@ class MuseWebhookClient @Inject constructor(
     private val credentials: SecureCredentialStore,
     private val museDao: MuseDao,
     private val preferencesDataStore: UserPreferencesDataStore,
+    private val tones: NotificationTonePlayer,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -207,6 +210,11 @@ class MuseWebhookClient @Inject constructor(
                 updatedAt = now,
             )
         }
+        // O primeiro sync (sem alertas locais ainda) fica quieto: tudo pareceria "novo".
+        val knownIds = museDao.observeAlerts(limit = 500).first().mapTo(HashSet()) { it.id }
         museDao.upsertAlerts(entities)
+        if (knownIds.isNotEmpty() && entities.any { it.id !in knownIds && !it.isRead }) {
+            tones.play(SoundEvent.MUSE_ALERT)
+        }
     }
 }

@@ -249,6 +249,7 @@ private fun CodexSummaryColumn(
 ) {
     val summary = state.summary
     val isConnected = summary.source != CodexDataSource.UNAVAILABLE
+    val hasTime = isConnected && summary.hasTimeUsage
     val isToday = state.selectedPeriod == CodexPeriod.TODAY
 
     val usedMin = if (isToday) summary.dailyUsedMinutes else summary.weeklyUsedMinutes
@@ -286,7 +287,11 @@ private fun CodexSummaryColumn(
             }
             Spacer(modifier = Modifier.weight(1f))
             StatusPill(
-                text = if (isConnected) "$activePct%" else "OFF",
+                text = when {
+                    hasTime -> "$activePct%"
+                    isConnected -> "N/D"
+                    else -> "OFF"
+                },
                 color = if (isConnected) accent else StandByColors.TextTertiary,
             )
         }
@@ -299,8 +304,8 @@ private fun CodexSummaryColumn(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ConcentricActivityRings(
-                outerProgress = if (isConnected) summary.dailyPercent else 0.08f,
-                innerProgress = if (isConnected) summary.weeklyPercent else 0.05f,
+                outerProgress = if (hasTime) summary.dailyPercent else 0.08f,
+                innerProgress = if (hasTime) summary.weeklyPercent else 0.05f,
                 outerColor = accent,
                 innerColor = StandByColors.DotAccent,
                 strokeWidth = 7.dp,
@@ -309,7 +314,7 @@ private fun CodexSummaryColumn(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = if (isConnected) "$activePct%" else "—",
+                        text = if (hasTime) "$activePct%" else "—",
                         style = StandByTypography.titleMedium.copy(
                             fontSize = 15.sp,
                             fontFeatureSettings = "tnum",
@@ -328,13 +333,13 @@ private fun CodexSummaryColumn(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MetricTile(
                         label = "Tempo usado",
-                        value = TimeFormatters.formatMinutesAsHours(usedMin),
+                        value = if (hasTime) TimeFormatters.formatMinutesAsHours(usedMin) else "N/D",
                         accent = accent,
                         modifier = Modifier.weight(1f),
                     )
                     MetricTile(
                         label = "Disponível",
-                        value = TimeFormatters.formatMinutesAsHours(remainingMin),
+                        value = if (hasTime) TimeFormatters.formatMinutesAsHours(remainingMin) else "N/D",
                         accent = StandByColors.DotAccent,
                         modifier = Modifier.weight(1f),
                     )
@@ -359,7 +364,11 @@ private fun CodexSummaryColumn(
         Spacer(modifier = Modifier.weight(1f))
 
         Text(
-            text = "Limites de tempo (${TimeFormatters.formatMinutesAsHours(summary.dailyLimitMinutes)}/dia · ${TimeFormatters.formatMinutesAsHours(summary.weeklyLimitMinutes)}/sem) são configuráveis; tokens exibem apenas dados reais.",
+            text = if (isConnected && !hasTime) {
+                "A API da OpenAI só informa tokens; o tempo de 5h/semana só aparece ao importar sessões (rollout-*.jsonl) do Codex CLI."
+            } else {
+                "Limites de tempo (${TimeFormatters.formatMinutesAsHours(summary.dailyLimitMinutes)}/dia · ${TimeFormatters.formatMinutesAsHours(summary.weeklyLimitMinutes)}/sem) são configuráveis; tokens exibem apenas dados reais."
+            },
             style = StandByTypography.labelSmall,
             color = StandByColors.TextTertiary,
             maxLines = 2,

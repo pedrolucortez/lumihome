@@ -7,6 +7,8 @@ import android.content.Intent
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
 import com.personalcontrol.center.core.common.AppLogger
+import com.personalcontrol.center.core.common.NotificationTonePlayer
+import com.personalcontrol.center.core.common.SoundEvent
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +41,7 @@ data class GmailAlertSnapshot(
 class GmailNotificationBridge @Inject constructor(
     @ApplicationContext private val context: Context,
     private val logger: AppLogger,
+    private val tones: NotificationTonePlayer,
 ) {
     private val lock = Any()
     private val activeEmails = LinkedHashMap<String, GmailNotificationItem>()
@@ -77,12 +80,16 @@ class GmailNotificationBridge @Inject constructor(
     fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName != GMAIL_PACKAGE) return
         val parsed = parseGmailNotification(sbn) ?: return
-        synchronized(lock) {
+        val isNew = synchronized(lock) {
+            val existed = activeEmails.containsKey(sbn.key)
             activeEmails[sbn.key] = parsed.first
             actionIntents[sbn.key] = parsed.second
             publishLocked()
+            !existed
         }
         logger.info("Gmail", "Novo e-mail detectado de '${parsed.first.sender}'")
+        // Só e-mail realmente novo toca (o Gmail reposta a mesma notificação ao agrupar/atualizar).
+        if (isNew) tones.play(SoundEvent.NEW_EMAIL)
     }
 
     fun onNotificationRemoved(sbn: StatusBarNotification) {

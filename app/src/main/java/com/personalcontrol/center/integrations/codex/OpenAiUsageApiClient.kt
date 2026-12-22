@@ -63,6 +63,7 @@ class OpenAiUsageApiClient @Inject constructor(
     private val credentials: SecureCredentialStore,
     private val codexDao: CodexDao,
     private val preferencesDataStore: UserPreferencesDataStore,
+    private val recalculator: CodexUsageRecalculator,
 ) {
     suspend fun isConfigured(): Boolean = credentials.hasSecret(CredentialKeys.OPENAI_ADMIN_API_KEY)
 
@@ -113,12 +114,15 @@ class OpenAiUsageApiClient @Inject constructor(
 
         val prefs = preferencesDataStore.preferences.first()
         val now = System.currentTimeMillis()
+        // Raw API snapshot only. Minutes are never fabricated from tokens (usedMinutes = 0) and the
+        // DAILY/WEEKLY rows the widgets read are rebuilt below, merged with imported local sessions
+        // so this sync no longer overwrites them with zeros.
         codexDao.upsertUsage(
             listOf(
                 CodexUsageEntity(
-                    id = "DAILY",
-                    periodType = "DAILY",
-                    usedMinutes = 0, // Strictly never fabricated from tokens
+                    id = CODEX_API_DAILY_ID,
+                    periodType = CODEX_API_DAILY_ID,
+                    usedMinutes = 0,
                     limitMinutes = prefs.codexDailyLimitMinutes,
                     tokensUsed = dailyTokens,
                     tokenLimit = prefs.codexDailyTokenGoal,
@@ -127,8 +131,8 @@ class OpenAiUsageApiClient @Inject constructor(
                     updatedAt = now,
                 ),
                 CodexUsageEntity(
-                    id = "WEEKLY",
-                    periodType = "WEEKLY",
+                    id = CODEX_API_WEEKLY_ID,
+                    periodType = CODEX_API_WEEKLY_ID,
                     usedMinutes = 0,
                     limitMinutes = prefs.codexWeeklyLimitMinutes,
                     tokensUsed = weeklyTokens,
@@ -139,6 +143,7 @@ class OpenAiUsageApiClient @Inject constructor(
                 ),
             ),
         )
+        recalculator.recalculate()
     }
 
     private suspend fun requireKey(): String =

@@ -6,7 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.personalcontrol.center.core.common.AppLogger
 import com.personalcontrol.center.core.common.IdleModeController
 import com.personalcontrol.center.core.common.LogEntry
+import com.personalcontrol.center.core.common.NotificationTonePlayer
 import com.personalcontrol.center.core.common.ServiceType
+import com.personalcontrol.center.core.common.SoundEvent
+import com.personalcontrol.center.core.common.TonePreset
 import com.personalcontrol.center.core.database.SyncStatusDao
 import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.core.datastore.BrightnessMode
@@ -40,6 +43,7 @@ import javax.inject.Inject
 enum class SettingsCategory(val label: String) {
     SYNC("Sincronização"),
     APPEARANCE("Aparência"),
+    SOUNDS("Sons"),
     WIDGETS("Widgets"),
     CODEX("Codex"),
     SPOTIFY("Spotify"),
@@ -95,6 +99,7 @@ class SettingsViewModel @Inject constructor(
     private val oauthManager: OAuthCallbackManager,
     private val idleModeController: IdleModeController,
     private val logger: AppLogger,
+    private val tonePlayer: NotificationTonePlayer,
 ) : ViewModel() {
 
     fun triggerIdleStandbyTest() {
@@ -207,6 +212,14 @@ class SettingsViewModel @Inject constructor(
         preferencesDataStore.setAllowMobileDataSync(enabled)
         SyncWorkScheduler.scheduleAll(appContext, enabled, uiState.value.preferences.ecoModeEnabled)
     }
+
+    /* Sons */
+    fun setSoundTone(event: SoundEvent, tone: TonePreset) = viewModelScope.launch {
+        preferencesDataStore.setSoundTone(event, tone)
+        tonePlayer.preview(tone)
+    }
+
+    fun previewTone(tone: TonePreset) = tonePlayer.preview(tone)
 
     /* Widgets */
     fun setWidgetVisible(service: ServiceType, visible: Boolean) = viewModelScope.launch {

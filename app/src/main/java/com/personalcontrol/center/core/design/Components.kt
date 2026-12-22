@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -190,6 +191,7 @@ fun StatusPill(
     text: String,
     color: Color,
     modifier: Modifier = Modifier,
+    fontSize: TextUnit = 8.5.sp,
 ) {
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
     val pillColor = if (isIndustrial) {
@@ -212,9 +214,9 @@ fun StatusPill(
         Text(
             text = text,
             fontFamily = if (isIndustrial) SpaceMonoFamily else null,
-            fontSize = 8.5.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,
-            lineHeight = 10.sp,
+            lineHeight = fontSize * 1.2f,
             color = pillColor,
             maxLines = 1,
         )

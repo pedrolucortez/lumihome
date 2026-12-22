@@ -12,6 +12,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.RedmineIssue
 import com.personalcontrol.center.domain.model.Reminder
+import com.personalcontrol.center.domain.model.withoutPasswordList
 import com.personalcontrol.center.integrations.gmail.GmailAlertSnapshot
 import com.personalcontrol.center.integrations.weather.WeatherSnapshot
 
@@ -114,7 +115,8 @@ object ChatGptAppLauncher {
             "- #${issue.id} (${issue.statusName}, ${issue.priorityName}): ${issue.subject}"
         }.ifBlank { "- Nenhuma tarefa aberta" }
 
-        val reminderLines = reminders.filter { !it.isCompleted }.take(6).joinToString("\n") { rem ->
+        // A lista "senha" nunca vai para o prompt (é enviado a um app externo).
+        val reminderLines = reminders.withoutPasswordList().filter { !it.isCompleted }.take(6).joinToString("\n") { rem ->
             "- ${rem.title} (${rem.dueTimeLabel ?: "Hoje"})"
         }.ifBlank { "- Nenhum lembrete pendente" }
 

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
@@ -294,12 +295,11 @@ fun EndOfDayChecklistDialog(
     redmineIssues: List<RedmineIssue>,
     loggedTodayHours: Double,
     dailyHoursGoal: Double,
-    reminders: List<Reminder>,
+    closedToday: ClosedTodayState,
     tomorrowEvents: List<CalendarEvent>,
     isIndustrial: Boolean,
     onQuickLogRemaining: (issueId: Int, hours: Double) -> Unit,
     onOpenRedmine: () -> Unit,
-    onOpenReminders: () -> Unit,
     onDismissForToday: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -311,14 +311,13 @@ fun EndOfDayChecklistDialog(
         if (dailyHoursGoal > 0.0) (loggedTodayHours / dailyHoursGoal).toFloat().coerceIn(0f, 1f) else 1f
     }
     val inProgressIssues = remember(redmineIssues) {
-        val active = redmineIssues.filter {
+        redmineIssues.filter {
             it.statusName.contains("andamento", ignoreCase = true) ||
                 it.statusName.contains("progress", ignoreCase = true)
         }
-        (if (active.isNotEmpty()) active else redmineIssues).take(3)
     }
-    val pendingReminders = remember(reminders) { reminders.filter { !it.isCompleted } }
-    val targetIssueForLog = inProgressIssues.firstOrNull()
+    // Atalho "+Xh em #id": na falta de tarefa em andamento, usa a primeira da lista.
+    val targetIssueForLog = inProgressIssues.firstOrNull() ?: redmineIssues.firstOrNull()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -415,8 +414,8 @@ fun EndOfDayChecklistDialog(
                         }
 
                         ChecklistSectionCard(
-                            title = "Em andamento (${inProgressIssues.size})",
-                            icon = Icons.Rounded.CheckCircle,
+                            title = "Tarefas em andamento (${inProgressIssues.size})",
+                            icon = Icons.Rounded.PlayCircle,
                             accent = p.accent,
                             palette = p,
                             onClick = {
@@ -425,9 +424,9 @@ fun EndOfDayChecklistDialog(
                             },
                         ) {
                             if (inProgressIssues.isEmpty()) {
-                                Text("Nenhuma tarefa aberta.", fontSize = 11.sp, color = p.textSecondary)
+                                Text("Nenhuma tarefa em andamento.", fontSize = 11.sp, color = p.textSecondary)
                             } else {
-                                inProgressIssues.forEach { issue ->
+                                inProgressIssues.take(3).forEach { issue ->
                                     Text(
                                         text = "#${issue.id} · ${issue.subject}",
                                         fontSize = 11.sp,
@@ -435,6 +434,9 @@ fun EndOfDayChecklistDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                                if (inProgressIssues.size > 3) {
+                                    Text("+${inProgressIssues.size - 3} mais", fontSize = 10.5.sp, color = p.textSecondary)
                                 }
                             }
                         }
@@ -445,27 +447,33 @@ fun EndOfDayChecklistDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ChecklistSectionCard(
-                            title = "Lembretes pendentes (${pendingReminders.size})",
-                            icon = Icons.Rounded.TaskAlt,
+                            title = "Tarefas finalizadas hoje (${closedToday.issues.size})",
+                            icon = Icons.Rounded.CheckCircle,
                             accent = p.positive,
                             palette = p,
                             onClick = {
                                 onDismiss()
-                                onOpenReminders()
+                                onOpenRedmine()
                             },
                         ) {
-                            if (pendingReminders.isEmpty()) {
-                                Text("Tudo concluído por hoje!", fontSize = 11.sp, color = p.positive)
-                            } else {
-                                pendingReminders.take(3).forEach { rem ->
-                                    Text(
-                                        text = "• ${rem.title}",
-                                        fontSize = 11.sp,
-                                        color = p.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                            when {
+                                closedToday.issues.isNotEmpty() -> {
+                                    closedToday.issues.take(3).forEach { issue ->
+                                        Text(
+                                            text = "#${issue.id} · ${issue.subject}",
+                                            fontSize = 11.sp,
+                                            color = p.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (closedToday.issues.size > 3) {
+                                        Text("+${closedToday.issues.size - 3} mais", fontSize = 10.5.sp, color = p.textSecondary)
+                                    }
                                 }
+                                closedToday.isLoading -> Text("Carregando…", fontSize = 11.sp, color = p.textSecondary)
+                                closedToday.hasError -> Text("Não foi possível carregar.", fontSize = 11.sp, color = p.warning)
+                                else -> Text("Nenhuma tarefa finalizada hoje.", fontSize = 11.sp, color = p.textSecondary)
                             }
                         }
 
@@ -519,72 +527,6 @@ fun EndOfDayChecklistDialog(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun EndOfDayPromptBanner(
-    loggedTodayHours: Double,
-    dailyHoursGoal: Double,
-    isIndustrial: Boolean,
-    onOpenChecklist: () -> Unit,
-    onDismissForToday: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val p = remember(isIndustrial) { modalPaletteFor(isIndustrial) }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(32.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(p.warning.copy(alpha = 0.14f))
-            .border(BorderStroke(0.8.dp, p.warning.copy(alpha = 0.5f)), RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Checklist,
-            contentDescription = null,
-            tint = p.warning,
-            modifier = Modifier.size(15.dp),
-        )
-        Text(
-            text = String.format(
-                Locale.US,
-                "Hora de fechar o dia · %.1fh / %.0fh no Redmine",
-                loggedTodayHours,
-                dailyHoursGoal,
-            ),
-            style = StandByTypography.labelMedium,
-            color = p.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(p.warning)
-                .clickable(onClick = onOpenChecklist)
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        ) {
-            Text(
-                text = "Abrir checklist",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.Black,
-            )
-        }
-        Icon(
-            imageVector = Icons.Rounded.Close,
-            contentDescription = "Dispensar hoje",
-            tint = p.textSecondary,
-            modifier = Modifier
-                .size(16.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onDismissForToday),
-        )
     }
 }
 

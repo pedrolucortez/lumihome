@@ -65,11 +65,13 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterDrama
 import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
@@ -131,6 +133,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.window.Dialog
@@ -157,9 +160,13 @@ import com.personalcontrol.center.core.design.AiCenterModalDialog
 import com.personalcontrol.center.core.design.InstalledAppIcon
 import com.personalcontrol.center.core.design.LocalAppThemeStyle
 import com.personalcontrol.center.core.design.MetaAiRingIcon
+import com.personalcontrol.center.core.design.SpaceMonoFamily
 import com.personalcontrol.center.core.design.StandByColors
 import com.personalcontrol.center.core.design.StandByTypography
 import com.personalcontrol.center.core.design.TripleConcentricActivityRings
+import com.personalcontrol.center.core.design.AiAssistantDialog
+import com.personalcontrol.center.core.design.AiDialogStyle
+import com.personalcontrol.center.core.design.aiDefaultSuggestions
 import com.personalcontrol.center.core.design.extractAlbumAccentColor
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.CodexDataSource
@@ -167,10 +174,13 @@ import com.personalcontrol.center.domain.model.CodexUsageSummary
 import com.personalcontrol.center.domain.model.RedmineIssue
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import com.personalcontrol.center.domain.model.Reminder
+import com.personalcontrol.center.domain.model.isPasswordList
+import com.personalcontrol.center.domain.model.withoutPasswordList
 import com.personalcontrol.center.domain.model.ReminderPriority
 import com.personalcontrol.center.domain.model.ServiceSyncStatus
 import com.personalcontrol.center.domain.model.SpotifyPlayback
 import com.personalcontrol.center.feature.redmine.RedmineActivityChipsRow
+import com.personalcontrol.center.feature.redmine.RedmineTimerStopDialog
 import com.personalcontrol.center.feature.reminders.ConfirmDeleteReminderDialog
 import com.personalcontrol.center.feature.reminders.SwipeToDeleteReminderContainer
 import com.personalcontrol.center.feature.reminders.buildVoiceReminderIntent
@@ -206,12 +216,19 @@ private object ClassicPalette {
     val RingMuted = Color(0xFF52555E)
 }
 
+/**
+ * Larguras da linha de cima do painel (Spotify · Senha · Agenda). Somam 4: o Spotify cede espaço
+ * para os cards de Senha e Agenda ficarem mais largos (antes 2 : 1 : 1).
+ */
+internal const val TOP_ROW_SPOTIFY_WEIGHT = 1.7f
+internal const val TOP_ROW_SMALL_CARD_WEIGHT = 1.15f
+
 internal fun findTodaysPasswordReminder(reminders: List<Reminder>, nowMs: Long): Reminder? {
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
     return reminders.asSequence()
         .filter { it.remoteId != null }
-        .filter { it.category.equals("senha", ignoreCase = true) }
+        .filter { it.isPasswordList() }
         .filter { !it.isCompleted }
         .filter { Instant.ofEpochMilli(it.dueDateMs ?: it.createdAt).atZone(zone).toLocalDate() == today }
         .maxByOrNull { it.createdAt }
@@ -354,7 +371,8 @@ fun DashboardScreen(
     val isWorkTime = remember(nowMs / 60_000L, state.preferences.workStartHour, state.preferences.workEndHour) {
         WorkSchedule.isWorkTime(nowMs, state.preferences.workStartHour, state.preferences.workEndHour)
     }
-    val showEndOfDayBanner = remember(
+    // Só destaca o botão do checklist no topo (sem tarja) a partir do horário de fechamento.
+    val highlightEndOfDay = remember(
         nowMs / 60_000L,
         state.preferences.endOfDayHour,
         state.preferences.endOfDayMinute,
@@ -440,18 +458,18 @@ fun DashboardScreen(
             onResetPomodoro = viewModel::resetPomodoro,
             onClearPomodoroLinkedIssue = viewModel::clearPomodoroLinkedIssue,
             onOpenRedmineQuickLog = viewModel::openRedmineQuickLog,
+            onToggleRedmineTimer = viewModel::toggleRedmineTimer,
             onLongPressRedmineIssue = { quickActionsRedmineIssue = it },
             onSetBrightnessMode = viewModel::setBrightnessMode,
             onSetManualBrightness = viewModel::setManualBrightness,
             activePage = activePage,
             onSelectPage = { activePage = it },
             hasScratchpadText = scratchpadText.isNotBlank(),
-            showEndOfDayBanner = showEndOfDayBanner,
+            highlightEndOfDay = highlightEndOfDay,
             activeFeedback = activeFeedback,
             isWorkTime = isWorkTime,
             onOpenScratchpad = { showScratchpad = true },
             onOpenEndOfDay = { showEndOfDay = true },
-            onDismissEndOfDayForToday = extrasViewModel::dismissEndOfDayForToday,
         )
     } else {
 
@@ -497,26 +515,15 @@ fun DashboardScreen(
             onClearAllGmail = viewModel::clearAllGmailNotifications,
             onOpenGmailApp = viewModel::openGmailApp,
             onOpenCodex = onOpenCodex,
-            onRefresh = viewModel::refreshAll,
             onOpenSettings = onOpenSettings,
             activePage = activePage,
             onSelectPage = { activePage = it },
             isWorkTime = isWorkTime,
             hasScratchpadText = scratchpadText.isNotBlank(),
-            highlightEndOfDay = showEndOfDayBanner,
+            highlightEndOfDay = highlightEndOfDay,
             onOpenScratchpad = { showScratchpad = true },
             onOpenEndOfDay = { showEndOfDay = true },
         )
-
-        AnimatedVisibility(visible = showEndOfDayBanner) {
-            EndOfDayPromptBanner(
-                loggedTodayHours = state.snapshot.redmineLoggedTodayHours,
-                dailyHoursGoal = state.snapshot.redmineDailyHoursGoal,
-                isIndustrial = false,
-                onOpenChecklist = { showEndOfDay = true },
-                onDismissForToday = extrasViewModel::dismissEndOfDayForToday,
-            )
-        }
 
         AnimatedVisibility(visible = imminentMeeting != null && imminentMeeting.id != dismissedMeetingId) {
             imminentMeeting?.let { meeting ->
@@ -558,35 +565,51 @@ fun DashboardScreen(
                 onControl = viewModel::onSpotifyControlRequested,
                 onOpenSpotifyApp = viewModel::openSpotifyApp,
                 modifier = Modifier
-                    .weight(2f)
+                    .weight(TOP_ROW_SPOTIFY_WEIGHT)
                     .height(72.dp),
             )
             val passwordReminder = remember(state.snapshot.reminders, nowMs / 60_000L) {
                 findTodaysPasswordReminder(state.snapshot.reminders, nowMs)
             }
-            Column(
+            ClassicCard(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(72.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ClassicPalette.Tile)
-                    .border(1.dp, ClassicPalette.TileBorder, RoundedCornerShape(14.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.Center,
+                    .weight(TOP_ROW_SMALL_CARD_WEIGHT)
+                    .height(72.dp),
+                contentPadding = 10.dp,
             ) {
-                Text(
-                    text = "SENHA",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 10.sp,
-                    color = ClassicPalette.TextSecondary,
-                )
-                Text(
-                    text = passwordReminder?.title ?: "Sem senha",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ClassicPalette.TextPrimary,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    // Selo com a chave: mesmas proporções e cores do selo de data da Agenda
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(ClassicPalette.Tile)
+                            .border(BorderStroke(0.8.dp, ClassicPalette.TileBorder), RoundedCornerShape(11.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = "Senha",
+                            tint = ClassicPalette.Red,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Text(
+                        text = passwordReminder?.title ?: "Sem senha",
+                        fontFamily = SpaceMonoFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (passwordReminder != null) ClassicPalette.TextPrimary else ClassicPalette.TextSecondary,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             ClassicCompactAgendaCard(
                 events = state.snapshot.calendarEvents,
@@ -594,7 +617,7 @@ fun DashboardScreen(
                 onClick = { showClassicAgendaModal = true },
                 onLongClick = { openCalendarApp(context) },
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(TOP_ROW_SMALL_CARD_WEIGHT)
                     .height(72.dp),
             )
         }
@@ -621,12 +644,14 @@ fun DashboardScreen(
                 onOpenIssue = { issueId -> onOpenRedmine(issueId) },
                 onLongPressIssue = { quickActionsRedmineIssue = it },
                 onQuickLogClick = viewModel::openRedmineQuickLog,
+                onTimerClick = viewModel::toggleRedmineTimer,
                 modifier = Modifier
                     .weight(2f)
                     .fillMaxHeight(),
             )
+            val widgetReminders = remember(state.snapshot.reminders) { state.snapshot.reminders.withoutPasswordList() }
             ClassicRemindersCard(
-                reminders = state.snapshot.reminders,
+                reminders = widgetReminders,
                 onCardClick = onOpenReminders,
                 onToggle = viewModel::toggleReminder,
                 onDelete = viewModel::deleteReminder,
@@ -661,6 +686,15 @@ fun DashboardScreen(
             onToggleTimer = { viewModel.toggleRedmineTimer(issue) },
             onStartPomodoroFocus = { viewModel.startPomodoroForRedmineIssue(issue) },
             onQuickLog = { hours, activityId -> viewModel.logRedmineHours(issue.id, hours, activityId = activityId) },
+        )
+    }
+    state.pendingTimerStop?.let { pending ->
+        RedmineTimerStopDialog(
+            pending = pending,
+            activities = state.redmineActivities,
+            onLog = viewModel::confirmTimerStop,
+            onDiscard = viewModel::discardTimerStop,
+            onContinue = viewModel::cancelTimerStop,
         )
     }
     if (state.pomodoro.justFinished && state.pomodoro.linkedIssueId != null && state.pomodoro.completedHoursToLog != null) {
@@ -707,18 +741,20 @@ fun DashboardScreen(
         )
     }
     if (showEndOfDay) {
+        // Recarrega as tarefas concluídas hoje toda vez que o checklist abre.
+        LaunchedEffect(Unit) { extrasViewModel.loadClosedToday() }
+        val closedToday by extrasViewModel.closedToday.collectAsStateWithLifecycle()
         EndOfDayChecklistDialog(
             redmineIssues = state.snapshot.redmineIssues,
             loggedTodayHours = state.snapshot.redmineLoggedTodayHours,
             dailyHoursGoal = state.snapshot.redmineDailyHoursGoal,
-            reminders = state.snapshot.reminders,
+            closedToday = closedToday,
             tomorrowEvents = tomorrowEvents,
             isIndustrial = isIndustrial,
             onQuickLogRemaining = { issueId, hours ->
                 viewModel.logRedmineHours(issueId, hours, "Fechamento do dia")
             },
             onOpenRedmine = { onOpenRedmine(null) },
-            onOpenReminders = onOpenReminders,
             onDismissForToday = extrasViewModel::dismissEndOfDayForToday,
             onDismiss = { showEndOfDay = false },
         )
@@ -754,7 +790,6 @@ private fun ClassicTopBar(
     onClearAllGmail: () -> Unit,
     onOpenGmailApp: () -> Unit,
     onOpenCodex: () -> Unit,
-    onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     activePage: StandByPage,
     onSelectPage: (StandByPage) -> Unit,
@@ -1362,12 +1397,9 @@ private fun ClassicTopBar(
             }
             Box {
                 ClassicCircleIconButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = "Atualizar",
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onRefresh()
-                    },
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = "Configurações",
+                    onClick = onOpenSettings,
                 )
                 if (hasSyncError) {
                     Box(
@@ -1380,11 +1412,6 @@ private fun ClassicTopBar(
                     )
                 }
             }
-            ClassicCircleIconButton(
-                icon = Icons.Rounded.Settings,
-                contentDescription = "Configurações",
-                onClick = onOpenSettings,
-            )
         }
     }
 }
@@ -1450,6 +1477,7 @@ private fun ClassicCodexCard(
     modifier: Modifier = Modifier,
 ) {
     val isConnected = summary.source != CodexDataSource.UNAVAILABLE
+    val hasTime = isConnected && summary.hasTimeUsage
     val dailyPct = (summary.dailyPercent * 100f).toInt()
     val weeklyPct = (summary.weeklyPercent * 100f).toInt()
     val tokenProgress = if (summary.dailyTokenGoal > 0L) {
@@ -1486,8 +1514,8 @@ private fun ClassicCodexCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             TripleConcentricActivityRings(
-                outerProgress = if (isConnected) summary.dailyPercent else 0.08f,
-                middleProgress = if (isConnected) summary.weeklyPercent else 0.06f,
+                outerProgress = if (hasTime) summary.dailyPercent else 0.08f,
+                middleProgress = if (hasTime) summary.weeklyPercent else 0.06f,
                 innerProgress = if (isConnected) tokenProgress else 0.05f,
                 outerColor = ClassicPalette.Green,
                 middleColor = ClassicPalette.Blue,
@@ -1503,12 +1531,12 @@ private fun ClassicCodexCard(
             ) {
                 ClassicCodexMetricRow(
                     label = "Lim. ${TimeFormatters.formatMinutesAsHours(summary.dailyLimitMinutes)}",
-                    value = if (isConnected) "$dailyPct%" else "—",
+                    value = if (hasTime) "$dailyPct%" else "—",
                     valueColor = ClassicPalette.Green,
                 )
                 ClassicCodexMetricRow(
                     label = "Semanal",
-                    value = if (isConnected) "$weeklyPct%" else "—",
+                    value = if (hasTime) "$weeklyPct%" else "—",
                     valueColor = ClassicPalette.Blue,
                 )
                 ClassicCodexMetricRow(
@@ -1549,6 +1577,20 @@ private fun ClassicCodexMetricRow(
     }
 }
 
+private fun classicAiStyle(accent: Color) = AiDialogStyle(
+    surface = ClassicPalette.Card,
+    field = ClassicPalette.Tile,
+    fieldBorder = ClassicPalette.TileBorder,
+    chip = ClassicPalette.Tile,
+    chipBorder = ClassicPalette.TileBorder,
+    textPrimary = ClassicPalette.TextPrimary,
+    textSecondary = ClassicPalette.TextSecondary,
+    accent = accent,
+    onAccent = Color.White,
+    danger = ClassicPalette.Red,
+    corner = 26.dp,
+)
+
 @Composable
 private fun ClassicChatGptModalDialog(
     onDismiss: () -> Unit,
@@ -1559,155 +1601,22 @@ private fun ClassicChatGptModalDialog(
     onPrioritizeSprint: () -> Unit,
     onPrepNextMeeting: () -> Unit,
 ) {
-    var prompt by remember { mutableStateOf("") }
-    val gptGreen = Color(0xFF10A37F)
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                onSendPrompt(spoken)
-            }
-        }
-    }
-
-    AiCenterModalDialog(
+    val gptGreen = AiAuraTheme.CHATGPT.accent
+    AiAssistantDialog(
         theme = AiAuraTheme.CHATGPT,
-        backgroundColor = ClassicPalette.Card,
-        cornerRadius = 20.dp,
+        style = classicAiStyle(gptGreen),
+        brandName = "ChatGPT",
+        greeting = "Como posso ajudar?",
+        placeholder = "Pergunte alguma coisa",
+        brandIcon = { m ->
+            Icon(painter = painterResource(R.drawable.ic_brand_chatgpt), contentDescription = null, tint = gptGreen, modifier = m)
+        },
+        suggestions = aiDefaultSuggestions(onSummarizeDay, onPrioritizeSprint, onPrepNextMeeting),
         onDismiss = onDismiss,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_brand_chatgpt),
-                    contentDescription = null,
-                    tint = gptGreen,
-                    modifier = Modifier.size(19.dp),
-                )
-                Text(
-                    text = "ChatGPT",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ClassicPalette.TextPrimary,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "Voz",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = gptGreen,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(gptGreen.copy(alpha = 0.16f))
-                        .clickable(onClick = onOpenVoice)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-                Text(
-                    text = "Abrir",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ClassicPalette.Blue,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenApp)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = prompt,
-            onValueChange = { prompt = it },
-            placeholder = { Text("Pergunte algo...", fontSize = 12.sp) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (prompt.isNotBlank()) onSendPrompt(prompt) }),
-            modifier = Modifier.fillMaxWidth(),
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            runCatching { voiceLauncher.launch(ChatGptAppLauncher.buildVoicePromptIntent()) }
-                                .onFailure { onOpenVoice() }
-                        },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Ditar",
-                            tint = gptGreen,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { onSendPrompt(prompt) },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Enviar",
-                            tint = if (prompt.isNotBlank()) ClassicPalette.TextPrimary else ClassicPalette.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = gptGreen,
-                unfocusedBorderColor = ClassicPalette.TileBorder,
-                focusedTextColor = ClassicPalette.TextPrimary,
-                unfocusedTextColor = ClassicPalette.TextPrimary,
-                focusedPlaceholderColor = ClassicPalette.TextSecondary,
-                unfocusedPlaceholderColor = ClassicPalette.TextSecondary,
-            ),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                "Resumir dia" to onSummarizeDay,
-                "Priorizar sprint" to onPrioritizeSprint,
-                "Próx. reunião" to onPrepNextMeeting,
-            ).forEach { (label, action) ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ClassicPalette.Tile)
-                        .border(BorderStroke(1.dp, ClassicPalette.TileBorder), RoundedCornerShape(10.dp))
-                        .clickable(onClick = action)
-                        .padding(horizontal = 4.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ClassicPalette.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+        onSend = onSendPrompt,
+        onOpenApp = onOpenApp,
+        onOpenAppVoice = onOpenVoice,
+    )
 }
 
 @Composable
@@ -1720,161 +1629,26 @@ private fun ClassicMuseModalDialog(
     onPrioritizeSprint: () -> Unit,
     onPrepNextMeeting: () -> Unit,
 ) {
-    var prompt by remember { mutableStateOf("") }
-    val metaAccent = AiAuraTheme.META_AI.accent
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                onSendPrompt(spoken)
-            }
-        }
-    }
-
-    AiCenterModalDialog(
+    AiAssistantDialog(
         theme = AiAuraTheme.META_AI,
-        backgroundColor = ClassicPalette.Card,
-        cornerRadius = 20.dp,
+        style = classicAiStyle(AiAuraTheme.META_AI.accent),
+        brandName = "Muse",
+        greeting = "No que posso ajudar hoje?",
+        placeholder = "Pergunte ao Muse",
+        brandIcon = { m ->
+            InstalledAppIcon(
+                packageName = MetaAiAppLauncher.MUSE_PACKAGE,
+                contentDescription = null,
+                modifier = m,
+                fallback = { MetaAiRingIcon(modifier = m, strokeWidth = 2.2.dp, active = true) },
+            )
+        },
+        suggestions = aiDefaultSuggestions(onSummarizeDay, onPrioritizeSprint, onPrepNextMeeting),
         onDismiss = onDismiss,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                InstalledAppIcon(
-                    packageName = MetaAiAppLauncher.MUSE_PACKAGE,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    fallback = {
-                        MetaAiRingIcon(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.2.dp,
-                            active = true,
-                        )
-                    },
-                )
-                Text(
-                    text = "Muse",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ClassicPalette.TextPrimary,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "Voz",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = metaAccent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(metaAccent.copy(alpha = 0.16f))
-                        .clickable(onClick = onOpenVoice)
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-                Text(
-                    text = "Abrir",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ClassicPalette.Blue,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenApp)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = prompt,
-            onValueChange = { prompt = it },
-            placeholder = { Text("Pergunte ao Muse...", fontSize = 12.sp) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (prompt.isNotBlank()) onSendPrompt(prompt) }),
-            modifier = Modifier.fillMaxWidth(),
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            runCatching { voiceLauncher.launch(MetaAiAppLauncher.buildVoicePromptIntent()) }
-                                .onFailure { onOpenApp() }
-                        },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Ditar",
-                            tint = metaAccent,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { onSendPrompt(prompt) },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Enviar",
-                            tint = if (prompt.isNotBlank()) ClassicPalette.TextPrimary else ClassicPalette.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = metaAccent,
-                unfocusedBorderColor = ClassicPalette.TileBorder,
-                focusedTextColor = ClassicPalette.TextPrimary,
-                unfocusedTextColor = ClassicPalette.TextPrimary,
-                focusedPlaceholderColor = ClassicPalette.TextSecondary,
-                unfocusedPlaceholderColor = ClassicPalette.TextSecondary,
-            ),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                "Resumir dia" to onSummarizeDay,
-                "Priorizar sprint" to onPrioritizeSprint,
-                "Próx. reunião" to onPrepNextMeeting,
-            ).forEach { (label, action) ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ClassicPalette.Tile)
-                        .border(BorderStroke(1.dp, ClassicPalette.TileBorder), RoundedCornerShape(10.dp))
-                        .clickable(onClick = action)
-                        .padding(horizontal = 4.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ClassicPalette.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+        onSend = onSendPrompt,
+        onOpenApp = onOpenApp,
+        onOpenAppVoice = onOpenVoice,
+    )
 }
 
 @Composable
@@ -2284,8 +2058,14 @@ private fun ClassicCompactSpotifyCard(
         animationSpec = tween(durationMillis = 450),
         label = "spotifyAdaptiveAccent",
     )
+    // A borda dinâmica (cor da capa) só aparece enquanto toca; pausado, vale a borda padrão dos
+    // outros cards (Senha, Agenda). Transparente = não desenha nada por cima da borda do ClassicCard.
     val cardBorderColor by animateColorAsState(
-        targetValue = rawAlbumAccent?.copy(alpha = 0.36f) ?: ClassicPalette.CardBorder,
+        targetValue = if (playback?.isPlaying == true) {
+            rawAlbumAccent?.copy(alpha = 0.36f) ?: Color.Transparent
+        } else {
+            Color.Transparent
+        },
         animationSpec = tween(durationMillis = 450),
         label = "spotifyCardBorder",
     )
@@ -2384,6 +2164,9 @@ private fun ClassicCompactSpotifyCard(
                 Text(
                     text = playback?.trackName ?: "Nada em reprodução",
                     fontSize = 13.5.sp,
+                    // Altura de linha relativa à fonte: a herdada (em sp fixo) estoura os 42dp da linha
+                    // quando o tamanho da fonte está em "Grande".
+                    lineHeight = 1.15.em,
                     fontWeight = FontWeight.SemiBold,
                     color = ClassicPalette.TextPrimary,
                     maxLines = 1,
@@ -2392,6 +2175,7 @@ private fun ClassicCompactSpotifyCard(
                 Text(
                     text = playback?.artistName ?: "Spotify local",
                     fontSize = 10.5.sp,
+                    lineHeight = 1.15.em,
                     color = ClassicPalette.TextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -2715,6 +2499,7 @@ private fun ClassicRedmineCard(
     onOpenIssue: (Int) -> Unit,
     onLongPressIssue: (RedmineIssue) -> Unit,
     onQuickLogClick: (RedmineIssue) -> Unit,
+    onTimerClick: (RedmineIssue) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -2941,29 +2726,30 @@ private fun ClassicRedmineCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        // ▶/⏹ liga e para o cronômetro da tarefa direto na linha.
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (timerActive) ClassicPalette.Red.copy(alpha = 0.18f) else ClassicPalette.Card,
+                                    if (timerActive) ClassicPalette.Red.copy(alpha = 0.18f) else ClassicPalette.Green.copy(alpha = 0.14f),
                                 )
                                 .border(
-                                    BorderStroke(
-                                        0.8.dp,
-                                        if (timerActive) ClassicPalette.Red else ClassicPalette.TileBorder,
-                                    ),
+                                    BorderStroke(0.8.dp, if (timerActive) ClassicPalette.Red else ClassicPalette.Green.copy(alpha = 0.55f)),
                                     RoundedCornerShape(8.dp),
                                 )
-                                .clickable { onQuickLogClick(issue) }
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTimerClick(issue)
+                                }
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = "Apontar horas",
-                                tint = if (timerActive) ClassicPalette.Red else ClassicPalette.TextSecondary,
-                                modifier = Modifier.size(13.dp),
+                                imageVector = if (timerActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = if (timerActive) "Parar cronômetro" else "Iniciar cronômetro",
+                                tint = if (timerActive) ClassicPalette.Red else ClassicPalette.Green,
+                                modifier = Modifier.size(14.dp),
                             )
                             if (timerActive && activeTimerStartedMs != null) {
                                 Text(
@@ -2973,6 +2759,22 @@ private fun ClassicRedmineCard(
                                     color = ClassicPalette.Red,
                                 )
                             }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(ClassicPalette.Card)
+                                .border(BorderStroke(0.8.dp, ClassicPalette.TileBorder), RoundedCornerShape(8.dp))
+                                .clickable { onQuickLogClick(issue) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = "Apontar horas",
+                                tint = ClassicPalette.TextSecondary,
+                                modifier = Modifier.size(13.dp),
+                            )
                         }
                     }
                 }
@@ -3849,24 +3651,26 @@ private fun ClassicCompactAgendaCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = when {
-                        shownEvent == null && preview.completedTodayCount > 0 -> "${preview.completedTodayCount} concluído(s) hoje"
-                        shownEvent == null -> "Agenda livre"
-                        isTomorrow -> "Amanhã · ${if (shownEvent.isAllDay) "Dia todo" else TimeFormatters.formatClock(shownEvent.startTimeMs)}"
-                        countdown != null -> countdown.first
-                        shownEvent.isAllDay -> "Dia todo"
-                        else -> "${TimeFormatters.formatClock(shownEvent.startTimeMs)} – ${TimeFormatters.formatClock(shownEvent.endTimeMs)}"
-                    },
-                    fontSize = 10.5.sp,
-                    color = when {
-                        countdown?.second == true -> ClassicPalette.Amber
-                        isTomorrow -> ClassicPalette.Blue
-                        else -> ClassicPalette.TextSecondary
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // Sem eventos e com concluídos hoje: o título "Livre resto do dia" basta, sem contagem.
+                if (!(shownEvent == null && preview.completedTodayCount > 0)) {
+                    Text(
+                        text = when {
+                            shownEvent == null -> "Agenda livre"
+                            isTomorrow -> "Amanhã · ${if (shownEvent.isAllDay) "Dia todo" else TimeFormatters.formatClock(shownEvent.startTimeMs)}"
+                            countdown != null -> countdown.first
+                            shownEvent.isAllDay -> "Dia todo"
+                            else -> "${TimeFormatters.formatClock(shownEvent.startTimeMs)} – ${TimeFormatters.formatClock(shownEvent.endTimeMs)}"
+                        },
+                        fontSize = 10.5.sp,
+                        color = when {
+                            countdown?.second == true -> ClassicPalette.Amber
+                            isTomorrow -> ClassicPalette.Blue
+                            else -> ClassicPalette.TextSecondary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

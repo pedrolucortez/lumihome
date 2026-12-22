@@ -3,6 +3,7 @@ package com.personalcontrol.center.data.repository
 import com.personalcontrol.center.core.database.RedmineDao
 import com.personalcontrol.center.core.database.RedmineIssueEntity
 import com.personalcontrol.center.domain.model.RedmineAttachment
+import com.personalcontrol.center.domain.model.RedmineClosedIssue
 import com.personalcontrol.center.domain.model.RedmineCustomField
 import com.personalcontrol.center.domain.model.RedmineIssueDetail
 import com.personalcontrol.center.domain.model.RedmineJournal
@@ -34,6 +35,8 @@ class RedmineRepository @Inject constructor(
     suspend fun syncIssues(): Result<Unit> = apiClient.syncOpenIssues(forceFull = true)
 
     suspend fun fetchOpenSprints() = apiClient.fetchOpenSprints()
+
+    suspend fun fetchClosedToday(): Result<List<RedmineClosedIssue>> = apiClient.fetchClosedToday()
 
     fun currentSprintVersionId(): Int? = apiClient.currentSprintVersionId()
 

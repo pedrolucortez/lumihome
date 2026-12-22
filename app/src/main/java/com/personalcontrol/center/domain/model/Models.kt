@@ -23,6 +23,14 @@ data class CodexUsageSummary(
     val source: CodexDataSource = CodexDataSource.UNAVAILABLE,
     val lastUpdatedMs: Long? = null,
 ) {
+    /**
+     * Minutes only exist for imported Codex CLI sessions. The OpenAI API reports tokens, never
+     * the 5h/weekly time quota, so with only the API connected the time percentages are unknown
+     * (shown as "—") instead of a misleading 0%.
+     */
+    val hasTimeUsage: Boolean
+        get() = source == CodexDataSource.LOCAL_JSONL
+
     val dailyPercent: Float
         get() = if (dailyLimitMinutes > 0) (dailyUsedMinutes.toFloat() / dailyLimitMinutes).coerceIn(0f, 1f) else 0f
 
@@ -106,6 +114,22 @@ data class RedmineIssue(
     val isUrgent: Boolean get() = priorityWeight >= 4 || priorityName.contains("Urg", ignoreCase = true) || priorityName.contains("Alt", ignoreCase = true) || priorityName.contains("High", ignoreCase = true) || priorityName.contains("Imed", ignoreCase = true)
     fun isOverdue(nowMs: Long): Boolean = dueDateMs != null && dueDateMs < nowMs
 }
+
+/** Lista do Microsoft To Do usada só para alimentar o widget Senha; não é lembrete comum. */
+private const val PASSWORD_LIST_NAME = "senha"
+
+fun Reminder.isPasswordList(): Boolean = category.equals(PASSWORD_LIST_NAME, ignoreCase = true)
+
+/** Lembretes sem a lista de senhas: use em qualquer lugar que exiba ou envie lembretes comuns. */
+fun List<Reminder>.withoutPasswordList(): List<Reminder> = filterNot { it.isPasswordList() }
+
+/** Tarefa do Redmine concluída hoje (usada no checklist de fim do dia). */
+data class RedmineClosedIssue(
+    val id: Int,
+    val subject: String,
+    val projectName: String,
+    val closedAtMs: Long,
+)
 
 enum class ReminderPriority(val label: String, val sortWeight: Int) {
     URGENT("Urgente", 0),

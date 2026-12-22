@@ -120,11 +120,15 @@ private data class RedmineMetaBundle(
     val apiKeyHeader: String?,
 )
 
+private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
 private data class RedmineUiChrome(
     val activeDialog: RedmineDetailDialog?,
     val isRefreshing: Boolean,
     val feedbackMessage: String?,
     val prefs: UserPreferences,
+    val activeTimer: ActiveRedmineTimer?,
+    val pendingTimerStop: PendingTimerStop?,
 )
 
 data class RedmineDetailUiState(
@@ -148,6 +152,8 @@ data class RedmineDetailUiState(
     val dailyHoursGoal: Double = 8.0,
     val apiKeyHeader: String? = null,
     val onlyMyIssues: Boolean = true,
+    val activeTimer: ActiveRedmineTimer? = null,
+    val pendingTimerStop: PendingTimerStop? = null,
 ) {
     val filteredIssues: List<RedmineIssueDetail>
         get() = RedmineFilterHelper.apply(allIssues, filters)
@@ -166,6 +172,7 @@ class RedmineDetailViewModel @Inject constructor(
     private val repository: RedmineRepository,
     private val syncEngine: IntegrationSyncEngine,
     private val preferencesDataStore: UserPreferencesDataStore,
+    private val timerController: RedmineTimerController,
 ) : ViewModel() {
 
     private val _filters = MutableStateFlow(RedmineFilters())
@@ -195,12 +202,16 @@ class RedmineDetailViewModel @Inject constructor(
     }
 
     private val chromeFlow = combine(
-        _activeDialog.asStateFlow(),
-        _isRefreshing.asStateFlow(),
-        _feedback.asStateFlow(),
-        preferencesDataStore.preferences,
-    ) { dialog, refreshing, msg, prefs ->
-        RedmineUiChrome(dialog, refreshing, msg, prefs)
+        combine(
+            _activeDialog.asStateFlow(),
+            _isRefreshing.asStateFlow(),
+            _feedback.asStateFlow(),
+            preferencesDataStore.preferences,
+        ) { dialog, refreshing, msg, prefs -> Quad(dialog, refreshing, msg, prefs) },
+        timerController.active,
+        timerController.pendingStop,
+    ) { base, timer, pendingStop ->
+        RedmineUiChrome(base.a, base.b, base.c, base.d, timer, pendingStop)
     }
 
     val uiState: StateFlow<RedmineDetailUiState> = combine(
@@ -232,6 +243,8 @@ class RedmineDetailViewModel @Inject constructor(
             dailyHoursGoal = prefs.redmineDailyHoursGoal,
             apiKeyHeader = meta.apiKeyHeader,
             onlyMyIssues = prefs.redmineOnlyMyIssues,
+            activeTimer = chrome.activeTimer,
+            pendingTimerStop = chrome.pendingTimerStop,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -507,6 +520,36 @@ class RedmineDetailViewModel @Inject constructor(
                 .onFailure { _feedback.value = it.message ?: "Erro ao registrar horas" }
         }
     }
+
+    /** Liga o cronômetro desta tarefa, ou abre a confirmação para parar e registrar as horas. */
+    fun toggleTimer(issue: RedmineIssueDetail) {
+        viewModelScope.launch {
+            when (timerController.toggle(TimerTarget(issue.id, issue.subject))) {
+                TimerToggleResult.STARTED -> _feedback.value = "Cronômetro iniciado em #${issue.id}"
+                TimerToggleResult.STOP_REQUESTED, TimerToggleResult.SWITCH_REQUESTED -> Unit
+            }
+        }
+    }
+
+    fun confirmTimerStop(hours: Double, activityId: Int?) {
+        val issueId = timerController.pendingStop.value?.timer?.issueId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            timerController.confirmStop(hours, activityId)
+                .onSuccess { _feedback.value = "${RedmineTimerMath.formatHours(hours)}h registradas na tarefa #$issueId" }
+                .onFailure {
+                    _feedback.value = (it.message ?: "Erro ao registrar horas") + " — o cronômetro continua ligado"
+                }
+        }
+    }
+
+    fun discardTimerStop() {
+        viewModelScope.launch(Dispatchers.IO) {
+            timerController.discardStop()
+            _feedback.value = "Cronômetro descartado"
+        }
+    }
+
+    fun cancelTimerStop() = timerController.cancelStop()
 
     private fun cycleOption(current: String?, options: List<String>, update: (String?) -> Unit) {
         if (options.isEmpty()) return

@@ -50,10 +50,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
@@ -99,6 +101,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Surface
@@ -126,8 +129,12 @@ import com.personalcontrol.center.core.design.MetaAiRingIcon
 import com.personalcontrol.center.core.design.SpaceGroteskFamily
 import com.personalcontrol.center.core.design.SpaceMonoFamily
 import com.personalcontrol.center.core.design.TripleConcentricActivityRings
+import com.personalcontrol.center.core.design.AiAssistantDialog
+import com.personalcontrol.center.core.design.AiDialogStyle
+import com.personalcontrol.center.core.design.aiDefaultSuggestions
 import com.personalcontrol.center.core.design.extractAlbumAccentColor
 import com.personalcontrol.center.domain.model.CalendarEvent
+import com.personalcontrol.center.domain.model.withoutPasswordList
 import com.personalcontrol.center.domain.model.CodexDataSource
 import com.personalcontrol.center.domain.model.CodexUsageSummary
 import com.personalcontrol.center.domain.model.RedmineIssue
@@ -172,18 +179,18 @@ fun IndustrialDashboardContent(
     onResetPomodoro: () -> Unit,
     onClearPomodoroLinkedIssue: () -> Unit,
     onOpenRedmineQuickLog: (RedmineIssue) -> Unit,
+    onToggleRedmineTimer: (RedmineIssue) -> Unit,
     onLongPressRedmineIssue: (RedmineIssue) -> Unit = {},
     onSetBrightnessMode: (BrightnessMode) -> Unit,
     onSetManualBrightness: (Float) -> Unit,
     activePage: StandByPage = StandByPage.DASHBOARD,
     onSelectPage: (StandByPage) -> Unit = {},
     hasScratchpadText: Boolean = false,
-    showEndOfDayBanner: Boolean = false,
+    highlightEndOfDay: Boolean = false,
     activeFeedback: String? = null,
     isWorkTime: Boolean = true,
     onOpenScratchpad: () -> Unit = {},
     onOpenEndOfDay: () -> Unit = {},
-    onDismissEndOfDayForToday: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -413,8 +420,13 @@ fun IndustrialDashboardContent(
                 val rawAlbumAccent by produceState<Color?>(initialValue = null, playback?.albumArtUrl) {
                     value = extractAlbumAccentColor(playback?.albumArtUrl)
                 }
+                // Borda com a cor da capa só enquanto toca; pausado, usa a borda padrão dos outros cards.
                 val adaptiveBorderColor by animateColorAsState(
-                    targetValue = rawAlbumAccent?.copy(alpha = 0.42f) ?: IndustrialColors.SurfaceBorder,
+                    targetValue = if (playback?.isPlaying == true) {
+                        rawAlbumAccent?.copy(alpha = 0.42f) ?: Color.Transparent
+                    } else {
+                        Color.Transparent
+                    },
                     animationSpec = tween(durationMillis = 450),
                     label = "industrialSpotifyBorder",
                 )
@@ -437,7 +449,7 @@ fun IndustrialDashboardContent(
                 ) {
                 IndustrialDashboardCard(
                     modifier = Modifier
-                        .weight(2f)
+                        .weight(TOP_ROW_SPOTIFY_WEIGHT)
                         .border(BorderStroke(1.dp, adaptiveBorderColor), RoundedCornerShape(14.dp))
                         .pointerInput(swipeThresholdPx) {
                             var totalDrag = 0f
@@ -494,7 +506,7 @@ fun IndustrialDashboardContent(
                         ) {
                             Text(
                                 text = playback?.trackName ?: "Nada em reprodução",
-                                style = IndustrialTypography.titleMd.copy(fontSize = 13.sp),
+                                style = IndustrialTypography.titleMd.copy(fontSize = 13.sp, lineHeight = 1.15.em),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -521,7 +533,7 @@ fun IndustrialDashboardContent(
                                         )
                                     }
                                 },
-                                style = IndustrialTypography.bodySm.copy(fontSize = 10.sp),
+                                style = IndustrialTypography.bodySm.copy(fontSize = 10.sp, lineHeight = 1.15.em),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -589,46 +601,53 @@ fun IndustrialDashboardContent(
                     findTodaysPasswordReminder(state.snapshot.reminders, nowMs)
                 }
                 IndustrialDashboardCard(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = 12.dp,
+                    modifier = Modifier.weight(TOP_ROW_SMALL_CARD_WEIGHT),
+                    contentPadding = 10.dp,
                 ) {
-                    Text(
-                        text = "SENHA",
-                        fontFamily = SpaceMonoFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = IndustrialColors.TextMuted,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = passwordReminder?.title ?: "Sem senha",
-                        fontFamily = SpaceMonoFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = IndustrialColors.TextPrimary,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        // Selo com a chave, mesmas proporções do selo de data da Agenda
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(IndustrialColors.PillBg)
+                                .border(BorderStroke(1.dp, IndustrialColors.RowDivider), RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = "Senha",
+                                tint = IndustrialColors.Orange,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Text(
+                            text = passwordReminder?.title ?: "Sem senha",
+                            fontFamily = SpaceMonoFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (passwordReminder != null) IndustrialColors.TextPrimary else IndustrialColors.TextMuted,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 IndustrialCompactAgendaCard(
                     events = state.snapshot.calendarEvents,
                     nowMs = nowMs,
                     onClick = { showAgendaModal = true },
                     onLongClick = onOpenCalendar,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(TOP_ROW_SMALL_CARD_WEIGHT),
                 )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-
-                AnimatedVisibility(visible = showEndOfDayBanner) {
-                    EndOfDayPromptBanner(
-                        loggedTodayHours = state.snapshot.redmineLoggedTodayHours,
-                        dailyHoursGoal = state.snapshot.redmineDailyHoursGoal,
-                        isIndustrial = true,
-                        onOpenChecklist = onOpenEndOfDay,
-                        onDismissForToday = onDismissEndOfDayForToday,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
 
                 AnimatedVisibility(visible = imminentMeeting != null && imminentMeeting.id != dismissedMeetingId) {
                     imminentMeeting?.let { meeting ->
@@ -665,12 +684,14 @@ fun IndustrialDashboardContent(
                         onOpenIssue = { issueId -> onOpenRedmine(issueId) },
                         onLongPressIssue = onLongPressRedmineIssue,
                         onQuickLogClick = onOpenRedmineQuickLog,
+                        onTimerClick = onToggleRedmineTimer,
                         modifier = Modifier
                             .weight(2f)
                             .fillMaxHeight(),
                     )
+                    val widgetReminders = remember(state.snapshot.reminders) { state.snapshot.reminders.withoutPasswordList() }
                     IndustrialRemindersCard(
-                        reminders = state.snapshot.reminders,
+                        reminders = widgetReminders,
                         isAppleSynced = isAppleSynced,
                         onCardClick = onOpenReminders,
                         onOpenSyncSettings = onOpenSettings,
@@ -738,9 +759,9 @@ fun IndustrialDashboardContent(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(if (showEndOfDayBanner) IndustrialColors.Gold.copy(alpha = 0.16f) else IndustrialColors.PillBg)
+                        .background(if (highlightEndOfDay) IndustrialColors.Gold.copy(alpha = 0.16f) else IndustrialColors.PillBg)
                         .border(
-                            BorderStroke(1.dp, if (showEndOfDayBanner) IndustrialColors.Gold else IndustrialColors.ScreenBorder),
+                            BorderStroke(1.dp, if (highlightEndOfDay) IndustrialColors.Gold else IndustrialColors.ScreenBorder),
                             CircleShape,
                         )
                         .clickable {
@@ -752,7 +773,7 @@ fun IndustrialDashboardContent(
                     Icon(
                         imageVector = Icons.Rounded.Checklist,
                         contentDescription = "Fechar dia",
-                        tint = if (showEndOfDayBanner) IndustrialColors.Gold else IndustrialColors.TextMuted,
+                        tint = if (highlightEndOfDay) IndustrialColors.Gold else IndustrialColors.TextMuted,
                         modifier = Modifier.size(13.dp),
                     )
                 }
@@ -1203,6 +1224,7 @@ private fun IndustrialCodexPopupCard(
     modifier: Modifier = Modifier,
 ) {
     val isConnected = summary.source != CodexDataSource.UNAVAILABLE
+    val hasTime = isConnected && summary.hasTimeUsage
     val dailyPct = (summary.dailyPercent * 100f).toInt()
     val weeklyPct = (summary.weeklyPercent * 100f).toInt()
     val tokenProgress = if (summary.dailyTokenGoal > 0L) {
@@ -1241,8 +1263,8 @@ private fun IndustrialCodexPopupCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             TripleConcentricActivityRings(
-                outerProgress = if (isConnected) summary.dailyPercent.coerceAtLeast(0.08f) else 0.08f,
-                middleProgress = if (isConnected) summary.weeklyPercent.coerceAtLeast(0.08f) else 0.06f,
+                outerProgress = if (hasTime) summary.dailyPercent.coerceAtLeast(0.08f) else 0.08f,
+                middleProgress = if (hasTime) summary.weeklyPercent.coerceAtLeast(0.08f) else 0.06f,
                 innerProgress = if (isConnected) tokenProgress.coerceAtLeast(0.05f) else 0.05f,
                 outerColor = IndustrialColors.Orange,
                 middleColor = IndustrialColors.Gold,
@@ -1258,12 +1280,12 @@ private fun IndustrialCodexPopupCard(
             ) {
                 IndustrialCodexMetricRow(
                     label = "LIM. ${TimeFormatters.formatMinutesAsHours(summary.dailyLimitMinutes)}",
-                    value = if (isConnected) "$dailyPct%" else "—",
+                    value = if (hasTime) "$dailyPct%" else "—",
                     valueColor = IndustrialColors.Orange,
                 )
                 IndustrialCodexMetricRow(
                     label = "SEMANAL",
-                    value = if (isConnected) "$weeklyPct%" else "—",
+                    value = if (hasTime) "$weeklyPct%" else "—",
                     valueColor = IndustrialColors.Gold,
                 )
                 IndustrialCodexMetricRow(
@@ -1306,6 +1328,23 @@ private fun IndustrialCodexMetricRow(
     }
 }
 
+private fun industrialAiStyle(accent: Color) = AiDialogStyle(
+    surface = IndustrialColors.Surface,
+    field = IndustrialColors.PillBg,
+    fieldBorder = IndustrialColors.RowDivider,
+    chip = IndustrialColors.PillBg,
+    chipBorder = IndustrialColors.RowDivider,
+    textPrimary = IndustrialColors.TextPrimary,
+    textSecondary = IndustrialColors.TextMuted,
+    accent = accent,
+    onAccent = IndustrialColors.BgPure,
+    danger = Color(0xFFFF5A4F),
+    corner = 20.dp,
+    headingFont = GeistFamily,
+    labelFont = SpaceMonoFamily,
+    uppercaseBrand = true,
+)
+
 @Composable
 private fun IndustrialChatGptModalDialog(
     onDismiss: () -> Unit,
@@ -1316,158 +1355,21 @@ private fun IndustrialChatGptModalDialog(
     onPrioritizeSprint: () -> Unit,
     onPrepNextMeeting: () -> Unit,
 ) {
-    var prompt by remember { mutableStateOf("") }
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                onSendPrompt(spoken)
-            }
-        }
-    }
-
-    AiCenterModalDialog(
+    AiAssistantDialog(
         theme = AiAuraTheme.CHATGPT,
-        backgroundColor = IndustrialColors.Surface,
-        cornerRadius = 16.dp,
+        style = industrialAiStyle(IndustrialColors.Green),
+        brandName = "ChatGPT",
+        greeting = "Como posso ajudar?",
+        placeholder = "Pergunte alguma coisa",
+        brandIcon = { m ->
+            Icon(painter = painterResource(R.drawable.ic_brand_chatgpt), contentDescription = null, tint = IndustrialColors.Green, modifier = m)
+        },
+        suggestions = aiDefaultSuggestions(onSummarizeDay, onPrioritizeSprint, onPrepNextMeeting),
         onDismiss = onDismiss,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_brand_chatgpt),
-                    contentDescription = null,
-                    tint = IndustrialColors.Green,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = "CHATGPT",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = IndustrialColors.TextPrimary,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "VOZ",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = IndustrialColors.Green,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(IndustrialColors.Green.copy(alpha = 0.16f))
-                        .clickable(onClick = onOpenVoice)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-                Text(
-                    text = "ABRIR",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = IndustrialColors.Blue,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenApp)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = prompt,
-            onValueChange = { prompt = it },
-            placeholder = { Text("Pergunte algo...", fontFamily = GeistFamily, fontSize = 12.sp) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (prompt.isNotBlank()) onSendPrompt(prompt) }),
-            modifier = Modifier.fillMaxWidth(),
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            runCatching { voiceLauncher.launch(ChatGptAppLauncher.buildVoicePromptIntent()) }
-                                .onFailure { onOpenVoice() }
-                        },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Ditar",
-                            tint = IndustrialColors.Orange,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { onSendPrompt(prompt) },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Enviar",
-                            tint = if (prompt.isNotBlank()) IndustrialColors.TextPrimary else IndustrialColors.TextMuted,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = IndustrialColors.Orange,
-                unfocusedBorderColor = IndustrialColors.RowDivider,
-                focusedTextColor = IndustrialColors.TextPrimary,
-                unfocusedTextColor = IndustrialColors.TextPrimary,
-                focusedPlaceholderColor = IndustrialColors.TextMuted,
-                unfocusedPlaceholderColor = IndustrialColors.TextMuted,
-            ),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                "RESUMIR DIA" to onSummarizeDay,
-                "SPRINT" to onPrioritizeSprint,
-                "REUNIÃO" to onPrepNextMeeting,
-            ).forEach { (label, action) ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(IndustrialColors.PillBg)
-                        .border(BorderStroke(1.dp, IndustrialColors.RowDivider), RoundedCornerShape(10.dp))
-                        .clickable(onClick = action)
-                        .padding(horizontal = 4.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontFamily = SpaceMonoFamily,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = IndustrialColors.TextPrimary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
+        onSend = onSendPrompt,
+        onOpenApp = onOpenApp,
+        onOpenAppVoice = onOpenVoice,
+    )
 }
 
 @Composable
@@ -1480,165 +1382,26 @@ private fun IndustrialMuseModalDialog(
     onPrioritizeSprint: () -> Unit,
     onPrepNextMeeting: () -> Unit,
 ) {
-    var prompt by remember { mutableStateOf("") }
-    val metaAccent = AiAuraTheme.META_AI.accent
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                onSendPrompt(spoken)
-            }
-        }
-    }
-
-    AiCenterModalDialog(
+    AiAssistantDialog(
         theme = AiAuraTheme.META_AI,
-        backgroundColor = IndustrialColors.Surface,
-        cornerRadius = 16.dp,
+        style = industrialAiStyle(AiAuraTheme.META_AI.accent),
+        brandName = "Muse",
+        greeting = "No que posso ajudar hoje?",
+        placeholder = "Pergunte ao Muse",
+        brandIcon = { m ->
+            InstalledAppIcon(
+                packageName = MetaAiAppLauncher.MUSE_PACKAGE,
+                contentDescription = null,
+                modifier = m,
+                fallback = { MetaAiRingIcon(modifier = m, strokeWidth = 2.2.dp, active = true) },
+            )
+        },
+        suggestions = aiDefaultSuggestions(onSummarizeDay, onPrioritizeSprint, onPrepNextMeeting),
         onDismiss = onDismiss,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                InstalledAppIcon(
-                    packageName = MetaAiAppLauncher.MUSE_PACKAGE,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    fallback = {
-                        MetaAiRingIcon(
-                            modifier = Modifier.size(15.dp),
-                            strokeWidth = 2.1.dp,
-                            active = true,
-                        )
-                    },
-                )
-                Text(
-                    text = "MUSE",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = IndustrialColors.TextPrimary,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "VOZ",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = metaAccent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(metaAccent.copy(alpha = 0.16f))
-                        .clickable(onClick = onOpenVoice)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-                Text(
-                    text = "ABRIR",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = IndustrialColors.Blue,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenApp)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = prompt,
-            onValueChange = { prompt = it },
-            placeholder = { Text("Pergunte ao Muse...", fontFamily = GeistFamily, fontSize = 12.sp) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { if (prompt.isNotBlank()) onSendPrompt(prompt) }),
-            modifier = Modifier.fillMaxWidth(),
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            runCatching { voiceLauncher.launch(MetaAiAppLauncher.buildVoicePromptIntent()) }
-                                .onFailure { onOpenApp() }
-                        },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Ditar",
-                            tint = metaAccent,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { onSendPrompt(prompt) },
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Enviar",
-                            tint = if (prompt.isNotBlank()) IndustrialColors.TextPrimary else IndustrialColors.TextMuted,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = metaAccent,
-                unfocusedBorderColor = IndustrialColors.RowDivider,
-                focusedTextColor = IndustrialColors.TextPrimary,
-                unfocusedTextColor = IndustrialColors.TextPrimary,
-                focusedPlaceholderColor = IndustrialColors.TextMuted,
-                unfocusedPlaceholderColor = IndustrialColors.TextMuted,
-            ),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                "RESUMIR DIA" to onSummarizeDay,
-                "SPRINT" to onPrioritizeSprint,
-                "REUNIÃO" to onPrepNextMeeting,
-            ).forEach { (label, action) ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(IndustrialColors.PillBg)
-                        .border(BorderStroke(1.dp, IndustrialColors.RowDivider), RoundedCornerShape(10.dp))
-                        .clickable(onClick = action)
-                        .padding(horizontal = 4.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontFamily = SpaceMonoFamily,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = IndustrialColors.TextPrimary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
+        onSend = onSendPrompt,
+        onOpenApp = onOpenApp,
+        onOpenAppVoice = onOpenVoice,
+    )
 }
 
 @Composable
@@ -2276,6 +2039,7 @@ private fun IndustrialRedmineCard(
     onOpenIssue: (Int) -> Unit,
     onLongPressIssue: (RedmineIssue) -> Unit,
     onQuickLogClick: (RedmineIssue) -> Unit,
+    onTimerClick: (RedmineIssue) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -2486,6 +2250,7 @@ private fun IndustrialRedmineCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        // ▶/⏹ liga e para o cronômetro da tarefa direto na linha.
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
@@ -2496,16 +2261,19 @@ private fun IndustrialRedmineCard(
                                     BorderStroke(1.dp, if (timerActive) IndustrialColors.Orange else IndustrialColors.ScreenBorder),
                                     RoundedCornerShape(7.dp),
                                 )
-                                .clickable { onQuickLogClick(issue) }
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTimerClick(issue)
+                                }
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = "Apontar horas",
-                                tint = if (timerActive) IndustrialColors.Orange else IndustrialColors.TextMuted,
-                                modifier = Modifier.size(13.dp),
+                                imageVector = if (timerActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = if (timerActive) "Parar cronômetro" else "Iniciar cronômetro",
+                                tint = if (timerActive) IndustrialColors.Orange else IndustrialColors.Green,
+                                modifier = Modifier.size(15.dp),
                             )
                             if (timerActive && activeTimerStartedMs != null) {
                                 Text(
@@ -2516,6 +2284,22 @@ private fun IndustrialRedmineCard(
                                     color = IndustrialColors.Orange,
                                 )
                             }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(IndustrialColors.Surface)
+                                .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), RoundedCornerShape(7.dp))
+                                .clickable { onQuickLogClick(issue) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = "Apontar horas",
+                                tint = IndustrialColors.TextMuted,
+                                modifier = Modifier.size(13.dp),
+                            )
                         }
                     }
                 }
@@ -3022,25 +2806,27 @@ private fun IndustrialCompactAgendaCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = when {
-                        shownEvent == null && preview.completedTodayCount > 0 -> "${preview.completedTodayCount} concluído(s) hoje"
-                        shownEvent == null -> "Agenda livre"
-                        isTomorrow -> "Amanhã · ${if (shownEvent.isAllDay) "Dia todo" else TimeFormatters.formatClock(shownEvent.startTimeMs)}"
-                        countdown != null -> countdown.first
-                        shownEvent.isAllDay -> "Dia todo"
-                        else -> "${TimeFormatters.formatClock(shownEvent.startTimeMs)} – ${TimeFormatters.formatClock(shownEvent.endTimeMs)}"
-                    },
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 9.5.sp,
-                    color = when {
-                        countdown?.second == true -> IndustrialColors.Orange
-                        isTomorrow -> IndustrialColors.Blue
-                        else -> IndustrialColors.TextMuted
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // Sem eventos e com concluídos hoje: o título "Livre resto do dia" basta, sem contagem.
+                if (!(shownEvent == null && preview.completedTodayCount > 0)) {
+                    Text(
+                        text = when {
+                            shownEvent == null -> "Agenda livre"
+                            isTomorrow -> "Amanhã · ${if (shownEvent.isAllDay) "Dia todo" else TimeFormatters.formatClock(shownEvent.startTimeMs)}"
+                            countdown != null -> countdown.first
+                            shownEvent.isAllDay -> "Dia todo"
+                            else -> "${TimeFormatters.formatClock(shownEvent.startTimeMs)} – ${TimeFormatters.formatClock(shownEvent.endTimeMs)}"
+                        },
+                        fontFamily = SpaceMonoFamily,
+                        fontSize = 9.5.sp,
+                        color = when {
+                            countdown?.second == true -> IndustrialColors.Orange
+                            isTomorrow -> IndustrialColors.Blue
+                            else -> IndustrialColors.TextMuted
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

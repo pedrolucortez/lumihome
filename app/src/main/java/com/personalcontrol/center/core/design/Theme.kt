@@ -4,13 +4,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.core.datastore.UiScale
 
 val LocalAnimationsEnabled = staticCompositionLocalOf { true }
 val LocalUiScale = staticCompositionLocalOf { UiScale.STANDARD }
 val LocalOledProtection = staticCompositionLocalOf { true }
+
+/** Densidade original (sem a escala de fonte do app), para telas que definem os próprios tamanhos. */
+private val LocalUnscaledDensity = staticCompositionLocalOf<Density?> { null }
+
+/** Renderiza [content] com as fontes no tamanho original, ignorando a escala global do app. */
+@Composable
+fun UnscaledFonts(content: @Composable () -> Unit) {
+    val unscaled = LocalUnscaledDensity.current ?: LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides unscaled, content = content)
+}
 val LocalAppThemeStyle = staticCompositionLocalOf { AppThemeStyle.INDUSTRIAL_OLED }
 
 private val DarkColorScheme = darkColorScheme(
@@ -62,7 +75,14 @@ fun PersonalControlTheme(
     } else {
         DarkColorScheme
     }
+    // Escala só as fontes (sp); dimensões em dp continuam iguais.
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, uiScale) {
+        Density(baseDensity.density, baseDensity.fontScale * uiScale.factor)
+    }
     CompositionLocalProvider(
+        LocalUnscaledDensity provides baseDensity,
+        LocalDensity provides scaledDensity,
         LocalAppThemeStyle provides themeStyle,
         LocalAnimationsEnabled provides animationsEnabled,
         LocalUiScale provides uiScale,

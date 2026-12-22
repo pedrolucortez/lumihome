@@ -65,6 +65,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalcontrol.center.BuildConfig
 import com.personalcontrol.center.core.common.LogLevel
 import com.personalcontrol.center.core.common.ServiceType
+import com.personalcontrol.center.core.common.SoundEvent
+import com.personalcontrol.center.core.common.TonePreset
 import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.core.design.IndustrialColors
@@ -244,6 +246,7 @@ private fun SettingsDetailContent(
     when (state.selectedCategory) {
         SettingsCategory.SYNC -> SyncCenterPanel(state = state, viewModel = viewModel)
         SettingsCategory.APPEARANCE -> AppearancePanel(state = state, viewModel = viewModel)
+        SettingsCategory.SOUNDS -> SoundsPanel(state = state, viewModel = viewModel)
         SettingsCategory.WIDGETS -> WidgetsSettingsPanel(state = state, viewModel = viewModel)
         SettingsCategory.CODEX -> CodexConfigPanel(state = state, viewModel = viewModel)
         SettingsCategory.SPOTIFY -> SpotifyConfigPanel(state = state, viewModel = viewModel, onConnect = { viewModel.startSpotifyOAuth(context) })
@@ -407,7 +410,7 @@ private fun AppearancePanel(state: SettingsUiState, viewModel: SettingsViewModel
                 colors = SliderDefaults.colors(thumbColor = StandByColors.CodexAccent, activeTrackColor = StandByColors.CodexAccent),
             )
         }
-        Text("Escala visual", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+        Text("Tamanho da fonte", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             UiScale.entries.forEach { scale ->
                 StandByFilterPill(
@@ -435,6 +438,56 @@ private fun AppearancePanel(state: SettingsUiState, viewModel: SettingsViewModel
                     accentColor = StandByColors.MuseAccent,
                     onClick = { viewModel.setEndOfDayTime(h, m) },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SoundsPanel(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
+    val accent = if (isIndustrial) IndustrialColors.Orange else StandByColors.CodexAccent
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "Escolha um som para cada tipo de aviso. Tocar numa opção já mostra como ela soa. " +
+                "Os sons usam o volume de notificação do aparelho.",
+            style = StandByTypography.labelSmall,
+            color = StandByColors.TextTertiary,
+        )
+        SoundEvent.entries.forEach { event ->
+            val selected = state.preferences.toneFor(event)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(StandByColors.SurfaceSecondary)
+                    .border(0.6.dp, StandByColors.BorderSubtle, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(event.label, style = StandByTypography.titleSmall, color = StandByColors.TextPrimary)
+                        Text(event.description, style = StandByTypography.labelSmall, color = StandByColors.TextSecondary)
+                    }
+                    AccentButton("Ouvir", accent) { viewModel.previewTone(selected) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TonePreset.entries.forEach { tone ->
+                        StandByFilterPill(
+                            label = tone.label,
+                            selected = selected == tone,
+                            accentColor = accent,
+                            onClick = { viewModel.setSoundTone(event, tone) },
+                        )
+                    }
+                }
             }
         }
     }

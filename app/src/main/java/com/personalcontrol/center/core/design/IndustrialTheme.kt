@@ -299,6 +299,7 @@ fun IndustrialPillButton(
     primary: Boolean = false,
     active: Boolean = false,
     accentColor: Color = IndustrialColors.Orange,
+    large: Boolean = false,
 ) {
     val shape = RoundedCornerShape(999.dp)
     val bgColor = when {
@@ -319,26 +320,28 @@ fun IndustrialPillButton(
 
     Row(
         modifier = modifier
-            .height(26.dp)
+            .height(if (large) 40.dp else 26.dp)
             .clip(shape)
             .background(bgColor)
             .border(BorderStroke(1.dp, borderColor), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = if (large) 16.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (large) 6.dp else 5.dp),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(if (large) 18.dp else 12.dp),
             )
         }
         Text(
             text = label,
             style = IndustrialTypography.labelSm.copy(
+                fontSize = if (large) 16.sp else 10.sp,
+                lineHeight = if (large) 19.sp else 12.sp,
                 fontWeight = if (primary || active) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
             ),

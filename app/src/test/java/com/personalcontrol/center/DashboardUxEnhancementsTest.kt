@@ -7,6 +7,7 @@ import com.personalcontrol.center.core.design.extractDominantColorFromPixels
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.RedmineIssue
 import com.personalcontrol.center.domain.model.Reminder
+import com.personalcontrol.center.domain.model.withoutPasswordList
 import com.personalcontrol.center.feature.dashboard.findImminentMeeting
 import com.personalcontrol.center.integrations.gmail.GmailAlertSnapshot
 import com.personalcontrol.center.integrations.gmail.GmailNotificationItem
@@ -73,6 +74,31 @@ class DashboardUxEnhancementsTest {
         )
         assertEquals("soon", findImminentMeeting(listOf(later, noLink, soon), now)?.id)
         assertNull(findImminentMeeting(listOf(later, noLink), now))
+    }
+
+    @Test
+    fun `buildDailySummaryPrompt never includes the senha list`() {
+        val prompt = ChatGptAppLauncher.buildDailySummaryPrompt(
+            events = emptyList(),
+            issues = emptyList(),
+            reminders = listOf(
+                Reminder(title = "Pagar boleto", category = "Pessoal"),
+                Reminder(title = "segredo-123", category = "senha"),
+                Reminder(title = "outro-segredo", category = "Senha"),
+            ),
+        )
+        assertTrue(prompt.contains("Pagar boleto"))
+        assertTrue(!prompt.contains("segredo-123"))
+        assertTrue(!prompt.contains("outro-segredo"))
+    }
+
+    @Test
+    fun `withoutPasswordList removes only the senha list`() {
+        val all = listOf(
+            Reminder(title = "a", category = "Trabalho"),
+            Reminder(title = "b", category = "SENHA"),
+        )
+        assertEquals(listOf("a"), all.withoutPasswordList().map { it.title })
     }
 
     @Test
