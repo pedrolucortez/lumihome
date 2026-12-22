@@ -206,6 +206,17 @@ private object ClassicPalette {
     val RingMuted = Color(0xFF52555E)
 }
 
+internal fun findTodaysPasswordReminder(reminders: List<Reminder>, nowMs: Long): Reminder? {
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    return reminders.asSequence()
+        .filter { it.remoteId != null }
+        .filter { it.category.equals("senha", ignoreCase = true) }
+        .filter { !it.isCompleted }
+        .filter { Instant.ofEpochMilli(it.dueDateMs ?: it.createdAt).atZone(zone).toLocalDate() == today }
+        .maxByOrNull { it.createdAt }
+}
+
 internal fun filterEventsForDate(
     events: List<CalendarEvent>,
     date: LocalDate,
@@ -550,6 +561,33 @@ fun DashboardScreen(
                     .weight(2f)
                     .height(72.dp),
             )
+            val passwordReminder = remember(state.snapshot.reminders, nowMs / 60_000L) {
+                findTodaysPasswordReminder(state.snapshot.reminders, nowMs)
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(72.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ClassicPalette.Tile)
+                    .border(1.dp, ClassicPalette.TileBorder, RoundedCornerShape(14.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = "SENHA",
+                    fontFamily = SpaceMonoFamily,
+                    fontSize = 10.sp,
+                    color = ClassicPalette.TextSecondary,
+                )
+                Text(
+                    text = passwordReminder?.title ?: "Sem senha",
+                    fontFamily = SpaceMonoFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ClassicPalette.TextPrimary,
+                )
+            }
             ClassicCompactAgendaCard(
                 events = state.snapshot.calendarEvents,
                 nowMs = nowMs,
@@ -897,12 +935,6 @@ private fun ClassicTopBar(
                     },
                     modifier = Modifier.size(14.dp),
                 )
-                Text(
-                    text = if (batteryPct >= 0) "$batteryPct%" else "—",
-                    fontSize = 11.sp,
-                    color = if (isCharging) ClassicPalette.Green else ClassicPalette.TextTopMeta,
-                    style = StandByTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                )
             }
             // Quick Scratchpad / Post-it button
             Box {
@@ -1215,10 +1247,7 @@ private fun ClassicTopBar(
                         .border(
                             BorderStroke(
                                 1.dp,
-                                when {
-                                    showGmailMenu || gmailAlerts.hasNewUnseen -> ClassicPalette.GmailRed
-                                    else -> ClassicPalette.TileBorder
-                                },
+                                ClassicPalette.TileBorder,
                             ),
                             CircleShape,
                         )
@@ -1243,28 +1272,9 @@ private fun ClassicTopBar(
                     Icon(
                         imageVector = Icons.Rounded.Mail,
                         contentDescription = "Gmail",
-                        tint = if (gmailAlerts.unreadCount > 0) ClassicPalette.GmailRed else ClassicPalette.TextTopMeta,
+                        tint = ClassicPalette.TextTopMeta,
                         modifier = Modifier.size(15.dp),
                     )
-                }
-                if (gmailAlerts.unreadCount > 0) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 3.dp, y = (-3).dp)
-                            .size(15.dp)
-                            .clip(CircleShape)
-                            .background(ClassicPalette.GmailRed),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (gmailAlerts.unreadCount > 9) "9+" else gmailAlerts.unreadCount.toString(),
-                            fontSize = 8.sp,
-                            lineHeight = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                        )
-                    }
                 }
                 if (showGmailMenu) {
                     Popup(

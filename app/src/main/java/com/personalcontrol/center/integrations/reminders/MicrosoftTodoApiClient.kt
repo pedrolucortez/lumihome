@@ -288,9 +288,12 @@ class MicrosoftTodoApiClient @Inject constructor(
             val lists = fetchLists().getOrThrow()
             if (lists.isEmpty()) error("Nenhuma lista encontrada no Microsoft To Do.")
             val savedId = preferencesDataStore.preferences.first().selectedTodoListId
-            val targetLists = savedId
-                ?.let { id -> lists.firstOrNull { it.id == id }?.let(::listOf) }
-                ?: lists
+            val selectedList = lists.firstOrNull { it.id == savedId }
+            val targetLists = if (selectedList == null) {
+                lists
+            } else {
+                lists.filter { it.id == selectedList.id || it.displayName.equals("senha", ignoreCase = true) }
+            }
 
             val now = System.currentTimeMillis()
             var totalTasks = 0

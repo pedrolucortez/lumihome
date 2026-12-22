@@ -229,7 +229,7 @@ fun IndustrialRedmineContent(
                             Text(
                                 text = "${issue.projectName} · Tarefa #${issue.id}",
                                 style = IndustrialTypography.monoSm.copy(
-                                    fontSize = 10.sp,
+                                    fontSize = 13.sp,
                                     color = IndustrialColors.Orange,
                                 ),
                                 maxLines = 1,
@@ -290,7 +290,7 @@ fun IndustrialRedmineContent(
                         Text(
                             text = "DESCRIÇÃO DA TAREFA",
                             style = IndustrialTypography.monoSm.copy(
-                                fontSize = 9.sp,
+                                fontSize = 12.sp,
                                 color = IndustrialColors.TextMuted,
                                 letterSpacing = 0.7.sp,
                             ),
@@ -383,7 +383,7 @@ fun IndustrialRedmineContent(
                         Text(
                             text = "${issue.estimatedHours?.let { "${it}h" } ?: "0h"} est  ·  ${issue.spentHours?.let { "${it}h" } ?: "0h"} reg",
                             style = IndustrialTypography.monoSm.copy(
-                                fontSize = 10.sp,
+                                fontSize = 13.sp,
                                 color = IndustrialColors.Gold,
                             ),
                         )

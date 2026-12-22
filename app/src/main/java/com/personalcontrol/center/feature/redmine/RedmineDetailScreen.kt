@@ -387,7 +387,7 @@ private fun RedmineListColumn(
         OutlinedTextField(
             value = filters.searchQuery,
             onValueChange = viewModel::setSearchQuery,
-            placeholder = { Text("Buscar #ID ou título…", fontSize = 11.sp) },
+            placeholder = { Text("Buscar #ID ou título…", fontSize = 14.sp) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(15.dp)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -561,7 +561,7 @@ private fun RedmineDetailColumn(
                         modifier = Modifier.height(34.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = accent.copy(alpha = 0.18f), contentColor = accent),
                     ) {
-                        Text("Configurar Redmine", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Configurar Redmine", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -753,7 +753,7 @@ private fun SmallPillAction(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(12.dp))
-            Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+            Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
         }
     }
 }

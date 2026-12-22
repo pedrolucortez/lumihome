@@ -106,7 +106,7 @@ fun RedmineAllTasksView(
                 ) {
                     Text(
                         text = countLabel,
-                        fontSize = 11.sp,
+                        fontSize = 14.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         color = if (selected) accent else textMuted,
                         maxLines = 1,
@@ -142,7 +142,7 @@ fun RedmineAllTasksView(
                     if (filters.searchQuery.isEmpty()) {
                         Text(
                             text = "Buscar #ID, título ou projeto…",
-                            fontSize = 11.5.sp,
+                            fontSize = 14.5.sp,
                             color = textMuted,
                         )
                     }
@@ -150,7 +150,7 @@ fun RedmineAllTasksView(
                         value = filters.searchQuery,
                         onValueChange = viewModel::setSearchQuery,
                         singleLine = true,
-                        textStyle = StandByTypography.bodySmall.copy(color = textPrimary, fontSize = 11.5.sp),
+                        textStyle = StandByTypography.bodySmall.copy(color = textPrimary, fontSize = 14.5.sp),
                         cursorBrush = SolidColor(accent),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -210,7 +210,7 @@ fun RedmineAllTasksView(
             ) {
                 Text(
                     text = if (state.isRefreshing) "Carregando tarefas…" else "Nenhuma tarefa nesta aba.",
-                    fontSize = 12.5.sp,
+                    fontSize = 15.5.sp,
                     color = textMuted,
                 )
             }
@@ -302,7 +302,7 @@ private fun RedmineGridTaskCard(
             Text(
                 text = "#${issue.id}",
                 fontFamily = SpaceMonoFamily,
-                fontSize = 10.5.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = accent,
             )
@@ -314,7 +314,7 @@ private fun RedmineGridTaskCard(
             ) {
                 Text(
                     text = issue.statusName,
-                    fontSize = 9.5.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = statusColor,
                     maxLines = 1,
@@ -330,7 +330,7 @@ private fun RedmineGridTaskCard(
                 ) {
                     Text(
                         text = if (overdue) "Atrasada" else issue.priorityName,
-                        fontSize = 9.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (overdue) accent else priorityColor,
                         maxLines = 1,
@@ -341,7 +341,7 @@ private fun RedmineGridTaskCard(
 
         Text(
             text = issue.subject,
-            fontSize = 12.5.sp,
+            fontSize = 15.5.sp,
             lineHeight = 15.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = textPrimary,
@@ -356,7 +356,7 @@ private fun RedmineGridTaskCard(
         ) {
             Text(
                 text = issue.projectName,
-                fontSize = 10.sp,
+                fontSize = 13.sp,
                 color = textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -366,14 +366,14 @@ private fun RedmineGridTaskCard(
                 Text(
                     text = TimeFormatters.formatShortDate(issue.dueDateMs),
                     fontFamily = SpaceMonoFamily,
-                    fontSize = 9.sp,
+                    fontSize = 12.sp,
                     color = if (overdue) accent else textMuted,
                 )
             }
             Text(
                 text = "${issue.doneRatio}%",
                 fontFamily = SpaceMonoFamily,
-                fontSize = 9.5.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (issue.doneRatio >= 100) green else textMuted,
             )
@@ -415,7 +415,7 @@ private fun CompactFilterChip(
     ) {
         Text(
             text = label,
-            fontSize = 10.5.sp,
+            fontSize = 13.5.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             color = if (active) accent else textMuted,
             maxLines = 1,

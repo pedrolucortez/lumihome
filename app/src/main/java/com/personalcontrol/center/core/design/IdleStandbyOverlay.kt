@@ -127,11 +127,10 @@ fun IdleStandbyOverlay(
                     style = IndustrialTypography.monoMd.copy(fontFeatureSettings = "tnum"),
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                val batteryLabel = if (batteryPct >= 0) "$batteryPct%" else "—"
                 val powerStatus = if (isCharging) {
-                    "MODO ESPERA · CARREGANDO ($batteryLabel)"
+                    "MODO ESPERA · CARREGANDO"
                 } else {
-                    "MODO ESPERA · BATERIA $batteryLabel · TELA DESLIGA EM ${batteryTimeoutMinutes}MIN"
+                    "MODO ESPERA · BATERIA · TELA DESLIGA EM ${batteryTimeoutMinutes}MIN"
                 }
                 Text(
                     text = powerStatus,

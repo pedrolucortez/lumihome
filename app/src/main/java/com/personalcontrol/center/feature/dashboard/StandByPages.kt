@@ -269,12 +269,6 @@ fun FullscreenPlayerPage(
                         tint = if (isCharging) Color(0xFF5BD15F) else Color(0xFFC8CAD0),
                         modifier = Modifier.size(14.dp),
                     )
-                    Text(
-                        text = if (batteryPct >= 0) "$batteryPct%" else "—",
-                        fontSize = 11.sp,
-                        color = if (isCharging) Color(0xFF5BD15F) else Color(0xFFC8CAD0),
-                        fontFamily = SpaceMonoFamily,
-                    )
                 }
             }
 
@@ -555,12 +549,6 @@ fun FullscreenFocusPage(
                     contentDescription = null,
                     tint = if (isCharging) Color(0xFF5BD15F) else Color(0xFFC8CAD0),
                     modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = if (batteryPct >= 0) "$batteryPct%" else "—",
-                    fontSize = 11.sp,
-                    color = if (isCharging) Color(0xFF5BD15F) else Color(0xFFC8CAD0),
-                    fontFamily = SpaceMonoFamily,
                 )
             }
         }

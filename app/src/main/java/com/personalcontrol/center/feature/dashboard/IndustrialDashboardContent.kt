@@ -327,13 +327,6 @@ fun IndustrialDashboardContent(
                                 },
                                 modifier = Modifier.size(13.dp),
                             )
-                            Text(
-                                text = if (batteryPct >= 0) "$batteryPct%" else "—",
-                                style = IndustrialTypography.monoSm.copy(
-                                    fontSize = 11.sp,
-                                    color = if (state.isCharging) IndustrialColors.Green else IndustrialColors.TextMuted,
-                                ),
-                            )
                         }
                         if (weather != null) {
                             Box {
@@ -591,6 +584,29 @@ fun IndustrialDashboardContent(
                         )
                     }
                     }
+                }
+                val passwordReminder = remember(state.snapshot.reminders, nowMs / 60_000L) {
+                    findTodaysPasswordReminder(state.snapshot.reminders, nowMs)
+                }
+                IndustrialDashboardCard(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = 12.dp,
+                ) {
+                    Text(
+                        text = "SENHA",
+                        fontFamily = SpaceMonoFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = IndustrialColors.TextMuted,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = passwordReminder?.title ?: "Sem senha",
+                        fontFamily = SpaceMonoFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = IndustrialColors.TextPrimary,
+                    )
                 }
                 IndustrialCompactAgendaCard(
                     events = state.snapshot.calendarEvents,
@@ -992,7 +1008,7 @@ fun IndustrialDashboardContent(
                             .border(
                                 BorderStroke(
                                     1.dp,
-                                    if (showGmailMenu || gmailAlerts.hasNewUnseen) IndustrialColors.Danger else IndustrialColors.ScreenBorder,
+                                    IndustrialColors.ScreenBorder,
                                 ),
                                 CircleShape,
                             )
@@ -1017,29 +1033,9 @@ fun IndustrialDashboardContent(
                         Icon(
                             imageVector = Icons.Rounded.Mail,
                             contentDescription = "Gmail",
-                            tint = if (gmailAlerts.unreadCount > 0) IndustrialColors.Danger else IndustrialColors.TextMuted,
+                            tint = IndustrialColors.TextMuted,
                             modifier = Modifier.size(14.dp),
                         )
-                    }
-                    if (gmailAlerts.unreadCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = 3.dp, y = (-3).dp)
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(IndustrialColors.Danger),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = if (gmailAlerts.unreadCount > 9) "9+" else gmailAlerts.unreadCount.toString(),
-                                fontFamily = SpaceMonoFamily,
-                                fontSize = 7.5.sp,
-                                lineHeight = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                            )
-                        }
                     }
                     if (showGmailMenu) {
                         Popup(
@@ -2321,7 +2317,7 @@ private fun IndustrialRedmineCard(
                 Text(
                     text = "REDMINE",
                     fontFamily = SpaceMonoFamily,
-                    fontSize = 11.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
                     color = IndustrialColors.TextPrimary,
@@ -2338,7 +2334,7 @@ private fun IndustrialRedmineCard(
             Text(
                 text = hoursText,
                 fontFamily = SpaceMonoFamily,
-                fontSize = 9.5.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (loggedTodayHours >= dailyHoursGoal) IndustrialColors.Green else IndustrialColors.Gold,
                 style = IndustrialTypography.monoSm.copy(fontFeatureSettings = "tnum"),
@@ -2363,7 +2359,7 @@ private fun IndustrialRedmineCard(
                     if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}d" else "venc."}")
                 },
                 fontFamily = SpaceMonoFamily,
-                fontSize = 8.5.sp,
+                fontSize = 11.5.sp,
                 color = IndustrialColors.TextMuted,
                 maxLines = 1,
             )
@@ -2411,7 +2407,7 @@ private fun IndustrialRedmineCard(
                 Text(
                     text = "Sem tarefas abertas na sprint",
                     fontFamily = GeistFamily,
-                    fontSize = 11.5.sp,
+                    fontSize = 14.5.sp,
                     color = IndustrialColors.TextMuted,
                     maxLines = 1,
                 )
@@ -2474,7 +2470,7 @@ private fun IndustrialRedmineCard(
                                 Text(
                                     text = "#${issue.id} · ${issue.subject}",
                                     fontFamily = GeistFamily,
-                                    fontSize = 12.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = IndustrialColors.TextPrimary,
                                     maxLines = 1,
@@ -2484,7 +2480,7 @@ private fun IndustrialRedmineCard(
                             Text(
                                 text = "${issue.statusName} · ${issue.priorityName}",
                                 fontFamily = SpaceMonoFamily,
-                                fontSize = 9.5.sp,
+                                fontSize = 12.5.sp,
                                 color = if (isUrgent) IndustrialColors.Orange else IndustrialColors.TextMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -2515,7 +2511,7 @@ private fun IndustrialRedmineCard(
                                 Text(
                                     text = formatTimerElapsed(activeTimerStartedMs, nowMs),
                                     fontFamily = SpaceMonoFamily,
-                                    fontSize = 8.5.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = IndustrialColors.Orange,
                                 )
@@ -2547,7 +2543,7 @@ private fun IndustrialRedmineStatTile(
         Text(
             text = value,
             fontFamily = SpaceGroteskFamily,
-            fontSize = 14.5.sp,
+            fontSize = 17.5.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             color = color,
@@ -2556,7 +2552,7 @@ private fun IndustrialRedmineStatTile(
         Text(
             text = label,
             fontFamily = SpaceMonoFamily,
-            fontSize = 8.5.sp,
+            fontSize = 11.5.sp,
             color = if (color == IndustrialColors.TextPrimary) IndustrialColors.TextMuted else color,
             maxLines = 1,
         )
