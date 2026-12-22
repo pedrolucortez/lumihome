@@ -40,16 +40,38 @@ export JAVA_HOME=/home/pedro/Downloads/android-studio/jbr
 # Testes unitários e build debug
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 
+# Compilar apenas o APK debug  -> app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleDebug
+
+# Compilar o APK release (R8/minificado, assinado com a chave debug) -> app/build/outputs/apk/release/app-release.apk
+./gradlew :app:assembleRelease
+
+# Testes + release em um só passo
+./gradlew :app:testDebugUnitTest :app:assembleRelease
+
 # Verificar dispositivo conectado
 adb devices
 
-# Instalar e iniciar no Samsung SM-A165M
+# Instalar e iniciar no Samsung SM-A165M (debug)
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.personalcontrol.center/.MainActivity
+
+# Instalar e iniciar a versão release
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb shell am start -S -W -n com.personalcontrol.center/.MainActivity
 
 # Testes de interface Compose no dispositivo físico
 ./gradlew :app:connectedDebugAndroidTest
 ```
+
+> **Windows (PowerShell):** use `.\gradlew.bat` no lugar de `./gradlew`, a partir da raiz do projeto
+> (ex.: `.\gradlew.bat :app:assembleRelease`). O release é assinado com a chave debug
+> (`signingConfig` em `app/build.gradle.kts`) e tem o mesmo `applicationId` do debug, então
+> `adb install -r` atualiza o app sem perder os dados.
+>
+> **Depurar um crash do release:** o R8 ofusca os nomes. Use o mapa gerado em
+> `app/build/outputs/mapping/release/mapping.txt` com o `retrace` do SDK
+> (`cmdline-tools/latest/bin/retrace`) para ler o stack trace do `adb logcat`.
 
 ## Credenciais e Endpoints Oficiais
 
