@@ -1,6 +1,8 @@
 package com.personalcontrol.center.core.design
 
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -8,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.em
 import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.core.datastore.UiScale
 
@@ -91,7 +94,13 @@ fun PersonalControlTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = StandByTypography,
-            content = content,
-        )
+        ) {
+            // O estilo-base herdado por todo `Text` que só troca o fontSize (bodyLarge) tem linha fixa
+            // de 24sp; em fonte "Grande" isso estoura pílulas e cartões de altura fixa. Aqui só o
+            // estilo *herdado* ganha altura proporcional à fonte (em). Não mexer em
+            // StandByTypography.bodyLarge: o rótulo dos TextFields interpola bodyLarge↔bodySmall e
+            // lança "Cannot perform operation for Em and Sp" se as unidades forem diferentes.
+            ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.3.em), content)
+        }
     }
 }

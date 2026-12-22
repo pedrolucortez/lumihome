@@ -2069,237 +2069,240 @@ private fun IndustrialRedmineCard(
     val tileShape = RoundedCornerShape(10.dp)
 
     IndustrialDashboardCard(modifier = modifier, onClick = onClick, contentPadding = 12.dp) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(
-                    text = "REDMINE",
-                    fontFamily = SpaceMonoFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = IndustrialColors.TextPrimary,
-                )
-                if (hasUnread) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(IndustrialColors.Blue),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "REDMINE",
+                        fontFamily = SpaceMonoFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = IndustrialColors.TextPrimary,
                     )
+                    if (hasUnread) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(IndustrialColors.Blue),
+                        )
+                    }
                 }
-            }
-            Text(
-                text = hoursText,
-                fontFamily = SpaceMonoFamily,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (loggedTodayHours >= dailyHoursGoal) IndustrialColors.Green else IndustrialColors.Gold,
-                style = IndustrialTypography.monoSm.copy(fontFeatureSettings = "tnum"),
-            )
-        }
-
-        if (shortSprint != null || totalCount > 0) {
-            Spacer(modifier = Modifier.height(5.dp))
-            LinearProgressIndicator(
-                progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape),
-                color = IndustrialColors.Green,
-                trackColor = IndustrialColors.Track,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = buildString {
-                    if (shortSprint != null) append("$shortSprint · ")
-                    append("$sprintPct%")
-                    if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}d" else "venc."}")
-                },
-                fontFamily = SpaceMonoFamily,
-                fontSize = 11.5.sp,
-                color = IndustrialColors.TextMuted,
-                maxLines = 1,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            IndustrialRedmineStatTile(
-                value = "${issues.size}",
-                label = "ABERTAS",
-                color = IndustrialColors.TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            IndustrialRedmineStatTile(
-                value = "$inProgressCount",
-                label = "ANDAM.",
-                color = IndustrialColors.Orange,
-                modifier = Modifier.weight(1f),
-            )
-            IndustrialRedmineStatTile(
-                value = "$closedCount",
-                label = "FECH.",
-                color = IndustrialColors.Green,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        if (sortedIssues.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(tileShape)
-                    .background(IndustrialColors.PillBg)
-                    .border(BorderStroke(1.dp, IndustrialColors.RowDivider), tileShape)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
                 Text(
-                    text = "Sem tarefas abertas na sprint",
-                    fontFamily = GeistFamily,
-                    fontSize = 14.5.sp,
+                    text = hoursText,
+                    fontFamily = SpaceMonoFamily,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (loggedTodayHours >= dailyHoursGoal) IndustrialColors.Green else IndustrialColors.Gold,
+                    style = IndustrialTypography.monoSm.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+
+            if (shortSprint != null || totalCount > 0) {
+                Spacer(modifier = Modifier.height(5.dp))
+                LinearProgressIndicator(
+                    progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape),
+                    color = IndustrialColors.Green,
+                    trackColor = IndustrialColors.Track,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = buildString {
+                        if (shortSprint != null) append("$shortSprint · ")
+                        append("$sprintPct%")
+                        if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}d" else "venc."}")
+                    },
+                    fontFamily = SpaceMonoFamily,
+                    fontSize = 11.5.sp,
                     color = IndustrialColors.TextMuted,
                     maxLines = 1,
                 )
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                sortedIssues.forEach { issue ->
-                    val isUrgent = issue.priorityWeight >= 4
-                    val timerActive = activeTimerIssueId == issue.id && activeTimerStartedMs != null
-                    val isFocused = timerActive || issue.id == pomodoroIssueId
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(tileShape)
-                            .background(IndustrialColors.PillBg)
-                            .border(
-                                BorderStroke(
-                                    1.dp,
-                                    when {
-                                        timerActive -> IndustrialColors.Orange
-                                        isFocused -> IndustrialColors.Blue
-                                        else -> IndustrialColors.RowDivider
+                IndustrialRedmineStatTile(
+                    value = "${issues.size}",
+                    label = "ABERTAS",
+                    color = IndustrialColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                IndustrialRedmineStatTile(
+                    value = "$inProgressCount",
+                    label = "ANDAM.",
+                    color = IndustrialColors.Orange,
+                    modifier = Modifier.weight(1f),
+                )
+                IndustrialRedmineStatTile(
+                    value = "$closedCount",
+                    label = "FECH.",
+                    color = IndustrialColors.Green,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            if (sortedIssues.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .clip(tileShape)
+                        .background(IndustrialColors.PillBg)
+                        .border(BorderStroke(1.dp, IndustrialColors.RowDivider), tileShape)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = "Sem tarefas abertas na sprint",
+                        fontFamily = GeistFamily,
+                        fontSize = 14.5.sp,
+                        color = IndustrialColors.TextMuted,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    sortedIssues.forEach { issue ->
+                        val isUrgent = issue.priorityWeight >= 4
+                        val timerActive = activeTimerIssueId == issue.id && activeTimerStartedMs != null
+                        val isFocused = timerActive || issue.id == pomodoroIssueId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(tileShape)
+                                .background(IndustrialColors.PillBg)
+                                .border(
+                                    BorderStroke(
+                                        1.dp,
+                                        when {
+                                            timerActive -> IndustrialColors.Orange
+                                            isFocused -> IndustrialColors.Blue
+                                            else -> IndustrialColors.RowDivider
+                                        },
+                                    ),
+                                    tileShape,
+                                )
+                                .combinedClickable(
+                                    onClick = { onOpenIssue(issue.id) },
+                                    onLongClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPressIssue(issue)
                                     },
-                                ),
-                                tileShape,
-                            )
-                            .combinedClickable(
-                                onClick = { onOpenIssue(issue.id) },
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPressIssue(issue)
-                                },
-                            )
-                            .padding(horizontal = 11.dp, vertical = 5.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                )
+                                .padding(horizontal = 11.dp, vertical = 5.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                if (issue.hasUnreadActivity) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(IndustrialColors.Blue),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    if (issue.hasUnreadActivity) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(IndustrialColors.Blue),
+                                        )
+                                    }
+                                    Text(
+                                        text = "#${issue.id} · ${issue.subject}",
+                                        fontFamily = GeistFamily,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = IndustrialColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Text(
-                                    text = "#${issue.id} · ${issue.subject}",
-                                    fontFamily = GeistFamily,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = IndustrialColors.TextPrimary,
+                                    text = "${issue.statusName} · ${issue.priorityName}",
+                                    fontFamily = SpaceMonoFamily,
+                                    fontSize = 12.5.sp,
+                                    color = if (isUrgent) IndustrialColors.Orange else IndustrialColors.TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = "${issue.statusName} · ${issue.priorityName}",
-                                fontFamily = SpaceMonoFamily,
-                                fontSize = 12.5.sp,
-                                color = if (isUrgent) IndustrialColors.Orange else IndustrialColors.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        // ▶/⏹ liga e para o cronômetro da tarefa direto na linha.
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(
-                                    if (timerActive) IndustrialColors.Orange.copy(alpha = 0.18f) else IndustrialColors.Surface,
+                            // ▶/⏹ liga e para o cronômetro da tarefa direto na linha.
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(
+                                        if (timerActive) IndustrialColors.Orange.copy(alpha = 0.18f) else IndustrialColors.Surface,
+                                    )
+                                    .border(
+                                        BorderStroke(1.dp, if (timerActive) IndustrialColors.Orange else IndustrialColors.ScreenBorder),
+                                        RoundedCornerShape(7.dp),
+                                    )
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onTimerClick(issue)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (timerActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (timerActive) "Parar cronômetro" else "Iniciar cronômetro",
+                                    tint = if (timerActive) IndustrialColors.Orange else IndustrialColors.Green,
+                                    modifier = Modifier.size(15.dp),
                                 )
-                                .border(
-                                    BorderStroke(1.dp, if (timerActive) IndustrialColors.Orange else IndustrialColors.ScreenBorder),
-                                    RoundedCornerShape(7.dp),
-                                )
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTimerClick(issue)
+                                if (timerActive && activeTimerStartedMs != null) {
+                                    Text(
+                                        text = formatTimerElapsed(activeTimerStartedMs, nowMs),
+                                        fontFamily = SpaceMonoFamily,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = IndustrialColors.Orange,
+                                    )
                                 }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (timerActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                contentDescription = if (timerActive) "Parar cronômetro" else "Iniciar cronômetro",
-                                tint = if (timerActive) IndustrialColors.Orange else IndustrialColors.Green,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            if (timerActive && activeTimerStartedMs != null) {
-                                Text(
-                                    text = formatTimerElapsed(activeTimerStartedMs, nowMs),
-                                    fontFamily = SpaceMonoFamily,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = IndustrialColors.Orange,
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(IndustrialColors.Surface)
+                                    .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), RoundedCornerShape(7.dp))
+                                    .clickable { onQuickLogClick(issue) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = "Apontar horas",
+                                    tint = IndustrialColors.TextMuted,
+                                    modifier = Modifier.size(13.dp),
                                 )
                             }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(IndustrialColors.Surface)
-                                .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), RoundedCornerShape(7.dp))
-                                .clickable { onQuickLogClick(issue) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = "Apontar horas",
-                                tint = IndustrialColors.TextMuted,
-                                modifier = Modifier.size(13.dp),
-                            )
                         }
                     }
                 }

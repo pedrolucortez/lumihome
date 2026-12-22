@@ -2528,253 +2528,256 @@ private fun ClassicRedmineCard(
     }
 
     ClassicCard(modifier = modifier, onClick = onClick, contentPadding = 11.dp) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "Redmine",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ClassicPalette.TextPrimary,
-                )
-                if (hasUnread) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(ClassicPalette.Blue),
-                    )
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            if (loggedTodayHours >= dailyHoursGoal) ClassicPalette.Green.copy(alpha = 0.16f)
-                            else ClassicPalette.Amber.copy(alpha = 0.14f),
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = hoursText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (loggedTodayHours >= dailyHoursGoal) ClassicPalette.Green else ClassicPalette.Amber,
-                        style = StandByTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    )
-                }
-                Text(
-                    text = "$totalCount total",
-                    fontSize = 11.sp,
-                    color = ClassicPalette.TextSecondary,
-                    style = StandByTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                )
-            }
-        }
-
-        if (shortSprint != null || totalCount > 0) {
-            Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                LinearProgressIndicator(
-                    progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.weight(1f).height(2.5.dp).clip(CircleShape),
-                    color = ClassicPalette.Green,
-                    trackColor = ClassicPalette.Track,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                )
-                Text(
-                    text = buildString {
-                        if (shortSprint != null) append("$shortSprint · ")
-                        append("$sprintPct%")
-                        if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}d" else "venc."}")
-                    },
-                    fontSize = 9.5.sp,
-                    color = ClassicPalette.TextSecondary,
-                    maxLines = 1,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ClassicRedmineStatTile(
-                value = "${issues.size}",
-                label = "Abertas",
-                color = ClassicPalette.TextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            ClassicRedmineStatTile(
-                value = "$inProgressCount",
-                label = "Andam.",
-                color = ClassicPalette.Red,
-                modifier = Modifier.weight(1f),
-            )
-            ClassicRedmineStatTile(
-                value = "$closedCount",
-                label = "Fechadas",
-                color = ClassicPalette.Green,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (sortedIssues.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(ClassicPalette.Tile)
-                    .padding(horizontal = 11.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = "Sem tarefas abertas na sprint",
-                    fontSize = 12.sp,
-                    color = ClassicPalette.TextSecondary,
-                    maxLines = 1,
-                )
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                sortedIssues.forEach { issue ->
-                    val isUrgent = issue.priorityWeight >= 4
-                    val timerActive = activeTimerIssueId == issue.id && activeTimerStartedMs != null
-                    val isFocused = timerActive || issue.id == pomodoroIssueId
-                    Row(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Redmine",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ClassicPalette.TextPrimary,
+                    )
+                    if (hasUnread) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(ClassicPalette.Blue),
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(ClassicPalette.Tile)
-                            .then(
-                                if (isFocused) {
-                                    Modifier.border(
-                                        BorderStroke(1.dp, if (timerActive) ClassicPalette.Red else ClassicPalette.Blue),
-                                        RoundedCornerShape(11.dp),
-                                    )
-                                } else {
-                                    Modifier
-                                },
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                if (loggedTodayHours >= dailyHoursGoal) ClassicPalette.Green.copy(alpha = 0.16f)
+                                else ClassicPalette.Amber.copy(alpha = 0.14f),
                             )
-                            .combinedClickable(
-                                onClick = { onOpenIssue(issue.id) },
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPressIssue(issue)
-                                },
-                            )
-                            .padding(horizontal = 11.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        Text(
+                            text = hoursText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (loggedTodayHours >= dailyHoursGoal) ClassicPalette.Green else ClassicPalette.Amber,
+                            style = StandByTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    Text(
+                        text = "$totalCount total",
+                        fontSize = 11.sp,
+                        color = ClassicPalette.TextSecondary,
+                        style = StandByTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+
+            if (shortSprint != null || totalCount > 0) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LinearProgressIndicator(
+                        progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.weight(1f).height(2.5.dp).clip(CircleShape),
+                        color = ClassicPalette.Green,
+                        trackColor = ClassicPalette.Track,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                    Text(
+                        text = buildString {
+                            if (shortSprint != null) append("$shortSprint · ")
+                            append("$sprintPct%")
+                            if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}d" else "venc."}")
+                        },
+                        fontSize = 9.5.sp,
+                        color = ClassicPalette.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ClassicRedmineStatTile(
+                    value = "${issues.size}",
+                    label = "Abertas",
+                    color = ClassicPalette.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                ClassicRedmineStatTile(
+                    value = "$inProgressCount",
+                    label = "Andam.",
+                    color = ClassicPalette.Red,
+                    modifier = Modifier.weight(1f),
+                )
+                ClassicRedmineStatTile(
+                    value = "$closedCount",
+                    label = "Fechadas",
+                    color = ClassicPalette.Green,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (sortedIssues.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(ClassicPalette.Tile)
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = "Sem tarefas abertas na sprint",
+                        fontSize = 12.sp,
+                        color = ClassicPalette.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    sortedIssues.forEach { issue ->
+                        val isUrgent = issue.priorityWeight >= 4
+                        val timerActive = activeTimerIssueId == issue.id && activeTimerStartedMs != null
+                        val isFocused = timerActive || issue.id == pomodoroIssueId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(ClassicPalette.Tile)
+                                .then(
+                                    if (isFocused) {
+                                        Modifier.border(
+                                            BorderStroke(1.dp, if (timerActive) ClassicPalette.Red else ClassicPalette.Blue),
+                                            RoundedCornerShape(11.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .combinedClickable(
+                                    onClick = { onOpenIssue(issue.id) },
+                                    onLongClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPressIssue(issue)
+                                    },
+                                )
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                if (issue.hasUnreadActivity) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(ClassicPalette.Blue),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (issue.hasUnreadActivity) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(ClassicPalette.Blue),
+                                        )
+                                    }
+                                    Text(
+                                        text = "#${issue.id} · ${issue.subject}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ClassicPalette.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Text(
-                                    text = "#${issue.id} · ${issue.subject}",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ClassicPalette.TextPrimary,
+                                    text = "${issue.statusName} · ${issue.priorityName}",
+                                    fontSize = 10.sp,
+                                    color = if (isUrgent) ClassicPalette.Red else ClassicPalette.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = "${issue.statusName} · ${issue.priorityName}",
-                                fontSize = 10.sp,
-                                color = if (isUrgent) ClassicPalette.Red else ClassicPalette.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        // ▶/⏹ liga e para o cronômetro da tarefa direto na linha.
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (timerActive) ClassicPalette.Red.copy(alpha = 0.18f) else ClassicPalette.Green.copy(alpha = 0.14f),
+                            // ▶/⏹ liga e para o cronômetro da tarefa direto na linha.
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (timerActive) ClassicPalette.Red.copy(alpha = 0.18f) else ClassicPalette.Green.copy(alpha = 0.14f),
+                                    )
+                                    .border(
+                                        BorderStroke(0.8.dp, if (timerActive) ClassicPalette.Red else ClassicPalette.Green.copy(alpha = 0.55f)),
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onTimerClick(issue)
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (timerActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (timerActive) "Parar cronômetro" else "Iniciar cronômetro",
+                                    tint = if (timerActive) ClassicPalette.Red else ClassicPalette.Green,
+                                    modifier = Modifier.size(14.dp),
                                 )
-                                .border(
-                                    BorderStroke(0.8.dp, if (timerActive) ClassicPalette.Red else ClassicPalette.Green.copy(alpha = 0.55f)),
-                                    RoundedCornerShape(8.dp),
-                                )
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTimerClick(issue)
+                                if (timerActive && activeTimerStartedMs != null) {
+                                    Text(
+                                        text = formatTimerElapsed(activeTimerStartedMs, nowMs),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ClassicPalette.Red,
+                                    )
                                 }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (timerActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                contentDescription = if (timerActive) "Parar cronômetro" else "Iniciar cronômetro",
-                                tint = if (timerActive) ClassicPalette.Red else ClassicPalette.Green,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            if (timerActive && activeTimerStartedMs != null) {
-                                Text(
-                                    text = formatTimerElapsed(activeTimerStartedMs, nowMs),
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ClassicPalette.Red,
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(ClassicPalette.Card)
+                                    .border(BorderStroke(0.8.dp, ClassicPalette.TileBorder), RoundedCornerShape(8.dp))
+                                    .clickable { onQuickLogClick(issue) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = "Apontar horas",
+                                    tint = ClassicPalette.TextSecondary,
+                                    modifier = Modifier.size(13.dp),
                                 )
                             }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ClassicPalette.Card)
-                                .border(BorderStroke(0.8.dp, ClassicPalette.TileBorder), RoundedCornerShape(8.dp))
-                                .clickable { onQuickLogClick(issue) }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = "Apontar horas",
-                                tint = ClassicPalette.TextSecondary,
-                                modifier = Modifier.size(13.dp),
-                            )
                         }
                     }
                 }
