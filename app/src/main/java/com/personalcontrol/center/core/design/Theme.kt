@@ -1,0 +1,77 @@
+package com.personalcontrol.center.core.design
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.personalcontrol.center.core.datastore.AppThemeStyle
+import com.personalcontrol.center.core.datastore.UiScale
+
+val LocalAnimationsEnabled = staticCompositionLocalOf { true }
+val LocalUiScale = staticCompositionLocalOf { UiScale.STANDARD }
+val LocalOledProtection = staticCompositionLocalOf { true }
+val LocalAppThemeStyle = staticCompositionLocalOf { AppThemeStyle.INDUSTRIAL_OLED }
+
+private val DarkColorScheme = darkColorScheme(
+    primary = StandByColors.CodexAccent,
+    onPrimary = StandByColors.BgPrimary,
+    secondary = StandByColors.DotAccent,
+    onSecondary = StandByColors.BgPrimary,
+    tertiary = StandByColors.RemindersAccent,
+    onTertiary = StandByColors.BgPrimary,
+    background = StandByColors.BgPrimary,
+    onBackground = StandByColors.TextPrimary,
+    surface = StandByColors.SurfacePrimary,
+    onSurface = StandByColors.TextPrimary,
+    surfaceVariant = StandByColors.SurfaceSecondary,
+    onSurfaceVariant = StandByColors.TextSecondary,
+    outline = StandByColors.BorderSubtle,
+    error = StandByColors.Danger,
+    onError = StandByColors.TextPrimary,
+)
+
+private val IndustrialDarkColorScheme = darkColorScheme(
+    primary = IndustrialColors.Orange,
+    onPrimary = IndustrialColors.BgPure,
+    secondary = IndustrialColors.Gold,
+    onSecondary = IndustrialColors.BgPure,
+    tertiary = IndustrialColors.Green,
+    onTertiary = IndustrialColors.BgPure,
+    background = IndustrialColors.BgPure,
+    onBackground = IndustrialColors.TextPrimary,
+    surface = IndustrialColors.Surface,
+    onSurface = IndustrialColors.TextPrimary,
+    surfaceVariant = IndustrialColors.SurfaceActive,
+    onSurfaceVariant = IndustrialColors.TextMuted,
+    outline = IndustrialColors.ScreenBorder,
+    error = IndustrialColors.Danger,
+    onError = IndustrialColors.TextPrimary,
+)
+
+@Composable
+fun PersonalControlTheme(
+    themeStyle: AppThemeStyle = AppThemeStyle.INDUSTRIAL_OLED,
+    animationsEnabled: Boolean = true,
+    uiScale: UiScale = UiScale.STANDARD,
+    oledProtectionEnabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val colorScheme = if (themeStyle == AppThemeStyle.INDUSTRIAL_OLED) {
+        IndustrialDarkColorScheme
+    } else {
+        DarkColorScheme
+    }
+    CompositionLocalProvider(
+        LocalAppThemeStyle provides themeStyle,
+        LocalAnimationsEnabled provides animationsEnabled,
+        LocalUiScale provides uiScale,
+        LocalOledProtection provides oledProtectionEnabled,
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = StandByTypography,
+            content = content,
+        )
+    }
+}

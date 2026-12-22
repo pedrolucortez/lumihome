@@ -1,0 +1,178 @@
+package com.personalcontrol.center.core.common
+
+import android.content.Context
+import android.media.RingtoneManager
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+enum class PomodoroPreset(val label: String, val minutes: Int) {
+    FOCUS_25("25m", 25),
+    FOCUS_50("50m", 50),
+    BREAK_5("5m", 5),
+}
+
+data class PomodoroState(
+    val preset: PomodoroPreset = PomodoroPreset.FOCUS_25,
+    val remainingSeconds: Int = 25 * 60,
+    val isRunning: Boolean = false,
+    val completedCount: Int = 0,
+    val justFinished: Boolean = false,
+    val linkedIssueId: Int? = null,
+    val linkedIssueSubject: String? = null,
+    val completedHoursToLog: Double? = null,
+) {
+    fun formatRemaining(): String {
+        val m = (remainingSeconds / 60).coerceAtLeast(0)
+        val s = (remainingSeconds % 60).coerceAtLeast(0)
+        return "%02d:%02d".format(m, s)
+    }
+
+    fun suggestedLogHours(): Double = if (preset == PomodoroPreset.FOCUS_50) 1.0 else 0.5
+}
+
+@Singleton
+class PomodoroController @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var tickJob: Job? = null
+
+    private val _state = MutableStateFlow(PomodoroState())
+    val state: StateFlow<PomodoroState> = _state.asStateFlow()
+
+    fun selectPreset(preset: PomodoroPreset) {
+        tickJob?.cancel()
+        tickJob = null
+        _state.update {
+            it.copy(
+                preset = preset,
+                remainingSeconds = preset.minutes * 60,
+                isRunning = false,
+                justFinished = false,
+                completedHoursToLog = null,
+            )
+        }
+    }
+
+    fun startFocusForIssue(
+        issueId: Int,
+        issueSubject: String,
+        preset: PomodoroPreset = PomodoroPreset.FOCUS_25,
+    ) {
+        tickJob?.cancel()
+        tickJob = null
+        _state.update {
+            it.copy(
+                preset = preset,
+                remainingSeconds = preset.minutes * 60,
+                isRunning = false,
+                justFinished = false,
+                linkedIssueId = issueId,
+                linkedIssueSubject = issueSubject,
+                completedHoursToLog = null,
+            )
+        }
+        toggleStartPause()
+    }
+
+    fun clearLinkedIssue() {
+        _state.update {
+            it.copy(
+                linkedIssueId = null,
+                linkedIssueSubject = null,
+                completedHoursToLog = null,
+            )
+        }
+    }
+
+    fun toggleStartPause() {
+        val current = _state.value
+        if (current.isRunning) {
+            tickJob?.cancel()
+            tickJob = null
+            _state.update { it.copy(isRunning = false) }
+            return
+        }
+        val startSeconds = if (current.remainingSeconds <= 0) current.preset.minutes * 60 else current.remainingSeconds
+        _state.update {
+            it.copy(
+                remainingSeconds = startSeconds,
+                isRunning = true,
+                justFinished = false,
+                completedHoursToLog = null,
+            )
+        }
+        tickJob?.cancel()
+        tickJob = scope.launch {
+            while (true) {
+                delay(1_000L)
+                var finishedNow = false
+                _state.update { s ->
+                    if (!s.isRunning) return@update s
+                    val next = s.remainingSeconds - 1
+                    if (next <= 0) {
+                        finishedNow = true
+                        val isFocus = s.preset != PomodoroPreset.BREAK_5
+                        s.copy(
+                            remainingSeconds = 0,
+                            isRunning = false,
+                            completedCount = s.completedCount + if (isFocus) 1 else 0,
+                            justFinished = true,
+                            completedHoursToLog = if (isFocus && s.linkedIssueId != null) {
+                                s.suggestedLogHours()
+                            } else {
+                                null
+                            },
+                        )
+                    } else {
+                        s.copy(remainingSeconds = next)
+                    }
+                }
+                if (finishedNow) {
+                    playCompletionTone()
+                    break
+                }
+            }
+        }
+    }
+
+    fun reset() {
+        tickJob?.cancel()
+        tickJob = null
+        _state.update {
+            it.copy(
+                remainingSeconds = it.preset.minutes * 60,
+                isRunning = false,
+                justFinished = false,
+                completedHoursToLog = null,
+            )
+        }
+    }
+
+    fun dismissFinished() {
+        _state.update {
+            it.copy(
+                justFinished = false,
+                completedHoursToLog = null,
+            )
+        }
+    }
+
+    private fun playCompletionTone() {
+        runCatching {
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            RingtoneManager.getRingtone(context, uri)?.play()
+        }
+    }
+}

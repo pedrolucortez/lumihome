@@ -1,0 +1,15 @@
+package com.personalcontrol.center.core.navigation
+
+import kotlinx.serialization.Serializable
+
+sealed interface AppDestination {
+    @Serializable data object Dashboard : AppDestination
+    @Serializable data object Widgets : AppDestination
+    @Serializable data object Codex : AppDestination
+    @Serializable data object Spotify : AppDestination
+    @Serializable data object Muse : AppDestination
+    @Serializable data object Dot : AppDestination
+    @Serializable data class Redmine(val issueId: Int? = null) : AppDestination
+    @Serializable data object Reminders : AppDestination
+    @Serializable data object Settings : AppDestination
+}

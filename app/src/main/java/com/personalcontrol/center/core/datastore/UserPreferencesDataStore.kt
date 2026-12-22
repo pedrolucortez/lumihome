@@ -1,0 +1,275 @@
+package com.personalcontrol.center.core.datastore
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.personalcontrol.center.core.common.ServiceType
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "user_preferences",
+)
+
+@Singleton
+class UserPreferencesDataStore @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
+        val visibleNames = prefs[Keys.VISIBLE_WIDGETS]
+        val visibleSet = if (visibleNames == null) {
+            ServiceType.entries.toSet()
+        } else {
+            visibleNames.mapNotNull { name ->
+                ServiceType.entries.firstOrNull { it.name == name }
+            }.toSet()
+        }
+
+        val intervals = UserPreferences.DEFAULT_SYNC_INTERVALS.mapValues { (service, defaultValue) ->
+            val saved = prefs[Keys.syncIntervalKey(service)]
+            if (service == ServiceType.REDMINE && saved == 180) defaultValue else saved ?: defaultValue
+        }
+
+        UserPreferences(
+            themeStyle = prefs[Keys.APP_THEME_STYLE]
+                ?.let { saved -> AppThemeStyle.entries.firstOrNull { it.name == saved } }
+                ?: AppThemeStyle.INDUSTRIAL_OLED,
+            standByModeEnabled = prefs[Keys.STANDBY_MODE] ?: true,
+            ecoModeEnabled = prefs[Keys.ECO_MODE] ?: false,
+            darkModeEnabled = prefs[Keys.DARK_MODE] ?: true,
+            brightnessMode = prefs[Keys.BRIGHTNESS_MODE]
+                ?.let { saved -> BrightnessMode.entries.firstOrNull { it.name == saved } }
+                ?: BrightnessMode.AUTO,
+            manualBrightness = prefs[Keys.MANUAL_BRIGHTNESS] ?: 0.72f,
+            nightBrightness = prefs[Keys.NIGHT_BRIGHTNESS] ?: 0.18f,
+            autoNightDimEnabled = prefs[Keys.AUTO_NIGHT_DIM] ?: false,
+            oledBurnInProtection = prefs[Keys.OLED_PROTECTION] ?: true,
+            animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
+            lockLandscapeInStandBy = prefs[Keys.LOCK_LANDSCAPE] ?: true,
+            uiScale = prefs[Keys.UI_SCALE]
+                ?.let { saved -> UiScale.entries.firstOrNull { it.name == saved } }
+                ?: UiScale.STANDARD,
+            allowMobileDataSync = prefs[Keys.ALLOW_MOBILE_DATA] ?: true,
+            codexDailyLimitMinutes = prefs[Keys.CODEX_DAILY_LIMIT_MIN] ?: 300,
+            codexWeeklyLimitMinutes = prefs[Keys.CODEX_WEEKLY_LIMIT_MIN] ?: 2100,
+            codexDailyTokenGoal = prefs[Keys.CODEX_DAILY_TOKEN_GOAL] ?: 500_000L,
+            codexWeeklyTokenGoal = prefs[Keys.CODEX_WEEKLY_TOKEN_GOAL] ?: 3_000_000L,
+            visibleWidgets = visibleSet,
+            selectedCalendarIds = prefs[Keys.SELECTED_CALENDAR_IDS] ?: emptySet(),
+            selectedTodoListId = prefs[Keys.SELECTED_TODO_LIST_ID],
+            redmineSelectedVersionId = prefs[Keys.REDMINE_SELECTED_VERSION_ID],
+            redmineOnlyMyIssues = prefs[Keys.REDMINE_ONLY_MY_ISSUES] ?: true,
+            redmineActiveSprintName = prefs[Keys.REDMINE_ACTIVE_SPRINT_NAME],
+            redmineActiveSprintDueDate = prefs[Keys.REDMINE_ACTIVE_SPRINT_DUE_DATE],
+            redmineSprintClosedCount = prefs[Keys.REDMINE_SPRINT_CLOSED_COUNT] ?: 0,
+            redmineLoggedTodayHours = prefs[Keys.REDMINE_LOGGED_TODAY_HOURS] ?: 0.0,
+            redmineLoggedWeekHours = prefs[Keys.REDMINE_LOGGED_WEEK_HOURS] ?: 0.0,
+            redmineDailyHoursGoal = prefs[Keys.REDMINE_DAILY_HOURS_GOAL] ?: 8.0,
+            museModel = prefs[Keys.MUSE_MODEL] ?: "muse-spark-1.3",
+            dotModel = prefs[Keys.DOT_MODEL] ?: "gpt-4o-mini",
+            syncIntervalsSeconds = intervals,
+            scratchpadText = prefs[Keys.SCRATCHPAD_TEXT].orEmpty(),
+            autoWorkNightModeEnabled = prefs[Keys.AUTO_WORK_NIGHT] ?: true,
+            endOfDayHour = prefs[Keys.END_OF_DAY_HOUR] ?: 17,
+            endOfDayMinute = prefs[Keys.END_OF_DAY_MINUTE] ?: 45,
+            endOfDayDismissedDate = prefs[Keys.END_OF_DAY_DISMISSED],
+        )
+    }
+
+    suspend fun setThemeStyle(style: AppThemeStyle) = context.userPrefsDataStore.edit {
+        it[Keys.APP_THEME_STYLE] = style.name
+    }
+
+    suspend fun setStandByMode(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.STANDBY_MODE] = enabled
+        if (enabled) it[Keys.ECO_MODE] = false
+    }
+
+    suspend fun setEcoMode(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.ECO_MODE] = enabled
+        if (enabled) it[Keys.STANDBY_MODE] = false
+    }
+
+    suspend fun setBrightnessMode(mode: BrightnessMode) = context.userPrefsDataStore.edit {
+        it[Keys.BRIGHTNESS_MODE] = mode.name
+    }
+
+    suspend fun setManualBrightness(value: Float) = context.userPrefsDataStore.edit {
+        it[Keys.MANUAL_BRIGHTNESS] = value.coerceIn(0.05f, 1.0f)
+    }
+
+    suspend fun setOledProtection(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.OLED_PROTECTION] = enabled
+    }
+
+    suspend fun setAnimationsEnabled(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.ANIMATIONS_ENABLED] = enabled
+    }
+
+    suspend fun setLockLandscape(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.LOCK_LANDSCAPE] = enabled
+    }
+
+    suspend fun setUiScale(scale: UiScale) = context.userPrefsDataStore.edit {
+        it[Keys.UI_SCALE] = scale.name
+    }
+
+    suspend fun setWidgetVisible(service: ServiceType, visible: Boolean) =
+        context.userPrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.VISIBLE_WIDGETS]
+                ?.toMutableSet()
+                ?: ServiceType.entries.map(ServiceType::name).toMutableSet()
+            if (visible) current.add(service.name) else current.remove(service.name)
+            prefs[Keys.VISIBLE_WIDGETS] = current
+        }
+
+    suspend fun setCodexLimits(dailyMinutes: Int, weeklyMinutes: Int) =
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.CODEX_DAILY_LIMIT_MIN] = dailyMinutes.coerceAtLeast(30)
+            prefs[Keys.CODEX_WEEKLY_LIMIT_MIN] = weeklyMinutes.coerceAtLeast(60)
+        }
+
+    suspend fun setAllowMobileDataSync(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.ALLOW_MOBILE_DATA] = enabled
+    }
+
+    suspend fun setSelectedCalendarIds(ids: Set<String>) = context.userPrefsDataStore.edit {
+        it[Keys.SELECTED_CALENDAR_IDS] = ids
+    }
+
+    suspend fun setSelectedTodoListId(listId: String?) = context.userPrefsDataStore.edit {
+        if (listId.isNullOrBlank()) {
+            it.remove(Keys.SELECTED_TODO_LIST_ID)
+        } else {
+            it[Keys.SELECTED_TODO_LIST_ID] = listId
+        }
+    }
+
+    suspend fun setRedmineSelectedVersionId(versionId: Int?) = context.userPrefsDataStore.edit {
+        if (versionId == null) {
+            it.remove(Keys.REDMINE_SELECTED_VERSION_ID)
+        } else {
+            it[Keys.REDMINE_SELECTED_VERSION_ID] = versionId
+        }
+    }
+
+    suspend fun setRedmineOnlyMyIssues(onlyMine: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.REDMINE_ONLY_MY_ISSUES] = onlyMine
+    }
+
+    suspend fun setRedmineActiveSprintMeta(name: String?, dueDate: String?, closedCount: Int) =
+        context.userPrefsDataStore.edit { prefs ->
+            if (name.isNullOrBlank()) {
+                prefs.remove(Keys.REDMINE_ACTIVE_SPRINT_NAME)
+            } else {
+                prefs[Keys.REDMINE_ACTIVE_SPRINT_NAME] = name
+            }
+            if (dueDate.isNullOrBlank()) {
+                prefs.remove(Keys.REDMINE_ACTIVE_SPRINT_DUE_DATE)
+            } else {
+                prefs[Keys.REDMINE_ACTIVE_SPRINT_DUE_DATE] = dueDate
+            }
+            prefs[Keys.REDMINE_SPRINT_CLOSED_COUNT] = closedCount.coerceAtLeast(0)
+        }
+
+    suspend fun setRedmineLoggedHours(todayHours: Double, weekHours: Double) =
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.REDMINE_LOGGED_TODAY_HOURS] = todayHours.coerceAtLeast(0.0)
+            prefs[Keys.REDMINE_LOGGED_WEEK_HOURS] = weekHours.coerceAtLeast(0.0)
+        }
+
+    suspend fun addRedmineLoggedHours(hoursDelta: Double) =
+        context.userPrefsDataStore.edit { prefs ->
+            val today = (prefs[Keys.REDMINE_LOGGED_TODAY_HOURS] ?: 0.0) + hoursDelta
+            val week = (prefs[Keys.REDMINE_LOGGED_WEEK_HOURS] ?: 0.0) + hoursDelta
+            prefs[Keys.REDMINE_LOGGED_TODAY_HOURS] = today.coerceAtLeast(0.0)
+            prefs[Keys.REDMINE_LOGGED_WEEK_HOURS] = week.coerceAtLeast(0.0)
+        }
+
+    suspend fun setMuseModel(model: String) = context.userPrefsDataStore.edit {
+        it[Keys.MUSE_MODEL] = model.trim().ifBlank { "muse-spark-1.3" }
+    }
+
+    suspend fun setDotModel(model: String) = context.userPrefsDataStore.edit {
+        it[Keys.DOT_MODEL] = model.trim().ifBlank { "gpt-4o-mini" }
+    }
+
+    suspend fun setAutoNightDim(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.AUTO_NIGHT_DIM] = enabled
+    }
+
+    suspend fun setSyncInterval(service: ServiceType, seconds: Int) =
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.syncIntervalKey(service)] = seconds.coerceAtLeast(0)
+        }
+
+    suspend fun setScratchpadText(text: String) = context.userPrefsDataStore.edit {
+        it[Keys.SCRATCHPAD_TEXT] = text.take(4_000)
+    }
+
+    suspend fun setAutoWorkNightMode(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.AUTO_WORK_NIGHT] = enabled
+    }
+
+    suspend fun setEndOfDayTime(hour: Int, minute: Int) = context.userPrefsDataStore.edit {
+        it[Keys.END_OF_DAY_HOUR] = hour.coerceIn(0, 23)
+        it[Keys.END_OF_DAY_MINUTE] = minute.coerceIn(0, 59)
+    }
+
+    suspend fun setEndOfDayDismissedDate(isoDate: String) = context.userPrefsDataStore.edit {
+        it[Keys.END_OF_DAY_DISMISSED] = isoDate
+    }
+
+    private object Keys {
+        val SCRATCHPAD_TEXT = stringPreferencesKey("scratchpad_text")
+        val AUTO_WORK_NIGHT = booleanPreferencesKey("auto_work_night_mode")
+        val END_OF_DAY_HOUR = intPreferencesKey("end_of_day_hour")
+        val END_OF_DAY_MINUTE = intPreferencesKey("end_of_day_minute")
+        val END_OF_DAY_DISMISSED = stringPreferencesKey("end_of_day_dismissed_date")
+        val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
+        val STANDBY_MODE = booleanPreferencesKey("standby_mode_enabled")
+        val ECO_MODE = booleanPreferencesKey("eco_mode_enabled")
+        val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
+        val BRIGHTNESS_MODE = stringPreferencesKey("brightness_mode")
+        val MANUAL_BRIGHTNESS = floatPreferencesKey("manual_brightness")
+        val NIGHT_BRIGHTNESS = floatPreferencesKey("night_brightness")
+        val AUTO_NIGHT_DIM = booleanPreferencesKey("auto_night_dim_enabled")
+        val OLED_PROTECTION = booleanPreferencesKey("oled_burn_in_protection")
+        val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
+        val LOCK_LANDSCAPE = booleanPreferencesKey("lock_landscape_in_standby")
+        val UI_SCALE = stringPreferencesKey("ui_scale")
+        val ALLOW_MOBILE_DATA = booleanPreferencesKey("allow_mobile_data_sync")
+        val CODEX_DAILY_LIMIT_MIN = intPreferencesKey("codex_daily_limit_minutes")
+        val CODEX_WEEKLY_LIMIT_MIN = intPreferencesKey("codex_weekly_limit_minutes")
+        val CODEX_DAILY_TOKEN_GOAL = longPreferencesKey("codex_daily_token_goal")
+        val CODEX_WEEKLY_TOKEN_GOAL = longPreferencesKey("codex_weekly_token_goal")
+        val VISIBLE_WIDGETS = stringSetPreferencesKey("visible_widgets")
+        val SELECTED_CALENDAR_IDS = stringSetPreferencesKey("selected_calendar_ids")
+        val SELECTED_TODO_LIST_ID = stringPreferencesKey("selected_todo_list_id")
+        val REDMINE_SELECTED_VERSION_ID = intPreferencesKey("redmine_selected_version_id")
+        val REDMINE_ONLY_MY_ISSUES = booleanPreferencesKey("redmine_only_my_issues")
+        val REDMINE_ACTIVE_SPRINT_NAME = stringPreferencesKey("redmine_active_sprint_name")
+        val REDMINE_ACTIVE_SPRINT_DUE_DATE = stringPreferencesKey("redmine_active_sprint_due_date")
+        val REDMINE_SPRINT_CLOSED_COUNT = intPreferencesKey("redmine_sprint_closed_count")
+        val REDMINE_LOGGED_TODAY_HOURS = doublePreferencesKey("redmine_logged_today_hours")
+        val REDMINE_LOGGED_WEEK_HOURS = doublePreferencesKey("redmine_logged_week_hours")
+        val REDMINE_DAILY_HOURS_GOAL = doublePreferencesKey("redmine_daily_hours_goal")
+        val MUSE_MODEL = stringPreferencesKey("muse_model")
+        val DOT_MODEL = stringPreferencesKey("dot_model")
+
+        fun syncIntervalKey(service: ServiceType) =
+            intPreferencesKey("sync_interval_${service.name.lowercase()}")
+    }
+}

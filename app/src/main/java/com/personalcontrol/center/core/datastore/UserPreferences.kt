@@ -1,0 +1,75 @@
+package com.personalcontrol.center.core.datastore
+
+import com.personalcontrol.center.core.common.ServiceType
+
+enum class AppThemeStyle(val label: String) {
+    INDUSTRIAL_OLED("Industrial OLED"),
+    STANDBY_CLASSIC("StandBy Clássico"),
+}
+
+enum class BrightnessMode(val label: String) {
+    AUTO("Automático"),
+    MANUAL("Manual"),
+    NIGHT_DIM("Noturno"),
+}
+
+enum class UiScale(val label: String, val factor: Float) {
+    COMPACT("Compacto", 0.92f),
+    STANDARD("Padrão", 1.0f),
+    COMFORTABLE("Confortável", 1.08f),
+}
+
+data class UserPreferences(
+    val themeStyle: AppThemeStyle = AppThemeStyle.INDUSTRIAL_OLED,
+    val standByModeEnabled: Boolean = true,
+    val ecoModeEnabled: Boolean = false,
+    val darkModeEnabled: Boolean = true,
+    val brightnessMode: BrightnessMode = BrightnessMode.AUTO,
+    val manualBrightness: Float = 0.72f,
+    val nightBrightness: Float = 0.18f,
+    val autoNightDimEnabled: Boolean = false,
+    val nightStartHour: Int = 22,
+    val nightEndHour: Int = 7,
+    val oledBurnInProtection: Boolean = true,
+    val animationsEnabled: Boolean = true,
+    val lockLandscapeInStandBy: Boolean = true,
+    val uiScale: UiScale = UiScale.STANDARD,
+    val allowMobileDataSync: Boolean = true,
+    val codexDailyLimitMinutes: Int = 300, // Configurable 5h visual reference
+    val codexWeeklyLimitMinutes: Int = 2100, // Configurable 35h visual reference
+    val codexDailyTokenGoal: Long = 500_000L,
+    val codexWeeklyTokenGoal: Long = 3_000_000L,
+    val visibleWidgets: Set<ServiceType> = ServiceType.entries.toSet(),
+    val selectedCalendarIds: Set<String> = emptySet(),
+    val selectedTodoListId: String? = null,
+    val redmineSelectedVersionId: Int? = null,
+    val redmineOnlyMyIssues: Boolean = true,
+    val redmineActiveSprintName: String? = null,
+    val redmineActiveSprintDueDate: String? = null,
+    val redmineSprintClosedCount: Int = 0,
+    val redmineLoggedTodayHours: Double = 0.0,
+    val redmineLoggedWeekHours: Double = 0.0,
+    val redmineDailyHoursGoal: Double = 8.0,
+    val museModel: String = "muse-spark-1.3",
+    val dotModel: String = "gpt-4o-mini",
+    val syncIntervalsSeconds: Map<ServiceType, Int> = DEFAULT_SYNC_INTERVALS,
+    val scratchpadText: String = "",
+    val autoWorkNightModeEnabled: Boolean = true,
+    val workStartHour: Int = 8,
+    val workEndHour: Int = 18,
+    val endOfDayHour: Int = 17,
+    val endOfDayMinute: Int = 45,
+    val endOfDayDismissedDate: String? = null,
+) {
+    companion object {
+        val DEFAULT_SYNC_INTERVALS: Map<ServiceType, Int> = mapOf(
+            ServiceType.SPOTIFY to 8,
+            ServiceType.CODEX to 180,
+            ServiceType.MUSE to 120,
+            ServiceType.DOT to 45,
+            ServiceType.CALENDAR to 300,
+            ServiceType.REDMINE to 15,
+            ServiceType.REMINDERS to 60,
+        )
+    }
+}

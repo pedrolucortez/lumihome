@@ -1,0 +1,459 @@
+package com.personalcontrol.center.feature.redmine
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.personalcontrol.center.core.design.IndustrialColors
+import com.personalcontrol.center.core.design.IndustrialDetailHeader
+import com.personalcontrol.center.core.design.IndustrialPillButton
+import com.personalcontrol.center.core.design.IndustrialScreenFrame
+import com.personalcontrol.center.core.design.IndustrialSurfaceCard
+import com.personalcontrol.center.core.design.IndustrialTypography
+import com.personalcontrol.center.domain.model.RedmineIssueDetail
+import com.personalcontrol.center.integrations.redmine.RedmineSprintResolver
+import java.util.Locale
+
+@Composable
+fun IndustrialRedmineContent(
+    state: RedmineDetailUiState,
+    nowMs: Long,
+    viewModel: RedmineDetailViewModel,
+    onBack: () -> Unit,
+    onOpenAllTasks: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val shortSprint = remember(state.sprintName) { RedmineSprintResolver.shortSprintLabel(state.sprintName) }
+    val daysLeft = remember(state.sprintDueDate) { RedmineSprintResolver.daysRemaining(state.sprintDueDate) }
+    val totalSprint = state.allIssues.count { it.isAssignedToMe }.coerceAtLeast(1) + state.sprintClosedCount
+    val sprintPct = if (totalSprint > 0) ((state.sprintClosedCount * 100f) / totalSprint).toInt().coerceIn(0, 100) else 0
+    val loggedTodayText = remember(state.loggedTodayHours, state.dailyHoursGoal) {
+        String.format(Locale.US, "%.1fh/%.0fh", state.loggedTodayHours, state.dailyHoursGoal)
+    }
+    val headerTitle = buildString {
+        append("REDMINE · ${shortSprint?.uppercase() ?: "TAREFAS"}")
+        if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}D" else "VENC."}")
+    }
+
+    IndustrialScreenFrame {
+        IndustrialDetailHeader(
+            onBack = onBack,
+            leadingIcon = Icons.AutoMirrored.Rounded.Assignment,
+            leadingIconTint = IndustrialColors.Orange,
+            title = headerTitle,
+            trailing = {
+                if (state.selectedIssue != null) {
+                    IndustrialPillButton(
+                        label = "Tarefas ${state.filteredIssues.size}",
+                        icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                        active = true,
+                        onClick = onOpenAllTasks,
+                    )
+                }
+                IndustrialPillButton(
+                    label = loggedTodayText,
+                    icon = Icons.Rounded.Schedule,
+                    active = state.loggedTodayHours >= state.dailyHoursGoal,
+                    accentColor = if (state.loggedTodayHours >= state.dailyHoursGoal) IndustrialColors.Green else IndustrialColors.Gold,
+                    onClick = viewModel::openTimeDialog,
+                )
+                IndustrialPillButton(
+                    label = shortSprint ?: "Sprint",
+                    onClick = viewModel::openSprintPicker,
+                )
+                IndustrialPillButton(
+                    label = "Nova",
+                    icon = Icons.Rounded.Add,
+                    primary = true,
+                    onClick = viewModel::openCreateIssueDialog,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(IndustrialColors.PillBg)
+                        .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+                        .clickable(onClick = viewModel::refreshAll),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Atualizar",
+                        tint = IndustrialColors.TextMuted,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(IndustrialColors.PillBg)
+                        .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+                        .clickable(onClick = onOpenSettings),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Configurar",
+                        tint = IndustrialColors.TextMuted,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            },
+        )
+
+        LinearProgressIndicator(
+            progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
+                .height(2.5.dp)
+                .clip(CircleShape),
+            color = IndustrialColors.Orange,
+            trackColor = IndustrialColors.Track,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
+
+        AnimatedVisibility(visible = state.feedbackMessage != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(IndustrialColors.SurfaceActive)
+                    .border(BorderStroke(1.dp, IndustrialColors.Orange), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = state.feedbackMessage.orEmpty(),
+                    style = IndustrialTypography.bodySm.copy(color = IndustrialColors.TextPrimary),
+                )
+            }
+        }
+
+        // Full-width All Tasks (with tabs) when no task is selected; full-width Detail otherwise
+        val issue: RedmineIssueDetail? = state.selectedIssue
+        if (issue == null) {
+            RedmineAllTasksView(
+                state = state,
+                nowMs = nowMs,
+                isIndustrial = true,
+                viewModel = viewModel,
+                onSelectIssue = viewModel::selectIssue,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            // DETAIL PANEL (full width)
+            IndustrialSurfaceCard(
+                modifier = Modifier
+                    .fillMaxSize(),
+                contentPadding = 14.dp,
+            ) {
+                if (true) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${issue.projectName} · Tarefa #${issue.id}",
+                                style = IndustrialTypography.monoSm.copy(
+                                    fontSize = 10.sp,
+                                    color = IndustrialColors.Orange,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = issue.subject,
+                                style = IndustrialTypography.headlineMd.copy(fontSize = 17.sp, lineHeight = 21.sp),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(IndustrialColors.PillBg)
+                                    .border(BorderStroke(1.dp, IndustrialColors.Orange), RoundedCornerShape(999.dp))
+                                    .clickable(onClick = viewModel::openDoneRatioDialog)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = "${issue.doneRatio}%",
+                                    style = IndustrialTypography.monoSm.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = IndustrialColors.Orange,
+                                    ),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(IndustrialColors.Orange)
+                                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = issue.priorityName,
+                                    style = IndustrialTypography.labelSm.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        color = IndustrialColors.BgPure,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "DESCRIÇÃO DA TAREFA",
+                            style = IndustrialTypography.monoSm.copy(
+                                fontSize = 9.sp,
+                                color = IndustrialColors.TextMuted,
+                                letterSpacing = 0.7.sp,
+                            ),
+                        )
+                        Text(
+                            text = issue.description.ifBlank { "Sem descrição registrada." },
+                            style = IndustrialTypography.bodyMd.copy(color = IndustrialColors.TextPrimary),
+                        )
+                        if (issue.customFields.isNotEmpty()) {
+                            Text(
+                                text = "CAMPOS PERSONALIZADOS",
+                                style = IndustrialTypography.monoSm.copy(color = IndustrialColors.Blue),
+                            )
+                            issue.customFields.forEach { cf ->
+                                Text(text = "${cf.name}: ${cf.value}", style = IndustrialTypography.bodySm)
+                            }
+                        }
+                        if (issue.subtasks.isNotEmpty()) {
+                            Text(
+                                text = "SUBTAREFAS (${issue.subtasks.size})",
+                                style = IndustrialTypography.monoSm.copy(color = IndustrialColors.Gold),
+                            )
+                            issue.subtasks.forEach { sub ->
+                                Text(
+                                    text = "• #${sub.id} ${sub.subject}",
+                                    style = IndustrialTypography.bodySm,
+                                    modifier = Modifier.clickable { viewModel.openRelatedIssue(sub.id) },
+                                )
+                            }
+                        }
+                        if (issue.relations.isNotEmpty()) {
+                            Text(
+                                text = "RELACIONADAS (${issue.relations.size})",
+                                style = IndustrialTypography.monoSm.copy(color = IndustrialColors.Green),
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                issue.relations.forEach { rel ->
+                                    IndustrialPillButton(
+                                        label = "${rel.label} #${rel.relatedIssueId}",
+                                        icon = Icons.Rounded.Link,
+                                        onClick = { viewModel.openRelatedIssue(rel.relatedIssueId) },
+                                    )
+                                }
+                            }
+                        }
+                        if (issue.attachments.isNotEmpty()) {
+                            Text(
+                                text = "ANEXOS (${issue.attachments.size})",
+                                style = IndustrialTypography.monoSm.copy(color = IndustrialColors.Gold),
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                issue.attachments.forEach { att ->
+                                    IndustrialPillButton(
+                                        label = att.filename.take(18),
+                                        icon = Icons.Rounded.AttachFile,
+                                        onClick = { viewModel.openAttachment(att) },
+                                    )
+                                }
+                            }
+                        }
+                        if (issue.journals.isNotEmpty()) {
+                            Text(
+                                text = "HISTÓRICO (${issue.journals.size})",
+                                style = IndustrialTypography.monoSm.copy(color = IndustrialColors.Orange),
+                            )
+                            issue.journals.take(8).forEach { j ->
+                                Text(
+                                    text = "${j.author}: ${j.notes}",
+                                    style = IndustrialTypography.bodySm,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    HorizontalDivider(thickness = 1.dp, color = IndustrialColors.ScreenBorder)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${issue.estimatedHours?.let { "${it}h" } ?: "0h"} est  ·  ${issue.spentHours?.let { "${it}h" } ?: "0h"} reg",
+                            style = IndustrialTypography.monoSm.copy(
+                                fontSize = 10.sp,
+                                color = IndustrialColors.Gold,
+                            ),
+                        )
+                        Text(
+                            text = "@${issue.assignedToName ?: "sem responsável"}",
+                            style = IndustrialTypography.monoSm.copy(color = IndustrialColors.Blue),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { viewModel.openReassignDialog(issue.projectId) },
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        IndustrialPillButton(
+                            label = "Alocar hora",
+                            icon = Icons.Rounded.Schedule,
+                            primary = true,
+                            onClick = viewModel::openTimeDialog,
+                        )
+                        IndustrialPillButton(label = "Status", onClick = viewModel::openStatusDialog)
+                        IndustrialPillButton(
+                            label = "Comentar",
+                            icon = Icons.AutoMirrored.Rounded.Comment,
+                            onClick = viewModel::openCommentDialog,
+                        )
+                        IndustrialPillButton(
+                            label = "Atribuir",
+                            icon = Icons.Rounded.Person,
+                            onClick = { viewModel.openReassignDialog(issue.projectId) },
+                        )
+                        IndustrialPillButton(
+                            label = "IA",
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = viewModel::openAiAnalyzeDialog,
+                        )
+                        val validUrl = issue.issueUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                        if (validUrl != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(IndustrialColors.PillBg)
+                                    .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+                                    .clickable {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(validUrl)))
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = "Abrir no Redmine",
+                                    tint = IndustrialColors.TextMuted,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
