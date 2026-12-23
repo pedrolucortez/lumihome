@@ -109,6 +109,37 @@ class StandByExtrasViewModel @Inject constructor(
         }
     }
 
+    /** Captura do Spotlight: acrescenta o texto ao Post-it sem substituir o que já estava lá. */
+    fun saveQuickNote(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val current = _scratchpad.value.trimEnd()
+        _scratchpad.value = if (current.isBlank()) clean else "$current\n\n$clean"
+        _feedback.value = "Nota salva no Post-it"
+    }
+
+    /** Captura do Spotlight: cria uma tarefa no Redmine usando o projeto mais frequente. */
+    fun quickCaptureToRedmine(text: String, knownIssues: List<RedmineIssue>) {
+        val (title, body) = SpotlightLogic.splitCapture(text) ?: return
+        val projectId = knownIssues.filter { it.projectId > 0 }
+            .groupingBy { it.projectId }.eachCount()
+            .maxByOrNull { it.value }?.key
+        if (projectId == null) {
+            _feedback.value = "Nenhum projeto Redmine conhecido para criar a tarefa"
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val sprintId = redmineRepository.currentSprintVersionId()
+                ?: preferencesDataStore.preferences.first().redmineSelectedVersionId
+            redmineRepository.createIssue(projectId, title, body, sprintId, null)
+                .onSuccess { id ->
+                    _feedback.value = "Tarefa #$id criada no Redmine"
+                    redmineRepository.syncIssues()
+                }
+                .onFailure { _feedback.value = it.message ?: "Falha ao criar tarefa" }
+        }
+    }
+
     fun scratchpadToRedmine(issues: List<RedmineIssue>) {
         val (title, body) = scratchTitleAndBody() ?: return
         val projectId = issues.filter { it.projectId > 0 }

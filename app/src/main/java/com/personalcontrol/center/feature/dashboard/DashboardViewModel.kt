@@ -226,6 +226,21 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    /** Captura universal do Spotlight: a primeira linha vira título e o restante, descrição. */
+    fun addQuickCaptureReminder(text: String) {
+        val (title, body) = SpotlightLogic.splitCapture(text) ?: return
+        viewModelScope.launch {
+            reminderRepository.save(
+                Reminder(
+                    title = title,
+                    description = body,
+                    priority = ReminderPriority.MEDIUM,
+                ),
+            )
+            _spotifyFeedback.value = "Lembrete criado: ${title.take(80)}"
+        }
+    }
+
     fun quickChangeRedmineStatus(issue: RedmineIssue, targetKeywords: List<String>) {
         viewModelScope.launch(Dispatchers.IO) {
             redmineRepository.fetchStatuses()

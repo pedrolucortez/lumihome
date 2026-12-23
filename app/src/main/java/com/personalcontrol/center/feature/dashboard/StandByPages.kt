@@ -151,11 +151,13 @@ fun FullscreenPlayerPage(
     onSelectPage: (StandByPage) -> Unit,
     onSpotifyControl: (String) -> Unit,
     onOpenSpotifyApp: () -> Unit,
+    onOpenSpotlight: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
+    val clockSpotlightSwipe = rememberSpotlightSwipeModifier(onOpenSpotlight)
 
     var liveNowMs by remember(playback?.syncedAt, playback?.isPlaying) {
         mutableLongStateOf(System.currentTimeMillis())
@@ -241,6 +243,7 @@ fun FullscreenPlayerPage(
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFF5F5F7),
                         style = StandByTypography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.then(clockSpotlightSwipe),
                     )
                     Text(
                         text = TimeFormatters.formatShortDate(nowMs),
@@ -466,12 +469,14 @@ fun FullscreenFocusPage(
     onResetPomodoro: () -> Unit,
     onClearPomodoroLinkedIssue: () -> Unit,
     onStopAndLogRedmineTimer: (RedmineIssue) -> Unit,
+    onOpenSpotlight: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val swipeThresholdPx = remember(density) { with(density) { 72.dp.toPx() } }
+    val clockSpotlightSwipe = rememberSpotlightSwipeModifier(onOpenSpotlight)
 
     val accent = if (isIndustrial) IndustrialColors.Orange else Color(0xFF5BD15F)
     val surface = if (isIndustrial) IndustrialColors.Surface else Color(0xFF14161B)
@@ -563,7 +568,9 @@ fun FullscreenFocusPage(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(clockSpotlightSwipe),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

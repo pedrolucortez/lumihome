@@ -31,6 +31,10 @@ Aplicativo Android nativo (Kotlin + Jetpack Compose) inspirado no **Apple StandB
 6. **Detalhes do Redmine:** 2 colunas com 5 filtros (`Status`, `Prioridade`, `Projeto`, `Responsável`, `Prazo`), subtarefas e comentários reais, atualização de status e registro de horas.
 7. **Ajustes & Central de Sincronização:** 9 categorias (`Sincronização`, `Aparência`, `Widgets`, `Codex`, `Spotify`, `Agenda`, `Redmine`, `Muse & Dot`, `Sistema` com diagnóstico, atalho de bateria Samsung e logs).
 
+## Spotlight e captura rápida
+
+Deslize para cima ou para baixo sobre o relógio (Painel Clássico/Industrial, Player ou Foco) para abrir o **Spotlight**. Ele lista atalhos para as telas e ações do app e oferece uma captura universal por texto ou voz, que pode ser salva como lembrete, nota no Post-it, tarefa do Redmine ou enviada para o ChatGPT ou o Muse.
+
 ## Compilação, Testes e Instalação via ADB
 
 ```bash

@@ -191,6 +191,7 @@ fun IndustrialDashboardContent(
     isWorkTime: Boolean = true,
     onOpenScratchpad: () -> Unit = {},
     onOpenEndOfDay: () -> Unit = {},
+    onOpenSpotlight: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -226,6 +227,17 @@ fun IndustrialDashboardContent(
     val pomodoro = state.pomodoro
     val density = LocalDensity.current
     val popupOffsetY = remember(density) { with(density) { 34.dp.roundToPx() } }
+    val clockSpotlightSwipe = rememberSpotlightSwipeModifier {
+        showCodexMenu = false
+        showGmailMenu = false
+        showWeatherMenu = false
+        showPomodoroMenu = false
+        showBrightnessMenu = false
+        showChatGptMenu = false
+        showMuseMenu = false
+        showAgendaModal = false
+        onOpenSpotlight()
+    }
 
     IndustrialScreenFrame(contentPadding = 8.dp) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -260,6 +272,7 @@ fun IndustrialDashboardContent(
                             maxLines = 1,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
+                                .then(clockSpotlightSwipe)
                                 .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showCodexMenu = false

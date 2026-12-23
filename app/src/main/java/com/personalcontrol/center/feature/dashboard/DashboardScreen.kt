@@ -334,6 +334,7 @@ fun DashboardScreen(
     var showEndOfDay by remember { mutableStateOf(false) }
     var quickActionsRedmineIssue by remember { mutableStateOf<RedmineIssue?>(null) }
     var showClassicAgendaModal by remember { mutableStateOf(false) }
+    var showSpotlight by remember { mutableStateOf(false) }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -409,6 +410,7 @@ fun DashboardScreen(
             onSelectPage = { activePage = it },
             onSpotifyControl = viewModel::onSpotifyControlRequested,
             onOpenSpotifyApp = viewModel::openSpotifyApp,
+            onOpenSpotlight = { showSpotlight = true },
         )
         StandByPage.FOCUS -> FullscreenFocusPage(
             nowMs = nowMs,
@@ -427,6 +429,7 @@ fun DashboardScreen(
             onResetPomodoro = viewModel::resetPomodoro,
             onClearPomodoroLinkedIssue = viewModel::clearPomodoroLinkedIssue,
             onStopAndLogRedmineTimer = viewModel::toggleRedmineTimer,
+            onOpenSpotlight = { showSpotlight = true },
         )
         StandByPage.DASHBOARD -> {
     if (isIndustrial) {
@@ -470,6 +473,7 @@ fun DashboardScreen(
             isWorkTime = isWorkTime,
             onOpenScratchpad = { showScratchpad = true },
             onOpenEndOfDay = { showEndOfDay = true },
+            onOpenSpotlight = { showSpotlight = true },
         )
     } else {
 
@@ -523,6 +527,7 @@ fun DashboardScreen(
             highlightEndOfDay = highlightEndOfDay,
             onOpenScratchpad = { showScratchpad = true },
             onOpenEndOfDay = { showEndOfDay = true },
+            onOpenSpotlight = { showSpotlight = true },
         )
 
         AnimatedVisibility(visible = imminentMeeting != null && imminentMeeting.id != dismissedMeetingId) {
@@ -759,6 +764,45 @@ fun DashboardScreen(
             onDismiss = { showEndOfDay = false },
         )
     }
+    if (showSpotlight) {
+        QuickCaptureSpotlight(
+            isIndustrial = isIndustrial,
+            currentPage = activePage,
+            canCreateRedmineTask = state.snapshot.redmineIssues.any { it.projectId > 0 },
+            onDismiss = { showSpotlight = false },
+            onAction = { action ->
+                when (action) {
+                    SpotlightAction.DASHBOARD -> activePage = StandByPage.DASHBOARD
+                    SpotlightAction.PLAYER -> activePage = StandByPage.PLAYER
+                    SpotlightAction.FOCUS -> activePage = StandByPage.FOCUS
+                    SpotlightAction.CODEX -> onOpenCodex()
+                    SpotlightAction.SPOTIFY -> onOpenSpotify()
+                    SpotlightAction.MUSE -> onOpenMuse()
+                    SpotlightAction.DOT -> onOpenDot()
+                    SpotlightAction.AGENDA -> openCalendarApp(context)
+                    SpotlightAction.REDMINE -> onOpenRedmine(null)
+                    SpotlightAction.REMINDERS -> onOpenReminders()
+                    SpotlightAction.WIDGETS -> onOpenWidgets()
+                    SpotlightAction.SETTINGS -> onOpenSettings()
+                    SpotlightAction.CHATGPT_APP -> ChatGptAppLauncher.openApp(context)
+                    SpotlightAction.MUSE_APP -> MetaAiAppLauncher.openApp(context)
+                    SpotlightAction.SCRATCHPAD -> showScratchpad = true
+                    SpotlightAction.END_OF_DAY -> showEndOfDay = true
+                    SpotlightAction.QUICK_ADD_REMINDER -> viewModel.openQuickAddReminder()
+                }
+            },
+            onCapture = { target, text ->
+                when (target) {
+                    SpotlightCaptureTarget.REMINDER -> viewModel.addQuickCaptureReminder(text)
+                    SpotlightCaptureTarget.NOTE -> extrasViewModel.saveQuickNote(text)
+                    SpotlightCaptureTarget.CHATGPT -> ChatGptAppLauncher.sendPrompt(context, text)
+                    SpotlightCaptureTarget.MUSE -> MetaAiAppLauncher.sendPrompt(context, text)
+                    SpotlightCaptureTarget.REDMINE ->
+                        extrasViewModel.quickCaptureToRedmine(text, state.snapshot.redmineIssues)
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -798,6 +842,7 @@ private fun ClassicTopBar(
     highlightEndOfDay: Boolean,
     onOpenScratchpad: () -> Unit,
     onOpenEndOfDay: () -> Unit,
+    onOpenSpotlight: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -815,6 +860,16 @@ private fun ClassicTopBar(
         (codexSummary.dailyTokensUsed.toFloat() / codexSummary.dailyTokenGoal.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
+    }
+    val clockSpotlightSwipe = rememberSpotlightSwipeModifier {
+        showCodexMenu = false
+        showGmailMenu = false
+        showWeatherMenu = false
+        showPomodoroMenu = false
+        showBrightnessMenu = false
+        showChatGptMenu = false
+        showMuseMenu = false
+        onOpenSpotlight()
     }
 
     Row(
@@ -838,6 +893,7 @@ private fun ClassicTopBar(
                     style = StandByTypography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
+                        .then(clockSpotlightSwipe)
                         .clickable {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showCodexMenu = false
