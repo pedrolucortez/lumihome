@@ -36,6 +36,8 @@ class RedmineRepository @Inject constructor(
 
     suspend fun fetchOpenSprints() = apiClient.fetchOpenSprints()
 
+    suspend fun fetchSprintDailyTasks() = apiClient.fetchSprintDailyTasks()
+
     suspend fun fetchMyOpenDailyTasks() = apiClient.fetchMyOpenDailyTasks()
 
     suspend fun fetchTodayTimeEntries() = apiClient.fetchTodayTimeEntries()

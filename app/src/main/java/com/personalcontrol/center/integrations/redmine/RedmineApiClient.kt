@@ -696,14 +696,25 @@ class RedmineApiClient @Inject constructor(
         }
     }
 
-    suspend fun fetchMyOpenDailyTasks(): Result<List<RedmineDailyTask>> = runCatching {
+    suspend fun fetchMyOpenDailyTasks(): Result<List<RedmineDailyTask>> = fetchDailyTasks(null)
+
+    suspend fun fetchSprintDailyTasks(): Result<List<RedmineDailyTask>> {
+        val versionId = currentSprintVersionId() ?: return Result.success(emptyList())
+        return fetchDailyTasks(versionId)
+    }
+
+    private suspend fun fetchDailyTasks(versionId: Int?): Result<List<RedmineDailyTask>> = runCatching {
         val (baseUrl, apiKey) = requireCredentials()
         val tasks = mutableListOf<RedmineDailyTask>()
         var offset = 0
         while (true) {
             val response = httpClient.get("$baseUrl/issues.json") {
                 header("X-Redmine-API-Key", apiKey)
-                parameter("assigned_to_id", "me")
+                if (versionId == null) {
+                    parameter("assigned_to_id", "me")
+                } else {
+                    parameter("fixed_version_id", versionId)
+                }
                 parameter("status_id", "open")
                 parameter("limit", 100)
                 parameter("offset", offset)

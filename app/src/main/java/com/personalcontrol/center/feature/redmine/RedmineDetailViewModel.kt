@@ -28,6 +28,7 @@ import javax.inject.Inject
 data class RedmineDailyHoursState(
     val entries: List<RedmineDailyTimeEntry> = emptyList(),
     val openTasks: List<RedmineDailyTask> = emptyList(),
+    val sprintTasks: List<RedmineDailyTask> = emptyList(),
     val closedToday: List<RedmineClosedIssue> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
@@ -195,11 +196,13 @@ class RedmineDetailViewModel @Inject constructor(
             val entries = repository.fetchTodayTimeEntries()
             val closed = repository.fetchClosedToday()
             val open = repository.fetchMyOpenDailyTasks()
+            val sprint = repository.fetchSprintDailyTasks()
             _dailyHours.value = RedmineDailyHoursState(
                 entries = entries.getOrDefault(emptyList()),
                 openTasks = open.getOrDefault(emptyList()),
+                sprintTasks = sprint.getOrDefault(emptyList()),
                 closedToday = closed.getOrDefault(emptyList()),
-                error = entries.exceptionOrNull()?.message ?: closed.exceptionOrNull()?.message ?: open.exceptionOrNull()?.message,
+                error = entries.exceptionOrNull()?.message ?: closed.exceptionOrNull()?.message ?: open.exceptionOrNull()?.message ?: sprint.exceptionOrNull()?.message,
             )
         }
     }

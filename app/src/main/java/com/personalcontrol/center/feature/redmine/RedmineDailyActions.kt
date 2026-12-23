@@ -1,7 +1,6 @@
 package com.personalcontrol.center.feature.redmine
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,14 +10,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -26,24 +26,89 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personalcontrol.center.core.datastore.AppThemeStyle
+import com.personalcontrol.center.core.design.IndustrialColors
+import com.personalcontrol.center.core.design.IndustrialTypography
+import com.personalcontrol.center.core.design.LocalAppThemeStyle
+import com.personalcontrol.center.core.design.ScreenCompactHeader
 import com.personalcontrol.center.core.design.StandByColors
+import com.personalcontrol.center.core.design.StandByFilterPill
+import com.personalcontrol.center.core.design.StandByTypography
+import com.personalcontrol.center.core.design.StandByWidgetCard
 import com.personalcontrol.center.domain.model.RedmineDailyTask
+import com.personalcontrol.center.domain.model.RedmineTimeActivity
+import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private data class DailyTask(val id: Int, val title: String, val project: String)
 
-private enum class DailyHoursPage { SUMMARY, TASKS, ENTRY }
+private enum class DailyHoursPage { SUMMARY, TASKS, EXTRAS, ENTRY }
+
+private enum class ExtraWork(val label: String, val comment: String, val keywords: List<String>) {
+    TEAM("Acompanhamento de equipe", "Pareado com equipe", listOf("acompanhamento", "equipe")),
+    TESTING("Testar funcionalidades da sprint", "Testando funcionalidades", listOf("testar", "funcionalidades")),
+}
+
+private fun ExtraWork.matchesTitle(title: String): Boolean {
+    val normalized = Normalizer.normalize(title, Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "")
+        .lowercase(Locale.ROOT)
+    return keywords.all { normalized.contains(it) }
+}
+
+private data class HoursColors(
+    val accent: Color,
+    val text: Color,
+    val muted: Color,
+    val background: Color,
+    val track: Color,
+)
+
+@Composable
+private fun hoursColors(): HoursColors {
+    if (LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED) {
+        return HoursColors(
+            IndustrialColors.Orange, IndustrialColors.TextPrimary, IndustrialColors.TextMuted,
+            IndustrialColors.BgPure, IndustrialColors.Track,
+        )
+    }
+    return HoursColors(
+        StandByColors.RedmineAccent, StandByColors.TextPrimary, StandByColors.TextSecondary,
+        StandByColors.BgPrimary, StandByColors.BorderSubtle,
+    )
+}
+
+@Composable
+private fun hoursTitleStyle(): TextStyle {
+    if (LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED) {
+        return IndustrialTypography.titleMd
+    }
+    return StandByTypography.titleMedium
+}
+
+@Composable
+private fun hoursBodyStyle(): TextStyle {
+    if (LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED) {
+        return IndustrialTypography.bodyMd
+    }
+    return StandByTypography.bodyMedium
+}
 
 @Composable
 fun RedmineDailyHoursScreen(
@@ -52,17 +117,19 @@ fun RedmineDailyHoursScreen(
     onDismiss: () -> Unit,
 ) {
     val daily by viewModel.dailyHours.collectAsStateWithLifecycle()
+    val colors = hoursColors()
     var page by remember { mutableStateOf(DailyHoursPage.SUMMARY) }
     var task by remember { mutableStateOf<DailyTask?>(null) }
+    var extraWork by remember { mutableStateOf<ExtraWork?>(null) }
     var submitting by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
-    val accent = StandByColors.RedmineAccent
     val navigateBack = {
         if (!submitting) {
             when (page) {
                 DailyHoursPage.SUMMARY -> onDismiss()
                 DailyHoursPage.TASKS -> page = DailyHoursPage.SUMMARY
-                DailyHoursPage.ENTRY -> page = DailyHoursPage.TASKS
+                DailyHoursPage.EXTRAS -> page = DailyHoursPage.SUMMARY
+                DailyHoursPage.ENTRY -> page = if (extraWork != null) DailyHoursPage.EXTRAS else DailyHoursPage.TASKS
             }
         }
     }
@@ -72,122 +139,216 @@ fun RedmineDailyHoursScreen(
         onDismissRequest = navigateBack,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = StandByColors.SurfacePrimary) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = navigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Voltar", tint = StandByColors.TextPrimary)
-                    }
-                    Text(
-                        when (page) {
-                            DailyHoursPage.SUMMARY -> "Horas de hoje"
-                            DailyHoursPage.TASKS -> "Escolher tarefa"
-                            DailyHoursPage.ENTRY -> "Alocar horas"
-                        },
-                        color = StandByColors.TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                when (page) {
-                    DailyHoursPage.SUMMARY -> {
-                        val total = daily.entries.sumOf { it.hours }
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-                                .background(StandByColors.SurfaceElevated, RoundedCornerShape(16.dp)).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                "${formatDailyHours(total)} / ${formatDailyHours(state.dailyHoursGoal)}",
-                                color = accent, fontWeight = FontWeight.Bold,
-                            )
-                            LinearProgressIndicator(
-                                progress = {
-                                    if (state.dailyHoursGoal > 0) (total / state.dailyHoursGoal).toFloat().coerceIn(0f, 1f) else 0f
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = accent,
-                            )
-                        }
-                        Button(onClick = {
-                            saveError = null
-                            viewModel.loadTimeActivities()
-                            page = DailyHoursPage.TASKS
-                        }) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
-                            Text("Adicionar horas")
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        if (daily.isLoading) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                        if (daily.error != null) {
-                            Text(daily.error ?: "Falha ao carregar horas", color = StandByColors.TextSecondary)
-                            TextButton(onClick = viewModel::loadDailyHours) { Text("Tentar novamente") }
-                        }
-                        if (!daily.isLoading && daily.entries.isEmpty() && daily.error == null) {
-                            Text("Nenhuma hora registrada hoje.", color = StandByColors.TextSecondary)
-                        }
-                        Column(
-                            modifier = Modifier.verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            daily.entries.forEach { entry ->
-                                Column(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(StandByColors.SurfaceElevated, RoundedCornerShape(12.dp)).padding(12.dp),
+        Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ScreenCompactHeader(
+                    title = when (page) {
+                        DailyHoursPage.SUMMARY -> "Horas de hoje"
+                        DailyHoursPage.TASKS -> "Escolher tarefa"
+                        DailyHoursPage.EXTRAS -> "Trabalhos extras"
+                        DailyHoursPage.ENTRY -> "Alocar horas"
+                    },
+                    accentColor = colors.accent,
+                    subtitle = "Redmine",
+                    onBack = navigateBack,
+                )
+                val pageScroll = key(page) { rememberScrollState() }
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(pageScroll),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (page) {
+                        DailyHoursPage.SUMMARY -> {
+                            val total = daily.entries.sumOf { it.hours }
+                            HoursSummaryCard(total, state.dailyHoursGoal, daily.isLoading, daily.error == null, colors)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.background),
+                                    onClick = {
+                                        saveError = null
+                                        extraWork = null
+                                        viewModel.loadTimeActivities()
+                                        page = DailyHoursPage.TASKS
+                                    },
                                 ) {
-                                    val title = state.allIssues.firstOrNull { it.id == entry.issueId }?.subject ?: entry.issueName
-                                    Text(
-                                        listOfNotNull(entry.issueId?.let { "#$it" }, title?.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "Apontamento" },
-                                        color = StandByColors.TextPrimary,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(formatDailyHours(entry.hours), color = accent)
-                                    if (entry.comments.isNotBlank()) Text(entry.comments, color = StandByColors.TextSecondary)
+                                    Icon(Icons.Rounded.Add, contentDescription = null)
+                                    Text("Adicionar horas")
+                                }
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
+                                    onClick = {
+                                        saveError = null
+                                        viewModel.loadTimeActivities()
+                                        page = DailyHoursPage.EXTRAS
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Work, contentDescription = null)
+                                    Text("Trabalhos extras")
+                                }
+                            }
+                            HoursSectionTitle("Apontamentos", colors)
+                            if (daily.error != null) {
+                                Text("Não foi possível carregar todos os dados de hoje.", color = colors.muted)
+                                TextButton(onClick = viewModel::loadDailyHours) { Text("Tentar novamente", color = colors.accent) }
+                            }
+                            if (!daily.isLoading && daily.entries.isEmpty() && daily.error == null) {
+                                StandByWidgetCard(modifier = Modifier.fillMaxWidth()) {
+                                    Text("Nenhuma hora registrada hoje.", style = hoursBodyStyle(), color = colors.muted)
+                                }
+                            }
+                            daily.entries.forEach { entry ->
+                                val title = state.allIssues.firstOrNull { it.id == entry.issueId }?.subject ?: entry.issueName
+                                val label = listOfNotNull(entry.issueId?.let { "#$it" }, title?.takeIf { it.isNotBlank() })
+                                    .joinToString(" · ").ifBlank { "Apontamento" }
+                                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(label, style = hoursTitleStyle(), color = colors.text)
+                                            if (entry.comments.isNotBlank()) {
+                                                Text(entry.comments, style = hoursBodyStyle(), color = colors.muted)
+                                            }
+                                        }
+                                        Text(formatDailyHours(entry.hours), style = hoursTitleStyle(), color = colors.accent)
+                                    }
                                 }
                             }
                         }
-                    }
-                    DailyHoursPage.TASKS -> DailyTaskPicker(
-                        issues = daily.openTasks,
-                        closedToday = daily.closedToday.map { DailyTask(it.id, it.subject, it.projectName) },
-                        isLoading = daily.isLoading,
-                        error = daily.error,
-                        onRetry = viewModel::loadDailyHours,
-                        onSelect = {
-                            task = it
-                            saveError = null
-                            page = DailyHoursPage.ENTRY
-                        },
-                    )
-                    DailyHoursPage.ENTRY -> {
-                        val selected = task
-                        if (selected != null) {
-                            DailyHoursEntryForm(
-                                task = selected,
-                                activities = state.timeActivities,
-                                submitting = submitting,
-                                error = saveError,
-                                onChangeTask = { page = DailyHoursPage.TASKS },
-                                onSave = { hours, comments, activity ->
-                                    submitting = true
-                                    saveError = null
-                                    viewModel.submitTimeEntry(
-                                        selected.id, hours, comments, activity,
-                                        onSuccess = {
-                                            submitting = false
-                                            page = DailyHoursPage.SUMMARY
-                                        },
-                                        onFailure = {
-                                            submitting = false
-                                            saveError = "Não foi possível registrar as horas. Tente novamente."
-                                        },
-                                    )
-                                },
-                            )
+                        DailyHoursPage.TASKS -> DailyTaskPicker(
+                            issues = daily.openTasks,
+                            closedToday = daily.closedToday.map { DailyTask(it.id, it.subject, it.projectName) },
+                            isLoading = daily.isLoading,
+                            error = daily.error,
+                            onRetry = viewModel::loadDailyHours,
+                            colors = colors,
+                            onSelect = {
+                                task = it
+                                extraWork = null
+                                saveError = null
+                                page = DailyHoursPage.ENTRY
+                            },
+                        )
+                        DailyHoursPage.EXTRAS -> {
+                            val candidates = remember(state.allIssues, state.sprintName, daily.sprintTasks) {
+                                val cached = state.allIssues.filter {
+                                    state.sprintName != null && it.versionName == state.sprintName
+                                }.map { DailyTask(it.id, it.subject, it.projectName) }
+                                (daily.sprintTasks.map { DailyTask(it.id, it.subject, it.projectName) } + cached)
+                                    .distinctBy { it.id }
+                            }
+                            HoursSectionTitle("Selecione a tarefa da sprint", colors)
+                            ExtraWork.entries.forEach { work ->
+                                val match = candidates.firstOrNull { work.matchesTitle(it.title) }
+                                HoursActionCard(
+                                    label = work.label,
+                                    detail = if (match == null) "Tarefa não encontrada" else "#${match.id} · ${work.comment}",
+                                    onClick = if (match == null) null else {
+                                        {
+                                            task = match
+                                            extraWork = work
+                                            saveError = null
+                                            page = DailyHoursPage.ENTRY
+                                        }
+                                    },
+                                )
+                            }
+                            if (daily.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
+                            TextButton(onClick = viewModel::loadDailyHours) { Text("Atualizar tarefas", color = colors.accent) }
+                        }
+                        DailyHoursPage.ENTRY -> {
+                            val selected = task
+                            if (selected != null) {
+                                DailyHoursEntryForm(
+                                    task = selected,
+                                    activities = state.timeActivities,
+                                    submitting = submitting,
+                                    error = saveError,
+                                    presetComment = extraWork?.comment,
+                                    remainingHours = if (extraWork != null && !daily.isLoading && daily.error == null) {
+                                        (8.4 - daily.entries.sumOf { it.hours }).coerceAtLeast(0.0)
+                                    } else null,
+                                    colors = colors,
+                                    onChangeTask = {
+                                        page = if (extraWork != null) DailyHoursPage.EXTRAS else DailyHoursPage.TASKS
+                                    },
+                                    onSave = { hours, comments, activity ->
+                                        submitting = true
+                                        saveError = null
+                                        viewModel.submitTimeEntry(
+                                            selected.id, hours, comments, activity,
+                                            onSuccess = {
+                                                submitting = false
+                                                extraWork = null
+                                                page = DailyHoursPage.SUMMARY
+                                            },
+                                            onFailure = {
+                                                submitting = false
+                                                saveError = "Não foi possível registrar as horas. Tente novamente."
+                                            },
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HoursSummaryCard(total: Double, goal: Double, loading: Boolean, hasData: Boolean, colors: HoursColors) {
+    StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent, contentPadding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Progresso diário", style = StandByTypography.labelMedium, color = colors.muted)
+            Text(
+                if (loading) "Carregando…" else if (!hasData) "Horas indisponíveis" else "${formatDailyHours(total)} / ${formatDailyHours(goal)}",
+                style = hoursTitleStyle().copy(fontSize = 20.sp, lineHeight = 26.sp), color = colors.text, fontWeight = FontWeight.SemiBold,
+            )
+            LinearProgressIndicator(
+                progress = { if (goal > 0) (total / goal).toFloat().coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth(),
+                color = colors.accent,
+                trackColor = colors.track,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HoursSectionTitle(title: String, colors: HoursColors) {
+    val style = if (LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED) {
+        IndustrialTypography.monoMd
+    } else {
+        StandByTypography.titleSmall
+    }
+    Text(title, style = style, color = colors.text, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun HoursActionCard(
+    label: String,
+    detail: String?,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = hoursColors()
+    StandByWidgetCard(
+        modifier = modifier.fillMaxWidth(),
+        accentColor = colors.accent,
+        onClick = onClick,
+        contentPadding = 12.dp,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(label, style = hoursTitleStyle(), color = if (onClick == null) colors.muted else colors.text)
+                if (detail != null) Text(detail, style = hoursBodyStyle(), color = colors.muted)
             }
         }
     }
@@ -200,6 +361,7 @@ private fun DailyTaskPicker(
     isLoading: Boolean,
     error: String?,
     onRetry: () -> Unit,
+    colors: HoursColors,
     onSelect: (DailyTask) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -214,99 +376,102 @@ private fun DailyTaskPicker(
         it.statusName.contains("andamento", ignoreCase = true) || it.statusName.contains("progress", ignoreCase = true)
     }
     val progressIds = inProgress.map { it.id }.toSet()
-    val open = issues.filterNot { it.id in progressIds }
     val groups = listOf(
         "Em andamento" to inProgress.map { DailyTask(it.id, it.subject, it.projectName) },
-        "Abertas" to open.map { DailyTask(it.id, it.subject, it.projectName) },
+        "Abertas" to issues.filterNot { it.id in progressIds }.map { DailyTask(it.id, it.subject, it.projectName) },
         "Fechadas hoje" to closedToday,
     )
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            label = { Text("Buscar tarefa por ID ou título") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        if (error != null) {
-            Text("Não foi possível carregar todos os dados de hoje.", color = StandByColors.TextSecondary)
-            TextButton(onClick = onRetry) { Text("Tentar novamente") }
-        }
-        Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            groups.forEach { (label, tasks) ->
-                val filtered = tasks.filter(::matches)
-                if (filtered.isNotEmpty()) {
-                    Text(label, color = StandByColors.RedmineAccent, fontWeight = FontWeight.Bold)
-                    filtered.forEach { item ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                                .background(StandByColors.SurfaceElevated, RoundedCornerShape(12.dp))
-                                .clickable { onSelect(item) }.padding(12.dp),
-                        ) {
-                            Text("#${item.id} · ${item.title}", color = StandByColors.TextPrimary, fontWeight = FontWeight.Medium)
-                            Text(item.project, color = StandByColors.TextSecondary)
-                        }
-                    }
-                }
-            }
-            if (groups.none { (_, tasks) -> tasks.any(::matches) }) {
-                Text("Nenhuma tarefa encontrada.", color = StandByColors.TextSecondary)
+    OutlinedTextField(
+        value = query, onValueChange = { query = it },
+        label = { Text("Buscar por ID ou título") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    if (isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
+    if (error != null) {
+        Text("Não foi possível carregar todos os dados de hoje.", color = colors.muted)
+        TextButton(onClick = onRetry) { Text("Tentar novamente", color = colors.accent) }
+    }
+    groups.forEach { (label, tasks) ->
+        val filtered = tasks.filter(::matches)
+        if (filtered.isNotEmpty()) {
+            HoursSectionTitle(label, colors)
+            filtered.forEach { item ->
+                HoursActionCard(
+                    label = "#${item.id} · ${item.title}", detail = item.project,
+                    onClick = { onSelect(item) },
+                )
             }
         }
+    }
+    if (!isLoading && groups.none { (_, tasks) -> tasks.any(::matches) }) {
+        Text("Nenhuma tarefa encontrada.", color = colors.muted)
     }
 }
 
 @Composable
 private fun DailyHoursEntryForm(
     task: DailyTask,
-    activities: List<com.personalcontrol.center.domain.model.RedmineTimeActivity>,
+    activities: List<RedmineTimeActivity>,
     submitting: Boolean,
     error: String?,
+    presetComment: String?,
+    remainingHours: Double?,
+    colors: HoursColors,
     onChangeTask: () -> Unit,
     onSave: (String, String, Int?) -> Unit,
 ) {
     var hours by remember(task.id) { mutableStateOf("1.0") }
-    var comments by remember(task.id) { mutableStateOf("") }
+    var comments by remember(task.id, presetComment) { mutableStateOf(presetComment.orEmpty()) }
     var activityId by remember(activities) {
         mutableStateOf(activities.firstOrNull { it.isDefault }?.id ?: activities.firstOrNull()?.id)
     }
-    Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent) {
+        Text("Tarefa selecionada", style = StandByTypography.labelMedium, color = colors.muted)
+        Text("#${task.id} · ${task.title}", style = hoursTitleStyle(), color = colors.text)
+        TextButton(onClick = onChangeTask) { Text("Trocar tarefa", color = colors.accent) }
+    }
+    HoursSectionTitle("Duração", colors)
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("#${task.id} · ${task.title}", color = StandByColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-        TextButton(onClick = onChangeTask) { Text("Trocar tarefa") }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("15 min" to "0.25", "30 min" to "0.5", "1 h" to "1.0", "2 h" to "2.0").forEach { (label, value) ->
-                TextButton(onClick = { hours = value }) { Text(label) }
-            }
+        listOf("15 min" to "0.25", "30 min" to "0.5", "1 h" to "1.0", "2 h" to "2.0").forEach { (label, value) ->
+            StandByFilterPill(label = label, selected = hours == value, accentColor = colors.accent, onClick = { hours = value })
         }
-        OutlinedTextField(
-            value = hours, onValueChange = { hours = it },
-            label = { Text("Horas") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    }
+    if (remainingHours != null && remainingHours > 0) {
+        val minutes = (remainingHours * 60).roundToInt()
+        StandByFilterPill(
+            label = "Restante ${minutes / 60}h${(minutes % 60).toString().padStart(2, '0')}",
+            selected = false, accentColor = colors.accent,
+            onClick = { hours = String.format(Locale.US, "%.2f", remainingHours) },
         )
-        if (activities.isNotEmpty()) {
-            RedmineActivityChipsRow(
-                activities = activities,
-                selectedActivityId = activityId,
-                accent = StandByColors.RedmineAccent,
-                onSelect = { activityId = it },
-            )
-        }
-        OutlinedTextField(
-            value = comments, onValueChange = { comments = it },
-            label = { Text("Observação") }, modifier = Modifier.fillMaxWidth(),
-        )
-        if (error != null) Text(error, color = StandByColors.TextSecondary)
-        val validHours = hours.replace(",", ".").toDoubleOrNull()
-        Button(
-            enabled = !submitting && validHours != null && validHours > 0,
-            onClick = { onSave(hours, comments, activityId) },
-        ) { Text(if (submitting) "Salvando…" else "Alocar horas") }
+    }
+    OutlinedTextField(
+        value = hours, onValueChange = { hours = it },
+        label = { Text("Horas") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    if (activities.isNotEmpty()) {
+        HoursSectionTitle("Atividade", colors)
+        RedmineActivityChipsRow(activities = activities, selectedActivityId = activityId, accent = colors.accent, onSelect = { activityId = it })
+    }
+    OutlinedTextField(
+        value = comments, onValueChange = { comments = it },
+        label = { Text("Observação") }, modifier = Modifier.fillMaxWidth(),
+    )
+    if (error != null) Text(error, color = colors.accent)
+    val validHours = hours.replace(",", ".").toDoubleOrNull()
+    Button(
+        modifier = Modifier.fillMaxWidth(),
+        enabled = !submitting && validHours != null && validHours > 0,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.background),
+        onClick = { onSave(hours, comments, activityId) },
+    ) {
+        Icon(Icons.Rounded.Schedule, contentDescription = null)
+        Text(if (submitting) "Salvando…" else "Alocar horas")
     }
 }
 
-private fun formatDailyHours(hours: Double): String =
-    String.format(Locale.forLanguageTag("pt-BR"), "%.2f h", hours)
+private fun formatDailyHours(hours: Double): String {
+    val minutes = (hours * 60).roundToInt().coerceAtLeast(0)
+    return "${minutes / 60}h${(minutes % 60).toString().padStart(2, '0')}"
+}
