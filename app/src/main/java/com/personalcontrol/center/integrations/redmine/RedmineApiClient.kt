@@ -29,6 +29,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.time.DayOfWeek
@@ -147,6 +149,7 @@ data class RedmineTimeEntryItemDto(
 @Serializable
 private data class RedmineTimeEntriesResponse(
     @SerialName("time_entries") val timeEntries: List<RedmineTimeEntryItemDto> = emptyList(),
+    @SerialName("total_count") val totalCount: Int? = null,
 )
 
 @Serializable
@@ -512,6 +515,7 @@ class RedmineApiClient @Inject constructor(
     @Volatile private var cachedWatchedIssues: List<RedmineIssueDto> = emptyList()
     @Volatile private var lastWatchedMs: Long = 0L
     @Volatile private var lastHoursMs: Long = 0L
+    @Volatile private var lastHoursDate: LocalDate? = null
 
     /** Sprint (version) currently tracked by the live board, if already discovered. */
     fun currentSprintVersionId(): Int? = cachedSelectedVersion?.id
@@ -681,25 +685,39 @@ class RedmineApiClient @Inject constructor(
             commitBoard(merged.values, null)
         }
 
-        // Sync logged hours for today & current week (never fail issue sync if restricted).
-        if (forceFull || now - lastHoursMs >= SLOW_TTL_MS) runCatching {
-            lastHoursMs = now
-            val today = LocalDate.now()
-            val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            val timeResp = httpClient.get("$baseUrl/time_entries.json") {
+        // Atualiza também na virada do dia, mesmo com o cache ainda válido.
+        val hoursDate = LocalDate.now()
+        if (forceFull || lastHoursDate != hoursDate || now - lastHoursMs >= SLOW_TTL_MS) {
+            runCatching { refreshLoggedHours(baseUrl, apiKey, hoursDate) }
+        }
+    }
+
+    private suspend fun refreshLoggedHours(baseUrl: String, apiKey: String, today: LocalDate) {
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val entries = mutableListOf<RedmineTimeEntryItemDto>()
+        val pageSize = 100
+        var offset = 0
+        while (true) {
+            val response = httpClient.get("$baseUrl/time_entries.json") {
                 header("X-Redmine-API-Key", apiKey)
                 parameter("user_id", "me")
                 parameter("from", monday.toString())
-                parameter("limit", 100)
+                parameter("to", today.toString())
+                parameter("limit", pageSize)
+                parameter("offset", offset)
             }
-            if (timeResp.status.isSuccess()) {
-                val (todayH, weekH) = RedmineMapper.aggregateTimeEntries(
-                    timeResp.body<RedmineTimeEntriesResponse>().timeEntries,
-                    today,
-                )
-                preferencesDataStore.setRedmineLoggedHours(todayH, weekH)
-            }
+            if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
+            val page = response.body<RedmineTimeEntriesResponse>()
+            entries.addAll(page.timeEntries)
+            offset += page.timeEntries.size
+            if (page.timeEntries.isEmpty()) break
+            if (page.totalCount != null && offset >= page.totalCount) break
+            if (page.timeEntries.size < pageSize && page.totalCount == null) break
         }
+        val (todayHours, weekHours) = RedmineMapper.aggregateTimeEntries(entries, today)
+        preferencesDataStore.setRedmineLoggedHours(todayHours, weekHours)
+        lastHoursDate = today
+        lastHoursMs = System.currentTimeMillis()
     }
 
     /**
@@ -1012,6 +1030,23 @@ class RedmineApiClient @Inject constructor(
         redmineDao.markRead(issueId)
     }
 
+    suspend fun linkIssues(issueId: Int, relatedId: Int): Result<Unit> = runCatching {
+        require(issueId > 0 && relatedId > 0 && issueId != relatedId) { "Informe duas tarefas diferentes" }
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.post("$baseUrl/issues/$issueId/relations.json") {
+            header("X-Redmine-API-Key", apiKey)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("relation", buildJsonObject {
+                    put("issue_to_id", relatedId)
+                    put("relation_type", "relates")
+                })
+            })
+        }
+        if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
+        Unit
+    }
+
     suspend fun logTimeEntry(
         issueId: Int,
         hours: Double,
@@ -1037,6 +1072,7 @@ class RedmineApiClient @Inject constructor(
         redmineDao.addSpentHours(issueId, hours, System.currentTimeMillis())
         preferencesDataStore.addRedmineLoggedHours(hours)
         lastHoursMs = 0L
+        runCatching { refreshLoggedHours(baseUrl, apiKey, LocalDate.now()) }
     }
 
     private companion object {

@@ -71,6 +71,9 @@ class RedmineRepository @Inject constructor(
         parentIssueId: Int?,
     ): Result<Int> = apiClient.createIssue(projectId, subject, description, fixedVersionId, parentIssueId)
 
+    suspend fun linkIssues(issueId: Int, relatedId: Int): Result<Unit> =
+        apiClient.linkIssues(issueId, relatedId)
+
     suspend fun logTime(
         issueId: Int,
         hours: Double,

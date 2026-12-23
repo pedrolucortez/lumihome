@@ -415,6 +415,22 @@ class RedmineDetailViewModel @Inject constructor(
 
     fun openCommentDialog() { _activeDialog.value = RedmineDetailDialog.Comment }
     fun openDoneRatioDialog() { _activeDialog.value = RedmineDetailDialog.DoneRatio }
+    fun linkIssues(issueId: Int, relatedId: Int, onSuccess: () -> Unit) {
+        if (issueId <= 0 || relatedId <= 0 || issueId == relatedId) {
+            _feedback.value = "Informe duas tarefas diferentes"
+            return
+        }
+        viewModelScope.launch {
+            repository.linkIssues(issueId, relatedId)
+                .onSuccess {
+                    _feedback.value = "Tarefas vinculadas"
+                    repository.refreshIssueDetail(issueId)
+                    onSuccess()
+                }
+                .onFailure { _feedback.value = it.message ?: "Erro ao vincular tarefas" }
+        }
+    }
+
     fun openCreateIssueDialog() { _activeDialog.value = RedmineDetailDialog.CreateIssue }
     fun openAiAnalyzeDialog() { _activeDialog.value = RedmineDetailDialog.AiAnalyze }
 

@@ -233,6 +233,17 @@ private fun RedmineDetailScreenContent(
             },
         )
 
+        RedmineDailyActions(
+            hours = state.loggedTodayHours,
+            goal = state.dailyHoursGoal,
+            selectedIssueId = state.selectedIssue?.id,
+            issues = state.allIssues,
+            viewModel = viewModel,
+            accent = accent,
+            textColor = StandByColors.TextPrimary,
+            surface = StandByColors.SurfaceElevated,
+        )
+
         LinearProgressIndicator(
             progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape),

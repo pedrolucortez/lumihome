@@ -833,12 +833,9 @@ private fun ClassicTopBar(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var showCodexMenu by remember { mutableStateOf(false) }
     var showGmailMenu by remember { mutableStateOf(false) }
     var showWeatherMenu by remember { mutableStateOf(false) }
     var showPomodoroMenu by remember { mutableStateOf(false) }
-    var showChatGptMenu by remember { mutableStateOf(false) }
-    var showMuseMenu by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val popupOffsetY = remember(density) { with(density) { 36.dp.roundToPx() } }
     val isCodexConnected = codexSummary.source != CodexDataSource.UNAVAILABLE
@@ -848,12 +845,9 @@ private fun ClassicTopBar(
         0f
     }
     val clockSpotlightSwipe = rememberSpotlightSwipeModifier {
-        showCodexMenu = false
         showGmailMenu = false
         showWeatherMenu = false
         showPomodoroMenu = false
-        showChatGptMenu = false
-        showMuseMenu = false
         onOpenSpotlight()
     }
 
@@ -881,12 +875,9 @@ private fun ClassicTopBar(
                         .then(clockSpotlightSwipe)
                         .clickable {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showCodexMenu = false
                             showGmailMenu = false
                             showWeatherMenu = false
                             showPomodoroMenu = false
-                            showChatGptMenu = false
-                            showMuseMenu = false
                             onOpenSpotlight()
                         }
                         .padding(horizontal = 3.dp, vertical = 1.dp),
@@ -916,11 +907,8 @@ private fun ClassicTopBar(
                                 RoundedCornerShape(999.dp),
                             )
                             .clickable {
-                                showCodexMenu = false
                                 showGmailMenu = false
                                 showPomodoroMenu = false
-                                showChatGptMenu = false
-                                showMuseMenu = false
                                 showWeatherMenu = !showWeatherMenu
                             }
                             .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1049,166 +1037,6 @@ private fun ClassicTopBar(
                     modifier = Modifier.size(14.dp),
                 )
             }
-            // ChatGPT quick button (official OpenAI icon + centered modal)
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(ClassicPalette.Tile)
-                    .border(
-                        BorderStroke(
-                            1.dp,
-                            if (showChatGptMenu) Color(0xFF10A37F) else ClassicPalette.TileBorder,
-                        ),
-                        CircleShape,
-                    )
-                    .combinedClickable(
-                        onClick = {
-                            showGmailMenu = false
-                            showCodexMenu = false
-                            showWeatherMenu = false
-                            showPomodoroMenu = false
-                            showMuseMenu = false
-                            showChatGptMenu = true
-                        },
-                        onLongClick = { ChatGptAppLauncher.openApp(context) },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_brand_chatgpt),
-                    contentDescription = "ChatGPT",
-                    tint = if (showChatGptMenu) Color(0xFF10A37F) else ClassicPalette.TextPrimary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            if (showChatGptMenu) {
-                ClassicChatGptModalDialog(
-                    onDismiss = { showChatGptMenu = false },
-                    onSendPrompt = { text ->
-                        showChatGptMenu = false
-                        ChatGptAppLauncher.sendPrompt(context, text)
-                    },
-                    onOpenVoice = {
-                        showChatGptMenu = false
-                        ChatGptAppLauncher.openVoiceAssistant(context)
-                    },
-                    onOpenApp = {
-                        showChatGptMenu = false
-                        ChatGptAppLauncher.openApp(context)
-                    },
-                    onSummarizeDay = {
-                        showChatGptMenu = false
-                        ChatGptAppLauncher.sendPrompt(
-                            context,
-                            ChatGptAppLauncher.buildDailySummaryPrompt(
-                                events = todayEvents,
-                                issues = redmineIssues,
-                                reminders = reminders,
-                                weather = weather,
-                                gmail = gmailAlerts,
-                            ),
-                        )
-                    },
-                    onPrioritizeSprint = {
-                        showChatGptMenu = false
-                        ChatGptAppLauncher.sendPrompt(
-                            context,
-                            ChatGptAppLauncher.buildSprintPriorityPrompt(redmineIssues),
-                        )
-                    },
-                    onPrepNextMeeting = {
-                        showChatGptMenu = false
-                        ChatGptAppLauncher.sendPrompt(
-                            context,
-                            ChatGptAppLauncher.buildNextMeetingPrompt(todayEvents, nowMs),
-                        )
-                    },
-                )
-            }
-            // Muse quick button (real installed com.facebook.aura icon + centered modal)
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(ClassicPalette.Tile)
-                    .border(
-                        BorderStroke(
-                            1.dp,
-                            if (showMuseMenu) AiAuraTheme.META_AI.accent else ClassicPalette.TileBorder,
-                        ),
-                        CircleShape,
-                    )
-                    .combinedClickable(
-                        onClick = {
-                            showGmailMenu = false
-                            showCodexMenu = false
-                            showWeatherMenu = false
-                            showPomodoroMenu = false
-                            showChatGptMenu = false
-                            showMuseMenu = true
-                        },
-                        onLongClick = { MetaAiAppLauncher.openApp(context) },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                InstalledAppIcon(
-                    packageName = MetaAiAppLauncher.MUSE_PACKAGE,
-                    contentDescription = "Muse",
-                    modifier = Modifier.size(22.dp),
-                    fallback = {
-                        MetaAiRingIcon(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.1.dp,
-                            active = showMuseMenu,
-                        )
-                    },
-                )
-            }
-            if (showMuseMenu) {
-                ClassicMuseModalDialog(
-                    onDismiss = { showMuseMenu = false },
-                    onSendPrompt = { text ->
-                        showMuseMenu = false
-                        MetaAiAppLauncher.sendPrompt(context, text)
-                    },
-                    onOpenVoice = {
-                        showMuseMenu = false
-                        MetaAiAppLauncher.openVoiceAssistant(context)
-                    },
-                    onOpenApp = {
-                        showMuseMenu = false
-                        MetaAiAppLauncher.openApp(context)
-                    },
-                    onSummarizeDay = {
-                        showMuseMenu = false
-                        MetaAiAppLauncher.sendPrompt(
-                            context,
-                            ChatGptAppLauncher.buildDailySummaryPrompt(
-                                events = todayEvents,
-                                issues = redmineIssues,
-                                reminders = reminders,
-                                weather = weather,
-                                gmail = gmailAlerts,
-                            ),
-                        )
-                    },
-                    onPrioritizeSprint = {
-                        showMuseMenu = false
-                        MetaAiAppLauncher.sendPrompt(
-                            context,
-                            ChatGptAppLauncher.buildSprintPriorityPrompt(redmineIssues),
-                        )
-                    },
-                    onPrepNextMeeting = {
-                        showMuseMenu = false
-                        MetaAiAppLauncher.sendPrompt(
-                            context,
-                            ChatGptAppLauncher.buildNextMeetingPrompt(todayEvents, nowMs),
-                        )
-                    },
-                )
-            }
             Box {
                 if (pomodoro.isRunning) {
                     Row(
@@ -1219,10 +1047,7 @@ private fun ClassicTopBar(
                             .border(BorderStroke(1.dp, ClassicPalette.Green), RoundedCornerShape(999.dp))
                             .clickable {
                                 showGmailMenu = false
-                                showCodexMenu = false
                                 showWeatherMenu = false
-                                showChatGptMenu = false
-                                showMuseMenu = false
                                 showPomodoroMenu = !showPomodoroMenu
                             }
                             .padding(horizontal = 8.dp),
@@ -1255,10 +1080,7 @@ private fun ClassicTopBar(
                             )
                             .clickable {
                                 showGmailMenu = false
-                                showCodexMenu = false
                                 showWeatherMenu = false
-                                showChatGptMenu = false
-                                showMuseMenu = false
                                 showPomodoroMenu = !showPomodoroMenu
                             },
                         contentAlignment = Alignment.Center,
@@ -1312,11 +1134,8 @@ private fun ClassicTopBar(
                         )
                         .combinedClickable(
                             onClick = {
-                                showCodexMenu = false
                                 showWeatherMenu = false
                                 showPomodoroMenu = false
-                                showChatGptMenu = false
-                                showMuseMenu = false
                                 showGmailMenu = !showGmailMenu
                                 if (showGmailMenu) onMarkGmailSeen()
                             },
@@ -1357,63 +1176,6 @@ private fun ClassicTopBar(
                             modifier = Modifier
                                 .width(292.dp)
                                 .heightIn(max = 225.dp)
-                                .shadow(12.dp, RoundedCornerShape(20.dp)),
-                        )
-                    }
-                }
-            }
-            Box {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(ClassicPalette.Tile)
-                        .border(
-                            BorderStroke(
-                                1.dp,
-                                if (showCodexMenu) ClassicPalette.Green else ClassicPalette.TileBorder,
-                            ),
-                            CircleShape,
-                        )
-                        .clickable {
-                            showGmailMenu = false
-                            showWeatherMenu = false
-                            showPomodoroMenu = false
-                            showChatGptMenu = false
-                            showMuseMenu = false
-                            showCodexMenu = !showCodexMenu
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TripleConcentricActivityRings(
-                        outerProgress = if (isCodexConnected) codexSummary.dailyPercent.coerceAtLeast(0.28f) else 0.38f,
-                        middleProgress = if (isCodexConnected) codexSummary.weeklyPercent.coerceAtLeast(0.24f) else 0.28f,
-                        innerProgress = if (isCodexConnected) codexTokenProgress.coerceAtLeast(0.20f) else 0.20f,
-                        outerColor = ClassicPalette.Green,
-                        middleColor = ClassicPalette.Blue,
-                        innerColor = ClassicPalette.Coral,
-                        strokeWidth = 2.2.dp,
-                        ringGap = 1.1.dp,
-                        trackColor = Color(0xFF424754),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                if (showCodexMenu) {
-                    Popup(
-                        alignment = Alignment.TopEnd,
-                        offset = IntOffset(0, popupOffsetY),
-                        onDismissRequest = { showCodexMenu = false },
-                        properties = PopupProperties(focusable = true),
-                    ) {
-                        ClassicCodexCard(
-                            summary = codexSummary,
-                            onClick = {
-                                showCodexMenu = false
-                                onOpenCodex()
-                            },
-                            modifier = Modifier
-                                .width(270.dp)
-                                .height(155.dp)
                                 .shadow(12.dp, RoundedCornerShape(20.dp)),
                         )
                     }
@@ -2033,6 +1795,32 @@ private fun ClassicGmailPopupCard(
 
 /* 2. COMPACT SPOTIFY */
 @Composable
+internal fun SpotifyUnavailableBlocks(accent: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(10, 18, 26, 15, 22, 10).forEach { blockHeight ->
+                Box(
+                    Modifier.width(4.dp).height(blockHeight.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(accent.copy(alpha = 0.45f)),
+                )
+            }
+        }
+        Column {
+            Text("Spotify", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Indisponível · abrir", color = ClassicPalette.TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 private fun ClassicCompactSpotifyCard(
     playback: SpotifyPlayback?,
     nowMs: Long,
@@ -2040,6 +1828,12 @@ private fun ClassicCompactSpotifyCard(
     onOpenSpotifyApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (playback == null) {
+        ClassicCard(modifier = modifier, onClick = onOpenSpotifyApp, contentPadding = 10.dp) {
+            SpotifyUnavailableBlocks(accent = ClassicPalette.Green)
+        }
+        return
+    }
     var playbackNowMs by remember(playback?.syncedAt, playback?.isPlaying) {
         mutableLongStateOf(System.currentTimeMillis())
     }

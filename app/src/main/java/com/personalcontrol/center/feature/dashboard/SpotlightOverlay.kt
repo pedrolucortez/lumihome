@@ -512,7 +512,7 @@ internal fun QuickCaptureSpotlight(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = if (imeVisible) 44.dp else 162.dp),
+                            .heightIn(max = if (imeVisible) 44.dp else 220.dp),
                     ) {
                         if (filteredActions.isEmpty()) {
                             item {
@@ -525,16 +525,36 @@ internal fun QuickCaptureSpotlight(
                                 )
                             }
                         } else {
-                            items(filteredActions, key = { it.name }) { action ->
-                                SpotlightActionRow(
-                                    action = action,
-                                    isCurrent = action.isCurrentPage(currentPage),
-                                    palette = palette,
-                                    onClick = {
-                                        onAction(action)
-                                        dismissAll()
-                                    },
-                                )
+                            items(filteredActions.chunked(3)) { actions ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    actions.forEach { action ->
+                                        val current = action.isCurrentPage(currentPage)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(vertical = 3.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(palette.card)
+                                                .border(1.dp, if (current) palette.accent else palette.border, RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    onAction(action)
+                                                    dismissAll()
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                SpotlightActionIcon(action, if (current) palette.accent else palette.textPrimary, Modifier.size(16.dp))
+                                                Text(action.label, fontFamily = palette.headingFont, fontSize = 11.sp,
+                                                    color = palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                    repeat(3 - actions.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
                     }

@@ -166,6 +166,17 @@ fun IndustrialRedmineContent(
             },
         )
 
+        RedmineDailyActions(
+            hours = state.loggedTodayHours,
+            goal = state.dailyHoursGoal,
+            selectedIssueId = state.selectedIssue?.id,
+            issues = state.allIssues,
+            viewModel = viewModel,
+            accent = IndustrialColors.Orange,
+            textColor = IndustrialColors.TextPrimary,
+            surface = IndustrialColors.SurfaceActive,
+        )
+
         LinearProgressIndicator(
             progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
             modifier = Modifier

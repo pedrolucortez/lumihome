@@ -211,12 +211,9 @@ fun IndustrialDashboardContent(
     } else {
         0f
     }
-    var showCodexMenu by remember { mutableStateOf(false) }
     var showGmailMenu by remember { mutableStateOf(false) }
     var showWeatherMenu by remember { mutableStateOf(false) }
     var showPomodoroMenu by remember { mutableStateOf(false) }
-    var showChatGptMenu by remember { mutableStateOf(false) }
-    var showMuseMenu by remember { mutableStateOf(false) }
     var showAgendaModal by remember { mutableStateOf(false) }
     val gmailAlerts = state.gmailAlerts
     val weather = state.weather
@@ -224,12 +221,9 @@ fun IndustrialDashboardContent(
     val density = LocalDensity.current
     val popupOffsetY = remember(density) { with(density) { 34.dp.roundToPx() } }
     val clockSpotlightSwipe = rememberSpotlightSwipeModifier {
-        showCodexMenu = false
         showGmailMenu = false
         showWeatherMenu = false
         showPomodoroMenu = false
-        showChatGptMenu = false
-        showMuseMenu = false
         showAgendaModal = false
         onOpenSpotlight()
     }
@@ -270,12 +264,9 @@ fun IndustrialDashboardContent(
                                 .then(clockSpotlightSwipe)
                                 .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showCodexMenu = false
                                     showGmailMenu = false
                                     showWeatherMenu = false
                                     showPomodoroMenu = false
-                                    showChatGptMenu = false
-                                    showMuseMenu = false
                                     showAgendaModal = false
                                     onOpenSpotlight()
                                 },
@@ -339,11 +330,8 @@ fun IndustrialDashboardContent(
                                             RoundedCornerShape(999.dp),
                                         )
                                         .clickable {
-                                            showCodexMenu = false
                                             showGmailMenu = false
                                             showPomodoroMenu = false
-                                            showChatGptMenu = false
-                                            showMuseMenu = false
                                             showWeatherMenu = !showWeatherMenu
                                         }
                                         .padding(horizontal = 7.dp, vertical = 2.dp),
@@ -440,6 +428,15 @@ fun IndustrialDashboardContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                if (playback == null) {
+                    IndustrialDashboardCard(
+                        modifier = Modifier.weight(TOP_ROW_SPOTIFY_WEIGHT),
+                        onClick = onOpenSpotifyApp,
+                        contentPadding = 10.dp,
+                    ) {
+                        SpotifyUnavailableBlocks(accent = IndustrialColors.Green)
+                    }
+                } else {
                 IndustrialDashboardCard(
                     modifier = Modifier
                         .weight(TOP_ROW_SPOTIFY_WEIGHT)
@@ -589,6 +586,7 @@ fun IndustrialDashboardContent(
                         )
                     }
                     }
+                }
                 }
                 val passwordReminder = remember(state.snapshot.reminders) {
                     findPasswordReminder(state.snapshot.reminders)
@@ -770,161 +768,6 @@ fun IndustrialDashboardContent(
                         modifier = Modifier.size(13.dp),
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(IndustrialColors.PillBg)
-                        .border(
-                            BorderStroke(
-                                1.dp,
-                                if (showChatGptMenu) IndustrialColors.Green else IndustrialColors.ScreenBorder,
-                            ),
-                            CircleShape,
-                        )
-                        .combinedClickable(
-                            onClick = {
-                                showGmailMenu = false
-                                showCodexMenu = false
-                                showWeatherMenu = false
-                                showPomodoroMenu = false
-                                showMuseMenu = false
-                                showChatGptMenu = true
-                            },
-                            onLongClick = { ChatGptAppLauncher.openApp(context) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_brand_chatgpt),
-                        contentDescription = "ChatGPT",
-                        tint = if (showChatGptMenu) IndustrialColors.Green else IndustrialColors.TextPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                if (showChatGptMenu) {
-                    IndustrialChatGptModalDialog(
-                        onDismiss = { showChatGptMenu = false },
-                        onSendPrompt = { text ->
-                            showChatGptMenu = false
-                            ChatGptAppLauncher.sendPrompt(context, text)
-                        },
-                        onOpenVoice = {
-                            showChatGptMenu = false
-                            ChatGptAppLauncher.openVoiceAssistant(context)
-                        },
-                        onOpenApp = {
-                            showChatGptMenu = false
-                            ChatGptAppLauncher.openApp(context)
-                        },
-                        onSummarizeDay = {
-                            showChatGptMenu = false
-                            val prompt = ChatGptAppLauncher.buildDailySummaryPrompt(
-                                events = todayEvents,
-                                issues = state.snapshot.redmineIssues,
-                                reminders = state.snapshot.reminders,
-                                weather = weather,
-                                gmail = gmailAlerts,
-                            )
-                            ChatGptAppLauncher.sendPrompt(context, prompt)
-                        },
-                        onPrioritizeSprint = {
-                            showChatGptMenu = false
-                            ChatGptAppLauncher.sendPrompt(
-                                context,
-                                ChatGptAppLauncher.buildSprintPriorityPrompt(state.snapshot.redmineIssues),
-                            )
-                        },
-                        onPrepNextMeeting = {
-                            showChatGptMenu = false
-                            ChatGptAppLauncher.sendPrompt(
-                                context,
-                                ChatGptAppLauncher.buildNextMeetingPrompt(todayEvents, nowMs),
-                            )
-                        },
-                    )
-                }
-                // Muse quick button (real installed com.facebook.aura icon)
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(IndustrialColors.PillBg)
-                        .border(
-                            BorderStroke(
-                                1.dp,
-                                if (showMuseMenu) AiAuraTheme.META_AI.accent else IndustrialColors.ScreenBorder,
-                            ),
-                            CircleShape,
-                        )
-                        .combinedClickable(
-                            onClick = {
-                                showGmailMenu = false
-                                showCodexMenu = false
-                                showWeatherMenu = false
-                                showPomodoroMenu = false
-                                showChatGptMenu = false
-                                showMuseMenu = true
-                            },
-                            onLongClick = { MetaAiAppLauncher.openApp(context) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InstalledAppIcon(
-                        packageName = MetaAiAppLauncher.MUSE_PACKAGE,
-                        contentDescription = "Muse",
-                        modifier = Modifier.size(22.dp),
-                        fallback = {
-                            MetaAiRingIcon(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.1.dp,
-                                active = showMuseMenu,
-                            )
-                        },
-                    )
-                }
-                if (showMuseMenu) {
-                    IndustrialMuseModalDialog(
-                        onDismiss = { showMuseMenu = false },
-                        onSendPrompt = { text ->
-                            showMuseMenu = false
-                            MetaAiAppLauncher.sendPrompt(context, text)
-                        },
-                        onOpenVoice = {
-                            showMuseMenu = false
-                            MetaAiAppLauncher.openVoiceAssistant(context)
-                        },
-                        onOpenApp = {
-                            showMuseMenu = false
-                            MetaAiAppLauncher.openApp(context)
-                        },
-                        onSummarizeDay = {
-                            showMuseMenu = false
-                            val prompt = ChatGptAppLauncher.buildDailySummaryPrompt(
-                                events = todayEvents,
-                                issues = state.snapshot.redmineIssues,
-                                reminders = state.snapshot.reminders,
-                                weather = weather,
-                                gmail = gmailAlerts,
-                            )
-                            MetaAiAppLauncher.sendPrompt(context, prompt)
-                        },
-                        onPrioritizeSprint = {
-                            showMuseMenu = false
-                            MetaAiAppLauncher.sendPrompt(
-                                context,
-                                ChatGptAppLauncher.buildSprintPriorityPrompt(state.snapshot.redmineIssues),
-                            )
-                        },
-                        onPrepNextMeeting = {
-                            showMuseMenu = false
-                            MetaAiAppLauncher.sendPrompt(
-                                context,
-                                ChatGptAppLauncher.buildNextMeetingPrompt(todayEvents, nowMs),
-                            )
-                        },
-                    )
-                }
                 Box {
                     if (pomodoro.isRunning) {
                         Row(
@@ -935,10 +778,7 @@ fun IndustrialDashboardContent(
                                 .border(BorderStroke(1.dp, IndustrialColors.Orange), RoundedCornerShape(999.dp))
                                 .clickable {
                                     showGmailMenu = false
-                                    showCodexMenu = false
                                     showWeatherMenu = false
-                                    showChatGptMenu = false
-                                    showMuseMenu = false
                                     showPomodoroMenu = !showPomodoroMenu
                                 }
                                 .padding(horizontal = 8.dp),
@@ -971,10 +811,7 @@ fun IndustrialDashboardContent(
                                 )
                                 .clickable {
                                     showGmailMenu = false
-                                    showCodexMenu = false
                                     showWeatherMenu = false
-                                    showChatGptMenu = false
-                                    showMuseMenu = false
                                     showPomodoroMenu = !showPomodoroMenu
                                 },
                             contentAlignment = Alignment.Center,
@@ -1028,9 +865,6 @@ fun IndustrialDashboardContent(
                             )
                             .combinedClickable(
                                 onClick = {
-                                    showCodexMenu = false
-                                    showChatGptMenu = false
-                                    showMuseMenu = false
                                     showPomodoroMenu = false
                                     showWeatherMenu = false
                                     showGmailMenu = !showGmailMenu
@@ -1073,63 +907,6 @@ fun IndustrialDashboardContent(
                                 modifier = Modifier
                                     .width(292.dp)
                                     .heightIn(max = 225.dp)
-                                    .shadow(12.dp, RoundedCornerShape(14.dp)),
-                            )
-                        }
-                    }
-                }
-                Box {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(IndustrialColors.PillBg)
-                            .border(
-                                BorderStroke(
-                                    1.dp,
-                                    if (showCodexMenu) IndustrialColors.Orange else IndustrialColors.ScreenBorder,
-                                ),
-                                CircleShape,
-                            )
-                            .clickable {
-                                showGmailMenu = false
-                                showChatGptMenu = false
-                                showMuseMenu = false
-                                showPomodoroMenu = false
-                                showWeatherMenu = false
-                                showCodexMenu = !showCodexMenu
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TripleConcentricActivityRings(
-                            outerProgress = if (isCodexConnected) codexSummary.dailyPercent.coerceAtLeast(0.28f) else 0.38f,
-                            middleProgress = if (isCodexConnected) codexSummary.weeklyPercent.coerceAtLeast(0.24f) else 0.28f,
-                            innerProgress = if (isCodexConnected) codexTokenProgress.coerceAtLeast(0.20f) else 0.20f,
-                            outerColor = IndustrialColors.Orange,
-                            middleColor = IndustrialColors.Gold,
-                            innerColor = IndustrialColors.Blue,
-                            strokeWidth = 2.2.dp,
-                            ringGap = 1.1.dp,
-                            trackColor = Color(0xFF424754),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    if (showCodexMenu) {
-                        Popup(
-                            alignment = Alignment.TopEnd,
-                            offset = IntOffset(0, popupOffsetY),
-                            onDismissRequest = { showCodexMenu = false },
-                            properties = PopupProperties(focusable = true),
-                        ) {
-                            IndustrialCodexPopupCard(
-                                summary = codexSummary,
-                                onClick = {
-                                    showCodexMenu = false
-                                    onOpenCodex()
-                                },
-                                modifier = Modifier
-                                    .width(270.dp)
-                                    .height(155.dp)
                                     .shadow(12.dp, RoundedCornerShape(14.dp)),
                             )
                         }
