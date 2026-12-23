@@ -55,7 +55,6 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Battery5Bar
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
@@ -94,8 +93,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -153,7 +150,6 @@ import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.common.WorkSchedule
 import com.personalcontrol.center.core.synchronization.SyncState
 import com.personalcontrol.center.core.datastore.AppThemeStyle
-import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.design.AiAuraTheme
 import com.personalcontrol.center.core.design.AiCenterModalDialog
@@ -223,14 +219,11 @@ private object ClassicPalette {
 internal const val TOP_ROW_SPOTIFY_WEIGHT = 1.7f
 internal const val TOP_ROW_SMALL_CARD_WEIGHT = 1.15f
 
-internal fun findTodaysPasswordReminder(reminders: List<Reminder>, nowMs: Long): Reminder? {
-    val zone = ZoneId.systemDefault()
-    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+internal fun findPasswordReminder(reminders: List<Reminder>): Reminder? {
     return reminders.asSequence()
         .filter { it.remoteId != null }
         .filter { it.isPasswordList() }
         .filter { !it.isCompleted }
-        .filter { Instant.ofEpochMilli(it.dueDateMs ?: it.createdAt).atZone(zone).toLocalDate() == today }
         .maxByOrNull { it.createdAt }
 }
 
@@ -463,8 +456,6 @@ fun DashboardScreen(
             onOpenRedmineQuickLog = viewModel::openRedmineQuickLog,
             onToggleRedmineTimer = viewModel::toggleRedmineTimer,
             onLongPressRedmineIssue = { quickActionsRedmineIssue = it },
-            onSetBrightnessMode = viewModel::setBrightnessMode,
-            onSetManualBrightness = viewModel::setManualBrightness,
             activePage = activePage,
             onSelectPage = { activePage = it },
             hasScratchpadText = scratchpadText.isNotBlank(),
@@ -511,8 +502,6 @@ fun DashboardScreen(
             onSelectPomodoroPreset = viewModel::selectPomodoroPreset,
             onResetPomodoro = viewModel::resetPomodoro,
             onClearPomodoroLinkedIssue = viewModel::clearPomodoroLinkedIssue,
-            onSetBrightnessMode = viewModel::setBrightnessMode,
-            onSetManualBrightness = viewModel::setManualBrightness,
             onMarkGmailSeen = viewModel::markGmailSeen,
             onMarkGmailItemRead = viewModel::markGmailItemRead,
             onArchiveGmailItem = viewModel::archiveGmailItem,
@@ -573,8 +562,8 @@ fun DashboardScreen(
                     .weight(TOP_ROW_SPOTIFY_WEIGHT)
                     .height(72.dp),
             )
-            val passwordReminder = remember(state.snapshot.reminders, nowMs / 60_000L) {
-                findTodaysPasswordReminder(state.snapshot.reminders, nowMs)
+            val passwordReminder = remember(state.snapshot.reminders) {
+                findPasswordReminder(state.snapshot.reminders)
             }
             ClassicCard(
                 modifier = Modifier
@@ -826,8 +815,6 @@ private fun ClassicTopBar(
     onSelectPomodoroPreset: (PomodoroPreset) -> Unit,
     onResetPomodoro: () -> Unit,
     onClearPomodoroLinkedIssue: () -> Unit,
-    onSetBrightnessMode: (BrightnessMode) -> Unit,
-    onSetManualBrightness: (Float) -> Unit,
     onMarkGmailSeen: () -> Unit,
     onMarkGmailItemRead: (String) -> Unit,
     onArchiveGmailItem: (String) -> Unit,
@@ -850,7 +837,6 @@ private fun ClassicTopBar(
     var showGmailMenu by remember { mutableStateOf(false) }
     var showWeatherMenu by remember { mutableStateOf(false) }
     var showPomodoroMenu by remember { mutableStateOf(false) }
-    var showBrightnessMenu by remember { mutableStateOf(false) }
     var showChatGptMenu by remember { mutableStateOf(false) }
     var showMuseMenu by remember { mutableStateOf(false) }
     val density = LocalDensity.current
@@ -866,7 +852,6 @@ private fun ClassicTopBar(
         showGmailMenu = false
         showWeatherMenu = false
         showPomodoroMenu = false
-        showBrightnessMenu = false
         showChatGptMenu = false
         showMuseMenu = false
         onOpenSpotlight()
@@ -900,28 +885,12 @@ private fun ClassicTopBar(
                             showGmailMenu = false
                             showWeatherMenu = false
                             showPomodoroMenu = false
-                            showBrightnessMenu = !showBrightnessMenu
+                            showChatGptMenu = false
+                            showMuseMenu = false
+                            onOpenSpotlight()
                         }
                         .padding(horizontal = 3.dp, vertical = 1.dp),
                 )
-                if (showBrightnessMenu) {
-                    Popup(
-                        alignment = Alignment.TopStart,
-                        offset = IntOffset(0, popupOffsetY),
-                        onDismissRequest = { showBrightnessMenu = false },
-                        properties = PopupProperties(focusable = true),
-                    ) {
-                        QuickBrightnessPopupCard(
-                            preferences = preferences,
-                            onSelectMode = onSetBrightnessMode,
-                            onManualChange = onSetManualBrightness,
-                            isIndustrial = false,
-                            modifier = Modifier
-                                .width(245.dp)
-                                .shadow(12.dp, RoundedCornerShape(18.dp)),
-                        )
-                    }
-                }
             }
             Text(
                 text = TimeFormatters.formatShortDate(nowMs),
@@ -950,7 +919,6 @@ private fun ClassicTopBar(
                                 showCodexMenu = false
                                 showGmailMenu = false
                                 showPomodoroMenu = false
-                                showBrightnessMenu = false
                                 showChatGptMenu = false
                                 showMuseMenu = false
                                 showWeatherMenu = !showWeatherMenu
@@ -3367,98 +3335,6 @@ internal fun ImminentMeetingBanner(
             modifier = Modifier
                 .size(16.dp)
                 .clickable(onClick = onDismiss),
-        )
-    }
-}
-
-@Composable
-internal fun QuickBrightnessPopupCard(
-    preferences: UserPreferences,
-    onSelectMode: (BrightnessMode) -> Unit,
-    onManualChange: (Float) -> Unit,
-    isIndustrial: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(if (isIndustrial) 14.dp else 18.dp)
-    val accent = if (isIndustrial) Color(0xFFFF8C42) else ClassicPalette.Amber
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(ClassicPalette.Card)
-            .border(BorderStroke(1.dp, ClassicPalette.CardBorder), shape)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Brightness6,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = "Brilho rápido",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ClassicPalette.TextPrimary,
-                )
-            }
-            Text(
-                text = "${(preferences.manualBrightness * 100).toInt()}%",
-                fontSize = 11.sp,
-                color = ClassicPalette.TextSecondary,
-                style = StandByTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                BrightnessMode.AUTO to "Auto",
-                BrightnessMode.MANUAL to "Manual",
-                BrightnessMode.NIGHT_DIM to "Noturno",
-            ).forEach { (mode, label) ->
-                val selected = preferences.brightnessMode == mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) accent.copy(alpha = 0.2f) else ClassicPalette.Tile)
-                        .border(
-                            BorderStroke(1.dp, if (selected) accent else ClassicPalette.TileBorder),
-                            RoundedCornerShape(8.dp),
-                        )
-                        .clickable { onSelectMode(mode) }
-                        .padding(vertical = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 10.5.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) accent else ClassicPalette.TextSecondary,
-                    )
-                }
-            }
-        }
-        Slider(
-            value = preferences.manualBrightness.coerceIn(0.05f, 1f),
-            onValueChange = onManualChange,
-            valueRange = 0.05f..1f,
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = ClassicPalette.Track,
-            ),
         )
     }
 }

@@ -116,7 +116,6 @@ import com.personalcontrol.center.core.common.PomodoroPreset
 import com.personalcontrol.center.core.common.PomodoroState
 import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.core.common.TimeFormatters
-import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.design.AiAuraTheme
 import com.personalcontrol.center.core.design.AiCenterModalDialog
 import com.personalcontrol.center.core.design.GeistFamily
@@ -181,8 +180,6 @@ fun IndustrialDashboardContent(
     onOpenRedmineQuickLog: (RedmineIssue) -> Unit,
     onToggleRedmineTimer: (RedmineIssue) -> Unit,
     onLongPressRedmineIssue: (RedmineIssue) -> Unit = {},
-    onSetBrightnessMode: (BrightnessMode) -> Unit,
-    onSetManualBrightness: (Float) -> Unit,
     activePage: StandByPage = StandByPage.DASHBOARD,
     onSelectPage: (StandByPage) -> Unit = {},
     hasScratchpadText: Boolean = false,
@@ -218,7 +215,6 @@ fun IndustrialDashboardContent(
     var showGmailMenu by remember { mutableStateOf(false) }
     var showWeatherMenu by remember { mutableStateOf(false) }
     var showPomodoroMenu by remember { mutableStateOf(false) }
-    var showBrightnessMenu by remember { mutableStateOf(false) }
     var showChatGptMenu by remember { mutableStateOf(false) }
     var showMuseMenu by remember { mutableStateOf(false) }
     var showAgendaModal by remember { mutableStateOf(false) }
@@ -232,7 +228,6 @@ fun IndustrialDashboardContent(
         showGmailMenu = false
         showWeatherMenu = false
         showPomodoroMenu = false
-        showBrightnessMenu = false
         showChatGptMenu = false
         showMuseMenu = false
         showAgendaModal = false
@@ -279,27 +274,12 @@ fun IndustrialDashboardContent(
                                     showGmailMenu = false
                                     showWeatherMenu = false
                                     showPomodoroMenu = false
-                                    showBrightnessMenu = !showBrightnessMenu
+                                    showChatGptMenu = false
+                                    showMuseMenu = false
+                                    showAgendaModal = false
+                                    onOpenSpotlight()
                                 },
                         )
-                        if (showBrightnessMenu) {
-                            Popup(
-                                alignment = Alignment.TopStart,
-                                offset = IntOffset(0, with(density) { 52.dp.roundToPx() }),
-                                onDismissRequest = { showBrightnessMenu = false },
-                                properties = PopupProperties(focusable = true),
-                            ) {
-                                QuickBrightnessPopupCard(
-                                    preferences = state.preferences,
-                                    onSelectMode = onSetBrightnessMode,
-                                    onManualChange = onSetManualBrightness,
-                                    isIndustrial = true,
-                                    modifier = Modifier
-                                        .width(245.dp)
-                                        .shadow(12.dp, RoundedCornerShape(14.dp)),
-                                )
-                            }
-                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(
@@ -610,8 +590,8 @@ fun IndustrialDashboardContent(
                     }
                     }
                 }
-                val passwordReminder = remember(state.snapshot.reminders, nowMs / 60_000L) {
-                    findTodaysPasswordReminder(state.snapshot.reminders, nowMs)
+                val passwordReminder = remember(state.snapshot.reminders) {
+                    findPasswordReminder(state.snapshot.reminders)
                 }
                 IndustrialDashboardCard(
                     modifier = Modifier.weight(TOP_ROW_SMALL_CARD_WEIGHT),

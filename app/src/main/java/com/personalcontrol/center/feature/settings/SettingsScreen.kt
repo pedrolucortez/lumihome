@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -159,12 +160,12 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     StandByWidgetCard(
-                        modifier = Modifier.weight(0.26f).fillMaxHeight(),
-                        contentPadding = 6.dp,
+                        modifier = Modifier.weight(0.34f).fillMaxHeight(),
+                        contentPadding = 8.dp,
                     ) {
                         Column(
                             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             SettingsCategory.entries.forEach { cat ->
                                 val selected = state.selectedCategory == cat
@@ -173,28 +174,29 @@ fun SettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(
-                                            if (selected) activeColor.copy(alpha = 0.16f) else Color.Transparent,
+                                            if (selected) activeColor.copy(alpha = 0.20f) else Color.Transparent,
                                         )
                                         .clickable { viewModel.selectCategory(cat) }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .width(2.5.dp)
-                                            .height(12.dp)
+                                            .width(3.dp)
+                                            .height(22.dp)
                                             .clip(CircleShape)
                                             .background(if (selected) activeColor else Color.Transparent),
                                     )
                                     Text(
                                         text = cat.label,
-                                        style = StandByTypography.bodySmall.copy(
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (selected) StandByColors.TextPrimary else StandByColors.TextSecondary,
-                                        ),
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = StandByColors.TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -204,7 +206,7 @@ fun SettingsScreen(
                     }
 
                     StandByWidgetCard(
-                        modifier = Modifier.weight(0.74f).fillMaxHeight(),
+                        modifier = Modifier.weight(0.66f).fillMaxHeight(),
                         contentPadding = 10.dp,
                     ) {
                         SettingsDetailContent(state = state, viewModel = viewModel)
