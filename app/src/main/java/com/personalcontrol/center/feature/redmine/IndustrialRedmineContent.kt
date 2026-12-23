@@ -85,6 +85,7 @@ fun IndustrialRedmineContent(
     onBack: () -> Unit,
     onOpenAllTasks: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDailyHours: () -> Unit,
 ) {
     val context = LocalContext.current
     val shortSprint = remember(state.sprintName) { RedmineSprintResolver.shortSprintLabel(state.sprintName) }
@@ -119,7 +120,7 @@ fun IndustrialRedmineContent(
                     icon = Icons.Rounded.Schedule,
                     active = state.loggedTodayHours >= state.dailyHoursGoal,
                     accentColor = if (state.loggedTodayHours >= state.dailyHoursGoal) IndustrialColors.Green else IndustrialColors.Gold,
-                    onClick = viewModel::openTimeDialog,
+                    onClick = onOpenDailyHours,
                 )
                 IndustrialPillButton(
                     label = shortSprint ?: "Sprint",
@@ -164,17 +165,6 @@ fun IndustrialRedmineContent(
                     )
                 }
             },
-        )
-
-        RedmineDailyActions(
-            hours = state.loggedTodayHours,
-            goal = state.dailyHoursGoal,
-            selectedIssueId = state.selectedIssue?.id,
-            issues = state.allIssues,
-            viewModel = viewModel,
-            accent = IndustrialColors.Orange,
-            textColor = IndustrialColors.TextPrimary,
-            surface = IndustrialColors.SurfaceActive,
         )
 
         LinearProgressIndicator(

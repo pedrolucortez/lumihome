@@ -36,6 +36,10 @@ class RedmineRepository @Inject constructor(
 
     suspend fun fetchOpenSprints() = apiClient.fetchOpenSprints()
 
+    suspend fun fetchMyOpenDailyTasks() = apiClient.fetchMyOpenDailyTasks()
+
+    suspend fun fetchTodayTimeEntries() = apiClient.fetchTodayTimeEntries()
+
     suspend fun fetchClosedToday(): Result<List<RedmineClosedIssue>> = apiClient.fetchClosedToday()
 
     fun currentSprintVersionId(): Int? = apiClient.currentSprintVersionId()

@@ -121,6 +121,10 @@ private fun RedmineDetailScreenContent(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showDailyHours by remember { mutableStateOf(false) }
+    if (showDailyHours) {
+        RedmineDailyHoursScreen(state, viewModel, onDismiss = { showDailyHours = false })
+    }
     val accent = StandByColors.RedmineAccent
     val nowMs = remember { System.currentTimeMillis() }
     val overdueCount = state.allIssues.count { it.isOverdue(nowMs) }
@@ -177,6 +181,7 @@ private fun RedmineDetailScreenContent(
             onBack = handleBack,
             onOpenAllTasks = viewModel::clearSelectedIssue,
             onOpenSettings = onOpenSettings,
+            onOpenDailyHours = { showDailyHours = true },
         )
         RenderActiveRedmineDialog(state = state, viewModel = viewModel)
         return
@@ -204,7 +209,7 @@ private fun RedmineDetailScreenContent(
                     label = loggedTodayText,
                     icon = Icons.Rounded.Schedule,
                     accent = if (state.loggedTodayHours >= state.dailyHoursGoal) StandByColors.RemindersAccent else StandByColors.MuseAccent,
-                    onClick = viewModel::openTimeDialog,
+                    onClick = { showDailyHours = true },
                 )
                 SmallPillAction(
                     label = shortSprint ?: "Sprint",
@@ -231,17 +236,6 @@ private fun RedmineDetailScreenContent(
                     onClick = onOpenSettings,
                 )
             },
-        )
-
-        RedmineDailyActions(
-            hours = state.loggedTodayHours,
-            goal = state.dailyHoursGoal,
-            selectedIssueId = state.selectedIssue?.id,
-            issues = state.allIssues,
-            viewModel = viewModel,
-            accent = accent,
-            textColor = StandByColors.TextPrimary,
-            surface = StandByColors.SurfaceElevated,
         )
 
         LinearProgressIndicator(

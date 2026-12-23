@@ -7,6 +7,8 @@ import com.personalcontrol.center.core.database.RedmineIssueEntity
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
 import com.personalcontrol.center.core.security.CredentialKeys
 import com.personalcontrol.center.core.security.SecureCredentialStore
+import com.personalcontrol.center.domain.model.RedmineDailyTask
+import com.personalcontrol.center.domain.model.RedmineDailyTimeEntry
 import com.personalcontrol.center.domain.model.RedmineClosedIssue
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import io.ktor.client.HttpClient
@@ -43,7 +45,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Serializable
-data class RedmineRef(val id: Int, val name: String)
+data class RedmineRef(val id: Int, val name: String = "")
 
 @Serializable
 data class RedmineMembershipDto(val project: RedmineRef)
@@ -141,6 +143,8 @@ private data class RedmineMembershipsResponse(
 
 @Serializable
 data class RedmineTimeEntryItemDto(
+    val issue: RedmineRef? = null,
+    val comments: String? = null,
     val id: Int? = null,
     val hours: Double = 0.0,
     @SerialName("spent_on") val spentOn: String? = null,
@@ -692,6 +696,56 @@ class RedmineApiClient @Inject constructor(
         }
     }
 
+    suspend fun fetchMyOpenDailyTasks(): Result<List<RedmineDailyTask>> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val tasks = mutableListOf<RedmineDailyTask>()
+        var offset = 0
+        while (true) {
+            val response = httpClient.get("$baseUrl/issues.json") {
+                header("X-Redmine-API-Key", apiKey)
+                parameter("assigned_to_id", "me")
+                parameter("status_id", "open")
+                parameter("limit", 100)
+                parameter("offset", offset)
+            }
+            if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
+            val page = response.body<RedmineIssuesResponse>()
+            tasks.addAll(page.issues.map {
+                RedmineDailyTask(it.id, it.subject, it.project.name, it.status.name)
+            })
+            offset += page.issues.size
+            if (page.issues.isEmpty()) break
+            if (offset >= page.totalCount) break
+        }
+        tasks
+    }
+
+    suspend fun fetchTodayTimeEntries(): Result<List<RedmineDailyTimeEntry>> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val today = LocalDate.now().toString()
+        val entries = mutableListOf<RedmineDailyTimeEntry>()
+        var offset = 0
+        while (true) {
+            val response = httpClient.get("$baseUrl/time_entries.json") {
+                header("X-Redmine-API-Key", apiKey)
+                parameter("user_id", "me")
+                parameter("spent_on", today)
+                parameter("limit", 100)
+                parameter("offset", offset)
+            }
+            if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
+            val page = response.body<RedmineTimeEntriesResponse>()
+            entries.addAll(page.timeEntries.map {
+                RedmineDailyTimeEntry(it.issue?.id, it.issue?.name, it.hours, it.comments.orEmpty())
+            })
+            offset += page.timeEntries.size
+            if (page.timeEntries.isEmpty()) break
+            if (page.totalCount != null && offset >= page.totalCount) break
+            if (page.totalCount == null && page.timeEntries.size < 100) break
+        }
+        entries
+    }
+
     private suspend fun refreshLoggedHours(baseUrl: String, apiKey: String, today: LocalDate) {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val entries = mutableListOf<RedmineTimeEntryItemDto>()
@@ -730,29 +784,30 @@ class RedmineApiClient @Inject constructor(
         val (baseUrl, apiKey) = requireCredentials()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
-        val response = httpClient.get("$baseUrl/issues.json") {
-            header("X-Redmine-API-Key", apiKey)
-            parameter("status_id", "closed")
-            parameter("assigned_to_id", "me")
-            parameter("updated_on", ">=${today.minusDays(1)}")
-            parameter("sort", "updated_on:desc")
-            parameter("limit", 100)
-        }
-        if (!response.status.isSuccess()) {
-            error("Redmine HTTP ${response.status.value}")
-        }
-        response.body<RedmineIssuesResponse>().issues
-            .mapNotNull { dto ->
+        val issues = mutableListOf<RedmineClosedIssue>()
+        var offset = 0
+        while (true) {
+            val response = httpClient.get("$baseUrl/issues.json") {
+                header("X-Redmine-API-Key", apiKey)
+                parameter("status_id", "closed")
+                parameter("assigned_to_id", "me")
+                parameter("updated_on", ">=${today.minusDays(1)}")
+                parameter("sort", "updated_on:desc")
+                parameter("limit", 100)
+                parameter("offset", offset)
+            }
+            if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
+            val page = response.body<RedmineIssuesResponse>()
+            issues.addAll(page.issues.mapNotNull { dto ->
                 val closedMs = RedmineMapper.parseDateMs(dto.closedOn ?: dto.updatedOn) ?: return@mapNotNull null
                 if (Instant.ofEpochMilli(closedMs).atZone(zone).toLocalDate() != today) return@mapNotNull null
-                RedmineClosedIssue(
-                    id = dto.id,
-                    subject = dto.subject,
-                    projectName = dto.project.name,
-                    closedAtMs = closedMs,
-                )
-            }
-            .sortedByDescending { it.closedAtMs }
+                RedmineClosedIssue(dto.id, dto.subject, dto.project.name, closedMs)
+            })
+            offset += page.issues.size
+            if (page.issues.isEmpty()) break
+            if (offset >= page.totalCount) break
+        }
+        issues.sortedByDescending { it.closedAtMs }
     }
 
     suspend fun fetchIssueDetail(issueId: Int): Result<RedmineIssueEntity> = runCatching {

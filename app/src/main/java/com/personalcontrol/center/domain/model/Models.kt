@@ -123,6 +123,20 @@ fun Reminder.isPasswordList(): Boolean = category.equals(PASSWORD_LIST_NAME, ign
 /** Lembretes sem a lista de senhas: use em qualquer lugar que exiba ou envie lembretes comuns. */
 fun List<Reminder>.withoutPasswordList(): List<Reminder> = filterNot { it.isPasswordList() }
 
+data class RedmineDailyTask(
+    val id: Int,
+    val subject: String,
+    val projectName: String,
+    val statusName: String,
+)
+
+data class RedmineDailyTimeEntry(
+    val issueId: Int?,
+    val issueName: String?,
+    val hours: Double,
+    val comments: String,
+)
+
 /** Tarefa do Redmine concluída hoje (usada no checklist de fim do dia). */
 data class RedmineClosedIssue(
     val id: Int,

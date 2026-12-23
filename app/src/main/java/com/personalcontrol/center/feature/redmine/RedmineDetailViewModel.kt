@@ -7,6 +7,9 @@ import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
 import com.personalcontrol.center.core.synchronization.IntegrationSyncEngine
 import com.personalcontrol.center.data.repository.RedmineRepository
+import com.personalcontrol.center.domain.model.RedmineDailyTask
+import com.personalcontrol.center.domain.model.RedmineDailyTimeEntry
+import com.personalcontrol.center.domain.model.RedmineClosedIssue
 import com.personalcontrol.center.domain.model.RedmineAttachment
 import com.personalcontrol.center.domain.model.RedmineIssueDetail
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
@@ -21,6 +24,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+data class RedmineDailyHoursState(
+    val entries: List<RedmineDailyTimeEntry> = emptyList(),
+    val openTasks: List<RedmineDailyTask> = emptyList(),
+    val closedToday: List<RedmineClosedIssue> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+)
 
 enum class RedmineDueFilter(val label: String) {
     ALL("Prazo"),
@@ -174,6 +185,24 @@ class RedmineDetailViewModel @Inject constructor(
     private val preferencesDataStore: UserPreferencesDataStore,
     private val timerController: RedmineTimerController,
 ) : ViewModel() {
+
+    private val _dailyHours = MutableStateFlow(RedmineDailyHoursState())
+    val dailyHours = _dailyHours.asStateFlow()
+
+    fun loadDailyHours() {
+        viewModelScope.launch {
+            _dailyHours.value = _dailyHours.value.copy(isLoading = true, error = null)
+            val entries = repository.fetchTodayTimeEntries()
+            val closed = repository.fetchClosedToday()
+            val open = repository.fetchMyOpenDailyTasks()
+            _dailyHours.value = RedmineDailyHoursState(
+                entries = entries.getOrDefault(emptyList()),
+                openTasks = open.getOrDefault(emptyList()),
+                closedToday = closed.getOrDefault(emptyList()),
+                error = entries.exceptionOrNull()?.message ?: closed.exceptionOrNull()?.message ?: open.exceptionOrNull()?.message,
+            )
+        }
+    }
 
     private val _filters = MutableStateFlow(RedmineFilters())
     private val _selectedId = MutableStateFlow<Int?>(null)
@@ -406,6 +435,10 @@ class RedmineDetailViewModel @Inject constructor(
 
     fun openTimeDialog() {
         _activeDialog.value = RedmineDetailDialog.Time
+        loadTimeActivities()
+    }
+
+    fun loadTimeActivities() {
         viewModelScope.launch(Dispatchers.IO) {
             if (syncEngine.isConfigured(ServiceType.REDMINE) && _activities.value.isEmpty()) {
                 repository.fetchTimeEntryActivities().onSuccess { _activities.value = it }
@@ -521,7 +554,7 @@ class RedmineDetailViewModel @Inject constructor(
         }
     }
 
-    fun submitTimeEntry(issueId: Int, hoursText: String, comments: String, activityId: Int?) {
+    fun submitTimeEntry(issueId: Int, hoursText: String, comments: String, activityId: Int?, onSuccess: () -> Unit = {}, onFailure: () -> Unit = {}) {
         val hours = hoursText.replace(",", ".").toDoubleOrNull()
         if (hours == null || hours <= 0.0) {
             _feedback.value = "Informe um valor de horas válido"
@@ -532,8 +565,15 @@ class RedmineDetailViewModel @Inject constructor(
                 .onSuccess {
                     closeDialog()
                     _feedback.value = "${hours}h registradas na tarefa #$issueId"
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onSuccess()
+                        loadDailyHours()
+                    }
                 }
-                .onFailure { _feedback.value = it.message ?: "Erro ao registrar horas" }
+                .onFailure {
+                    _feedback.value = it.message ?: "Erro ao registrar horas"
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { onFailure() }
+                }
         }
     }
 
