@@ -747,7 +747,7 @@ class RedmineApiClient @Inject constructor(
             if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
             val page = response.body<RedmineTimeEntriesResponse>()
             entries.addAll(page.timeEntries.map {
-                RedmineDailyTimeEntry(it.issue?.id, it.issue?.name, it.hours, it.comments.orEmpty())
+                RedmineDailyTimeEntry(it.id, it.issue?.id, it.issue?.name, it.hours, it.comments.orEmpty())
             })
             offset += page.timeEntries.size
             if (page.timeEntries.isEmpty()) break

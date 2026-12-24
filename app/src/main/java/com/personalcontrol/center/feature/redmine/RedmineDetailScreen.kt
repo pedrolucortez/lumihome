@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +49,8 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -94,6 +97,7 @@ import com.personalcontrol.center.core.design.StandByWidgetCard
 import com.personalcontrol.center.core.design.StatusPill
 import com.personalcontrol.center.core.design.UnscaledFonts
 import com.personalcontrol.center.domain.model.RedmineIssueDetail
+import com.personalcontrol.center.domain.model.RedmineDailyTimeEntry
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import com.personalcontrol.center.integrations.redmine.RedmineSprintResolver
 import kotlinx.coroutines.delay
@@ -122,8 +126,20 @@ private fun RedmineDetailScreenContent(
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showDailyHours by remember { mutableStateOf(false) }
+    val dailyHours by viewModel.dailyHours.collectAsStateWithLifecycle()
     if (showDailyHours) {
         RedmineDailyHoursScreen(state, viewModel, onDismiss = { showDailyHours = false })
+    }
+    if (state.activeDialog == RedmineDetailDialog.Time && state.selectedIssue != null) {
+        LogTimeScreen(
+            issue = state.selectedIssue!!,
+            activities = state.timeActivities,
+            entries = dailyHours.entries,
+            goal = state.dailyHoursGoal,
+            onDismiss = viewModel::closeDialog,
+            onConfirm = { hours, comments, activityId -> viewModel.submitTimeEntry(state.selectedIssue!!.id, hours, comments, activityId) },
+        )
+        return
     }
     val accent = StandByColors.RedmineAccent
     val nowMs = remember { System.currentTimeMillis() }
@@ -605,17 +621,11 @@ private fun RedmineDetailColumn(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
-                Row(
+                    Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    StatusPill(text = "#${issue.id}", color = accent, fontSize = 13.sp)
-                    StatusPill(text = issue.statusName, color = StandByColors.DotAccent, fontSize = 13.sp)
-                    StatusPill(
-                        text = issue.priorityName,
-                        color = if (issue.isUrgent || overdue) StandByColors.MuseAccent else StandByColors.TextSecondary,
-                        fontSize = 13.sp,
-                    )
+                    StatusPill(text = "#${issue.id} · ${issue.projectName}", color = accent, fontSize = 13.sp)
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = "${issue.doneRatio}%",
@@ -629,6 +639,12 @@ private fun RedmineDetailColumn(
                     )
                 }
                 Spacer(modifier = Modifier.height(5.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(text = issue.priorityName, color = if (issue.isUrgent || overdue) StandByColors.MuseAccent else StandByColors.TextSecondary, fontSize = 13.sp)
+                    Text("${issue.versionName ?: "Sem sprint"} · ${issue.statusName}", style = StandByTypography.bodySmall, color = StandByColors.TextSecondary)
+                    Spacer(Modifier.weight(1f))
+                    Text("${issue.spentHours ?: 0.0}h / ${issue.estimatedHours ?: 0.0}h", style = StandByTypography.labelMedium, color = StandByColors.MuseAccent)
+                }
                 Text(issue.subject, style = StandByTypography.titleMedium.copy(fontSize = 22.sp, lineHeight = 27.sp))
                 Spacer(modifier = Modifier.height(4.dp))
                 LinearProgressIndicator(
@@ -640,10 +656,8 @@ private fun RedmineDetailColumn(
                     drawStopIndicator = {},
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                ) {
+                /* Keep task metadata concise; the reference prioritizes status and sprint above. */
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     if (!issue.versionName.isNullOrBlank()) {
                         val vLabel = RedmineSprintResolver.shortSprintLabel(issue.versionName) ?: issue.versionName
                         val displayLabel = if (vLabel.startsWith("Sprint", ignoreCase = true)) vLabel else "Sprint: $vLabel"
@@ -703,6 +717,18 @@ private fun RedmineDetailColumn(
                                 color = StandByColors.TextSecondary,
                                 modifier = Modifier.clickable { viewModel.openRelatedIssue(sub.id) },
                             )
+                        }
+                    }
+                    val acceptanceCriteria = issue.customFields.filter { field ->
+                        field.name.contains("critério", ignoreCase = true) || field.name.contains("aceite", ignoreCase = true)
+                    }
+                    if (acceptanceCriteria.isNotEmpty()) {
+                        Text("Critérios de aceite", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = accent)
+                        acceptanceCriteria.forEach { field ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Icon(Icons.Rounded.CheckBoxOutlineBlank, contentDescription = null, tint = StandByColors.TextSecondary)
+                                Text("${field.name}: ${field.value}", style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp), color = StandByColors.TextSecondary)
+                            }
                         }
                     }
                     if (issue.relations.isNotEmpty()) {
@@ -945,4 +971,79 @@ private fun LogTimeDialog(
             TextButton(onClick = onDismiss) { Text("Cancelar", color = StandByColors.TextSecondary) }
         },
     )
+}
+
+@Composable
+private fun LogTimeScreen(
+    issue: RedmineIssueDetail,
+    activities: List<RedmineTimeActivity>,
+    entries: List<RedmineDailyTimeEntry>,
+    goal: Double,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, Int?) -> Unit,
+) {
+    val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
+    val accent = if (isIndustrial) IndustrialColors.Orange else StandByColors.RemindersAccent
+    val background = if (isIndustrial) IndustrialColors.BgPure else StandByColors.BgPrimary
+    var hours by remember { mutableStateOf("0.5") }
+    var comments by remember { mutableStateOf("") }
+    var selectedActivityId by remember(activities) {
+        mutableStateOf(activities.firstOrNull { it.isDefault }?.id ?: activities.firstOrNull()?.id)
+    }
+    val todayTotal = entries.sumOf { it.hours }
+    val afterSave = todayTotal + (hours.replace(',', '.').toDoubleOrNull() ?: 0.0)
+    Column(modifier = Modifier.fillMaxSize().background(background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ScreenCompactHeader(title = "Registrar horas", accentColor = accent, subtitle = "Redmine", onBack = onDismiss)
+        Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StandByWidgetCard(modifier = Modifier.weight(1.4f).fillMaxHeight(), accentColor = accent) {
+                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 12.dp) {
+                    Text("#${issue.id} · ${issue.projectName}", style = StandByTypography.labelMedium, color = accent)
+                    Text(issue.subject, style = StandByTypography.bodyMedium, color = StandByColors.TextPrimary)
+                }
+                Text("DURAÇÃO", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("0.25h (15m)" to "0.25", "0.5h (30m)" to "0.5", "1.0h" to "1.0", "2.0h" to "2.0").forEach { (label, value) ->
+                        StandByFilterPill(label = label, selected = hours == value, accentColor = accent, onClick = { hours = value })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (activities.isNotEmpty()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("ATIVIDADE", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+                            RedmineActivityChipsRow(activities, selectedActivityId, accent, { selectedActivityId = it })
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("COMENTÁRIO", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+                        OutlinedTextField(value = comments, onValueChange = { comments = it }, placeholder = { Text("Descreva o trabalho realizado") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
+                    Button(onClick = { onConfirm(hours, comments, selectedActivityId) }, colors = ButtonDefaults.buttonColors(containerColor = accent)) { Text("✓  Salvar apontamento") }
+                }
+            }
+            StandByWidgetCard(modifier = Modifier.weight(1f).fillMaxHeight(), accentColor = accent) {
+                Text("Saldo do dia", style = StandByTypography.titleMedium, color = StandByColors.TextPrimary)
+                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 12.dp) {
+                    Text("Atual → Após salvar                 Meta ${formatDailyHours(goal)}", style = StandByTypography.bodyMedium, color = StandByColors.TextSecondary)
+                    Text("${formatDailyHours(todayTotal)} → ${formatDailyHours(afterSave)}", style = StandByTypography.titleMedium, color = accent)
+                }
+                Spacer(Modifier.weight(1f))
+                Text("APONTAMENTOS DE HOJE", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+                entries.forEach { entry ->
+                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(StandByColors.SurfaceSecondary).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("#${entry.issueId ?: "—"} · ${entry.issueName ?: "Tarefa"}", modifier = Modifier.weight(1f), style = StandByTypography.bodySmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(formatDailyHours(entry.hours), style = StandByTypography.labelMedium, color = StandByColors.MuseAccent)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatDailyHours(hours: Double): String {
+    val totalMinutes = (hours * 60).toInt().coerceAtLeast(0)
+    return "${totalMinutes / 60}h${(totalMinutes % 60).toString().padStart(2, '0')}"
 }

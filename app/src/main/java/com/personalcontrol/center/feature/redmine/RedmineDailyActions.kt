@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,7 +63,7 @@ private enum class DailyHoursPage { SUMMARY, TASKS, EXTRAS, ENTRY }
 
 private enum class ExtraWork(val label: String, val comment: String, val keywords: List<String>) {
     TEAM("Acompanhamento de equipe", "Pareado com equipe", listOf("acompanhamento", "equipe")),
-    TESTING("Testar funcionalidades da sprint", "Testando funcionalidades", listOf("testar", "funcionalidades")),
+    TESTING("Testar funcionalidades da sprint", "Testando funcionalidades", listOf("executar a rotina de testes padrao da sprint")),
 }
 
 private fun ExtraWork.matchesTitle(title: String): Boolean {
@@ -164,9 +165,9 @@ fun RedmineDailyHoursScreen(
                         DailyHoursPage.SUMMARY -> {
                             val total = daily.entries.sumOf { it.hours }
                             HoursSummaryCard(total, state.dailyHoursGoal, daily.isLoading, daily.error == null, colors)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Button(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1.05f),
                                     colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.background),
                                     onClick = {
                                         saveError = null
@@ -191,7 +192,11 @@ fun RedmineDailyHoursScreen(
                                     Text("Trabalhos extras")
                                 }
                             }
-                            HoursSectionTitle("Apontamentos", colors)
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                HoursSectionTitle("Registros do dia", colors)
+                                Spacer(Modifier.weight(1f))
+                                Text("${daily.entries.size} apontamentos", style = hoursBodyStyle(), color = colors.muted)
+                            }
                             if (daily.error != null) {
                                 Text("Não foi possível carregar todos os dados de hoje.", color = colors.muted)
                                 TextButton(onClick = viewModel::loadDailyHours) { Text("Tentar novamente", color = colors.accent) }
@@ -205,15 +210,18 @@ fun RedmineDailyHoursScreen(
                                 val title = state.allIssues.firstOrNull { it.id == entry.issueId }?.subject ?: entry.issueName
                                 val label = listOfNotNull(entry.issueId?.let { "#$it" }, title?.takeIf { it.isNotBlank() })
                                     .joinToString(" · ").ifBlank { "Apontamento" }
-                                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent, contentPadding = 12.dp) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                      Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(label, style = hoursTitleStyle(), color = colors.text)
-                                            if (entry.comments.isNotBlank()) {
-                                                Text(entry.comments, style = hoursBodyStyle(), color = colors.muted)
-                                            }
+                                            Text(label, style = hoursTitleStyle(), color = colors.text, fontWeight = FontWeight.SemiBold)
                                         }
-                                        Text(formatDailyHours(entry.hours), style = hoursTitleStyle(), color = colors.accent)
+                                        Text(formatDailyHours(entry.hours), style = hoursTitleStyle(), color = colors.accent, fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.width(8.dp))
+                                      }
+                                      if (entry.comments.isNotBlank()) {
+                                          Text(entry.comments, style = hoursBodyStyle(), color = colors.muted)
+                                      }
                                     }
                                 }
                             }
@@ -269,7 +277,7 @@ fun RedmineDailyHoursScreen(
                                     error = saveError,
                                     presetComment = extraWork?.comment,
                                     remainingHours = if (extraWork != null && !daily.isLoading && daily.error == null) {
-                                        (8.4 - daily.entries.sumOf { it.hours }).coerceAtLeast(0.0)
+                                        (state.dailyHoursGoal - daily.entries.sumOf { it.hours }).coerceAtLeast(0.0)
                                     } else null,
                                     colors = colors,
                                     onChangeTask = {
@@ -306,17 +314,21 @@ fun RedmineDailyHoursScreen(
 private fun HoursSummaryCard(total: Double, goal: Double, loading: Boolean, hasData: Boolean, colors: HoursColors) {
     StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent, contentPadding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Progresso diário", style = StandByTypography.labelMedium, color = colors.muted)
-            Text(
-                if (loading) "Carregando…" else if (!hasData) "Horas indisponíveis" else "${formatDailyHours(total)} / ${formatDailyHours(goal)}",
-                style = hoursTitleStyle().copy(fontSize = 20.sp, lineHeight = 26.sp), color = colors.text, fontWeight = FontWeight.SemiBold,
-            )
-            LinearProgressIndicator(
-                progress = { if (goal > 0) (total / goal).toFloat().coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.fillMaxWidth(),
-                color = colors.accent,
-                trackColor = colors.track,
-            )
+            Text("META DIÁRIA DO TURNO", style = StandByTypography.labelMedium, color = colors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (loading) "Carregando…" else if (!hasData) "Horas indisponíveis" else formatDailyHours(total),
+                    style = hoursTitleStyle().copy(fontSize = 25.sp, lineHeight = 30.sp), color = colors.accent, fontWeight = FontWeight.Bold)
+                Text("  /  ${formatDailyHours(goal)}", style = hoursTitleStyle().copy(fontSize = 18.sp), color = colors.muted, fontWeight = FontWeight.SemiBold)
+                if (!loading && hasData) {
+                    val remaining = (goal - total).coerceAtLeast(0.0)
+                    Text("  (faltam ${formatDailyHours(remaining)})", style = hoursBodyStyle(), color = IndustrialColors.Gold)
+                }
+            }
+            val progress = if (goal > 0) (total / goal).toFloat().coerceIn(0f, 1f) else 0f
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f), color = colors.accent, trackColor = colors.track)
+                Text("${(progress * 100).roundToInt()}%", style = hoursBodyStyle(), color = colors.accent, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

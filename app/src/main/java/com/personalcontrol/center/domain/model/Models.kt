@@ -131,6 +131,7 @@ data class RedmineDailyTask(
 )
 
 data class RedmineDailyTimeEntry(
+    val id: Int?,
     val issueId: Int?,
     val issueName: String?,
     val hours: Double,
@@ -289,7 +290,7 @@ data class DashboardSnapshot(
     val redmineSprintClosedCount: Int = 0,
     val redmineLoggedTodayHours: Double = 0.0,
     val redmineLoggedWeekHours: Double = 0.0,
-    val redmineDailyHoursGoal: Double = 8.0,
+    val redmineDailyHoursGoal: Double = 8.4,
     val reminders: List<Reminder> = emptyList(),
     val syncStatuses: Map<ServiceType, ServiceSyncStatus> = emptyMap(),
 )

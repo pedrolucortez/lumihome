@@ -78,7 +78,7 @@ class UserPreferencesDataStore @Inject constructor(
             redmineSprintClosedCount = prefs[Keys.REDMINE_SPRINT_CLOSED_COUNT] ?: 0,
             redmineLoggedTodayHours = prefs[Keys.REDMINE_LOGGED_TODAY_HOURS] ?: 0.0,
             redmineLoggedWeekHours = prefs[Keys.REDMINE_LOGGED_WEEK_HOURS] ?: 0.0,
-            redmineDailyHoursGoal = prefs[Keys.REDMINE_DAILY_HOURS_GOAL] ?: 8.0,
+            redmineDailyHoursGoal = prefs[Keys.REDMINE_DAILY_HOURS_GOAL] ?: 8.4,
             museModel = prefs[Keys.MUSE_MODEL] ?: "muse-spark-1.3",
             dotModel = prefs[Keys.DOT_MODEL] ?: "gpt-4o-mini",
             syncIntervalsSeconds = intervals,

@@ -57,7 +57,7 @@ data class UserPreferences(
     val redmineSprintClosedCount: Int = 0,
     val redmineLoggedTodayHours: Double = 0.0,
     val redmineLoggedWeekHours: Double = 0.0,
-    val redmineDailyHoursGoal: Double = 8.0,
+    val redmineDailyHoursGoal: Double = 8.4,
     val museModel: String = "muse-spark-1.3",
     val dotModel: String = "gpt-4o-mini",
     val syncIntervalsSeconds: Map<ServiceType, Int> = DEFAULT_SYNC_INTERVALS,
