@@ -231,6 +231,22 @@ fun IndustrialRedmineContent(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("SITUAÇÃO", style = IndustrialTypography.monoSm.copy(color = IndustrialColors.TextMuted))
+                            state.availableStatuses.take(3).forEach { (statusId, statusName) ->
+                                IndustrialPillButton(
+                                    label = statusName,
+                                    primary = statusName.equals(issue.statusName, ignoreCase = true),
+                                    onClick = {
+                                        if (!statusName.equals(issue.statusName, ignoreCase = true)) {
+                                            viewModel.submitStatusUpdate(issue.id, statusId, statusName, "")
+                                        }
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IndustrialPillButton(label = "Registrar horas", icon = Icons.Rounded.Schedule, large = true, onClick = viewModel::openTimeDialog)
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top,
@@ -251,6 +267,10 @@ fun IndustrialRedmineContent(
                                 Text(
                                     text = issue.subject,
                                     style = IndustrialTypography.headlineMd.copy(fontSize = 24.sp, lineHeight = 29.sp),
+                                )
+                                Text(
+                                    text = "${issue.versionName ?: "Sem sprint"} · ${issue.statusName}",
+                                    style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, color = IndustrialColors.TextMuted),
                                 )
                             }
                             Spacer(modifier = Modifier.size(8.dp))
@@ -317,6 +337,29 @@ fun IndustrialRedmineContent(
                             )
                             issue.customFields.forEach { cf ->
                                 Text(text = "${cf.name}: ${cf.value}", style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, lineHeight = 22.sp))
+                            }
+                        }
+                        val descriptionCriteria = issue.description.lines().let { lines ->
+                            val headingIndex = lines.indexOfFirst { line ->
+                                line.contains("critério de aceite", ignoreCase = true) ||
+                                    line.contains("criterios de aceite", ignoreCase = true) ||
+                                    line.contains("acceptance criteria", ignoreCase = true)
+                            }
+                            if (headingIndex < 0) emptyList() else lines.drop(headingIndex + 1)
+                                .takeWhile { it.isBlank() || it.trimStart().startsWith("- ") || it.trimStart().startsWith("* ") || it.trimStart().startsWith("[ ") || it.trimStart().startsWith("[x]", true) || it.trimStart().startsWith("☐") || it.trimStart().startsWith("☑") }
+                                .map { it.trim() }.filter { it.isNotBlank() }
+                        }
+                        val criteria = issue.customFields.filter { field ->
+                            field.name.contains("critério", ignoreCase = true) || field.name.contains("aceite", ignoreCase = true)
+                        }
+                        if (criteria.isNotEmpty() || descriptionCriteria.isNotEmpty()) {
+                            Text("CRITÉRIOS DE ACEITE", style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = IndustrialColors.Green))
+                            criteria.forEach { field ->
+                                Text("☐  ${field.name}: ${field.value}", style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, lineHeight = 22.sp))
+                            }
+                            descriptionCriteria.forEach { criterion ->
+                                val checked = criterion.startsWith("[x]", true) || criterion.startsWith("☑")
+                                Text("${if (checked) "☑" else "☐"}  ${criterion.removePrefix("- ").removePrefix("* ").removePrefix("[ ] ").removePrefix("[x] ").removePrefix("☐ ").removePrefix("☑ ")}", style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, lineHeight = 22.sp, color = if (checked) IndustrialColors.Green else IndustrialColors.TextPrimary))
                             }
                         }
                         if (issue.subtasks.isNotEmpty()) {

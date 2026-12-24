@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -131,13 +132,15 @@ private fun RedmineDetailScreenContent(
         RedmineDailyHoursScreen(state, viewModel, onDismiss = { showDailyHours = false })
     }
     if (state.activeDialog == RedmineDetailDialog.Time && state.selectedIssue != null) {
+        LaunchedEffect(state.selectedIssue?.id) { viewModel.loadDailyHours() }
+        val selectedIssue = state.selectedIssue ?: return
         LogTimeScreen(
-            issue = state.selectedIssue!!,
+            issue = selectedIssue,
             activities = state.timeActivities,
             entries = dailyHours.entries,
             goal = state.dailyHoursGoal,
             onDismiss = viewModel::closeDialog,
-            onConfirm = { hours, comments, activityId -> viewModel.submitTimeEntry(state.selectedIssue!!.id, hours, comments, activityId) },
+            onConfirm = { hours, comments, activityId -> viewModel.submitTimeEntry(selectedIssue.id, hours, comments, activityId) },
         )
         return
     }
@@ -169,6 +172,8 @@ private fun RedmineDetailScreenContent(
     LaunchedEffect(initialIssueId) {
         viewModel.applyInitialIssue(initialIssueId)
     }
+
+    LaunchedEffect(Unit) { viewModel.loadTimeActivities() }
 
     LaunchedEffect(state.feedbackMessage) {
         if (state.feedbackMessage != null) {
@@ -621,6 +626,17 @@ private fun RedmineDetailColumn(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("SITUAÇÃO", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+                    detailState.availableStatuses.take(3).forEach { (statusId, statusName) ->
+                        val selected = statusName.equals(issue.statusName, ignoreCase = true)
+                        StandByFilterPill(label = statusName, selected = selected, accentColor = if (selected) StandByColors.Success else accent, onClick = {
+                            if (!selected) viewModel.submitStatusUpdate(issue.id, statusId, statusName, "")
+                        })
+                    }
+                    Spacer(Modifier.weight(1f))
+                    SmallPillAction("Registrar horas", Icons.Rounded.Schedule, StandByColors.RemindersAccent, large = true, onClick = viewModel::openTimeDialog)
+                }
                     Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -639,12 +655,6 @@ private fun RedmineDetailColumn(
                     )
                 }
                 Spacer(modifier = Modifier.height(5.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(text = issue.priorityName, color = if (issue.isUrgent || overdue) StandByColors.MuseAccent else StandByColors.TextSecondary, fontSize = 13.sp)
-                    Text("${issue.versionName ?: "Sem sprint"} · ${issue.statusName}", style = StandByTypography.bodySmall, color = StandByColors.TextSecondary)
-                    Spacer(Modifier.weight(1f))
-                    Text("${issue.spentHours ?: 0.0}h / ${issue.estimatedHours ?: 0.0}h", style = StandByTypography.labelMedium, color = StandByColors.MuseAccent)
-                }
                 Text(issue.subject, style = StandByTypography.titleMedium.copy(fontSize = 22.sp, lineHeight = 27.sp))
                 Spacer(modifier = Modifier.height(4.dp))
                 LinearProgressIndicator(
@@ -656,7 +666,6 @@ private fun RedmineDetailColumn(
                     drawStopIndicator = {},
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                /* Keep task metadata concise; the reference prioritizes status and sprint above. */
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     if (!issue.versionName.isNullOrBlank()) {
                         val vLabel = RedmineSprintResolver.shortSprintLabel(issue.versionName) ?: issue.versionName
@@ -722,12 +731,20 @@ private fun RedmineDetailColumn(
                     val acceptanceCriteria = issue.customFields.filter { field ->
                         field.name.contains("critério", ignoreCase = true) || field.name.contains("aceite", ignoreCase = true)
                     }
-                    if (acceptanceCriteria.isNotEmpty()) {
+                    val descriptionCriteria = extractAcceptanceCriteria(issue.description)
+                    if (acceptanceCriteria.isNotEmpty() || descriptionCriteria.isNotEmpty()) {
                         Text("Critérios de aceite", style = StandByTypography.labelSmall.copy(fontSize = 15.5.sp, lineHeight = 20.sp), color = accent)
                         acceptanceCriteria.forEach { field ->
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Icon(Icons.Rounded.CheckBoxOutlineBlank, contentDescription = null, tint = StandByColors.TextSecondary)
+                                Icon(if (field.value.startsWith("[x]", true)) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, contentDescription = null, tint = if (field.value.startsWith("[x]", true)) StandByColors.Success else StandByColors.TextSecondary)
                                 Text("${field.name}: ${field.value}", style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp), color = StandByColors.TextSecondary)
+                            }
+                        }
+                        descriptionCriteria.forEach { criterion ->
+                            val checked = criterion.startsWith("[x]", ignoreCase = true) || criterion.startsWith("☑")
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Icon(if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank, contentDescription = null, tint = if (checked) StandByColors.Success else StandByColors.TextSecondary)
+                                Text(criterion.removePrefix("- ").removePrefix("* ").removePrefix("[ ] ").removePrefix("[x] ").removePrefix("☐ ").removePrefix("☑ "), style = StandByTypography.bodySmall.copy(fontSize = 17.sp, lineHeight = 24.sp), color = StandByColors.TextSecondary)
                             }
                         }
                     }
@@ -1046,4 +1063,18 @@ private fun LogTimeScreen(
 private fun formatDailyHours(hours: Double): String {
     val totalMinutes = (hours * 60).toInt().coerceAtLeast(0)
     return "${totalMinutes / 60}h${(totalMinutes % 60).toString().padStart(2, '0')}"
+}
+
+private fun extractAcceptanceCriteria(description: String): List<String> {
+    val lines = description.lines()
+    val headingIndex = lines.indexOfFirst { line ->
+        line.contains("critério de aceite", ignoreCase = true) ||
+            line.contains("criterios de aceite", ignoreCase = true) ||
+            line.contains("acceptance criteria", ignoreCase = true)
+    }
+    if (headingIndex < 0) return emptyList()
+    return lines.drop(headingIndex + 1)
+        .takeWhile { it.isBlank() || it.trimStart().startsWith("- ") || it.trimStart().startsWith("* ") || it.trimStart().startsWith("[ ") || it.trimStart().startsWith("[x]", true) || it.trimStart().startsWith("☐") || it.trimStart().startsWith("☑") }
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
 }
