@@ -429,6 +429,10 @@ class RedmineDetailViewModel @Inject constructor(
 
     fun openStatusDialog() {
         _activeDialog.value = RedmineDetailDialog.Status
+        loadStatuses()
+    }
+
+    fun loadStatuses() {
         viewModelScope.launch(Dispatchers.IO) {
             if (syncEngine.isConfigured(ServiceType.REDMINE) && _statuses.value.isEmpty()) {
                 repository.fetchStatuses().onSuccess { _statuses.value = it }

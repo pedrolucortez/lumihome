@@ -87,6 +87,10 @@ fun IndustrialRedmineContent(
     onOpenSettings: () -> Unit,
     onOpenDailyHours: () -> Unit,
 ) {
+    state.selectedIssue?.let { issue ->
+        RedmineReferenceDetail(state, issue, viewModel, onBack)
+        return
+    }
     val context = LocalContext.current
     val shortSprint = remember(state.sprintName) { RedmineSprintResolver.shortSprintLabel(state.sprintName) }
     val daysLeft = remember(state.sprintDueDate) { RedmineSprintResolver.daysRemaining(state.sprintDueDate) }

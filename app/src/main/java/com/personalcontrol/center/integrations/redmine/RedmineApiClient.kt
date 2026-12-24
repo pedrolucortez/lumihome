@@ -144,6 +144,7 @@ private data class RedmineMembershipsResponse(
 @Serializable
 data class RedmineTimeEntryItemDto(
     val issue: RedmineRef? = null,
+    val activity: RedmineRef? = null,
     val comments: String? = null,
     val id: Int? = null,
     val hours: Double = 0.0,
@@ -747,7 +748,7 @@ class RedmineApiClient @Inject constructor(
             if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
             val page = response.body<RedmineTimeEntriesResponse>()
             entries.addAll(page.timeEntries.map {
-                RedmineDailyTimeEntry(it.id, it.issue?.id, it.issue?.name, it.hours, it.comments.orEmpty())
+                RedmineDailyTimeEntry(it.id, it.issue?.id, it.issue?.name, it.hours, it.comments.orEmpty(), it.activity?.name)
             })
             offset += page.timeEntries.size
             if (page.timeEntries.isEmpty()) break

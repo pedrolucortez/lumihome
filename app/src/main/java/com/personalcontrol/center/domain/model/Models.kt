@@ -136,6 +136,7 @@ data class RedmineDailyTimeEntry(
     val issueName: String?,
     val hours: Double,
     val comments: String,
+    val activityName: String? = null,
 )
 
 /** Tarefa do Redmine concluída hoje (usada no checklist de fim do dia). */

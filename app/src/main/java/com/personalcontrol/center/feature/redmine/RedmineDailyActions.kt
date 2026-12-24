@@ -1,6 +1,7 @@
 package com.personalcontrol.center.feature.redmine
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalcontrol.center.core.datastore.AppThemeStyle
+import com.personalcontrol.center.core.design.IndustrialPillButton
 import com.personalcontrol.center.core.design.IndustrialColors
 import com.personalcontrol.center.core.design.IndustrialTypography
 import com.personalcontrol.center.core.design.LocalAppThemeStyle
@@ -118,7 +120,7 @@ fun RedmineDailyHoursScreen(
     onDismiss: () -> Unit,
 ) {
     val daily by viewModel.dailyHours.collectAsStateWithLifecycle()
-    val colors = hoursColors()
+    val colors = hoursColors().copy(accent = RedmineGreen, text = Color(0xFFE0E6ED), muted = RedmineMuted, background = RedmineBg, track = Color(0xFF333A40))
     var page by remember { mutableStateOf(DailyHoursPage.SUMMARY) }
     var task by remember { mutableStateOf<DailyTask?>(null) }
     var extraWork by remember { mutableStateOf<ExtraWork?>(null) }
@@ -145,7 +147,9 @@ fun RedmineDailyHoursScreen(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ScreenCompactHeader(
+                if (page == DailyHoursPage.SUMMARY) {
+                    RedmineReferenceHeader(navigateBack)
+                } else ScreenCompactHeader(
                     title = when (page) {
                         DailyHoursPage.SUMMARY -> "Horas de hoje"
                         DailyHoursPage.TASKS -> "Escolher tarefa"
@@ -164,34 +168,19 @@ fun RedmineDailyHoursScreen(
                     when (page) {
                         DailyHoursPage.SUMMARY -> {
                             val total = daily.entries.sumOf { it.hours }
-                            HoursSummaryCard(total, state.dailyHoursGoal, daily.isLoading, daily.error == null, colors)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Button(
-                                    modifier = Modifier.weight(1.05f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.background),
-                                    onClick = {
-                                        saveError = null
-                                        extraWork = null
-                                        viewModel.loadTimeActivities()
-                                        page = DailyHoursPage.TASKS
-                                    },
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null)
-                                    Text("Adicionar horas")
-                                }
-                                OutlinedButton(
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accent),
-                                    onClick = {
-                                        saveError = null
-                                        viewModel.loadTimeActivities()
-                                        page = DailyHoursPage.EXTRAS
-                                    },
-                                ) {
-                                    Icon(Icons.Rounded.Work, contentDescription = null)
-                                    Text("Trabalhos extras")
-                                }
-                            }
+                            HoursSummaryCard(total, state.dailyHoursGoal, daily.isLoading, daily.error == null, colors,
+                                onAdd = {
+                                    saveError = null
+                                    extraWork = null
+                                    viewModel.loadTimeActivities()
+                                    page = DailyHoursPage.TASKS
+                                },
+                                onExtras = {
+                                    saveError = null
+                                    viewModel.loadTimeActivities()
+                                    page = DailyHoursPage.EXTRAS
+                                })
+                            RedmineReferencePanel {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 HoursSectionTitle("Registros do dia", colors)
                                 Spacer(Modifier.weight(1f))
@@ -208,13 +197,23 @@ fun RedmineDailyHoursScreen(
                             }
                             daily.entries.forEach { entry ->
                                 val title = state.allIssues.firstOrNull { it.id == entry.issueId }?.subject ?: entry.issueName
-                                val label = listOfNotNull(entry.issueId?.let { "#$it" }, title?.takeIf { it.isNotBlank() })
-                                    .joinToString(" · ").ifBlank { "Apontamento" }
-                                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent, contentPadding = 12.dp) {
+                                val project = state.allIssues.firstOrNull { it.id == entry.issueId }?.projectName
+                                StandByWidgetCard(modifier = Modifier.fillMaxWidth().clickable {
+                                    val issueId = entry.issueId
+                                    if (issueId != null) {
+                                        viewModel.openRelatedIssue(issueId)
+                                        onDismiss()
+                                    }
+                                }, accentColor = colors.accent, contentPadding = 12.dp) {
                                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                       Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(label, style = hoursTitleStyle(), color = colors.text, fontWeight = FontWeight.SemiBold)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                Text(entry.issueId?.let { "#$it" } ?: "Apontamento", color = RedmineBlue)
+                                                if (!project.isNullOrBlank()) Text(project, color = colors.muted)
+                                                if (!entry.activityName.isNullOrBlank()) Text(entry.activityName, color = RedmineGold)
+                                            }
+                                            Text(title ?: "Tarefa", style = hoursBodyStyle(), color = colors.text)
                                         }
                                         Text(formatDailyHours(entry.hours), style = hoursTitleStyle(), color = colors.accent, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.width(8.dp))
@@ -224,6 +223,7 @@ fun RedmineDailyHoursScreen(
                                       }
                                     }
                                 }
+                            }
                             }
                         }
                         DailyHoursPage.TASKS -> DailyTaskPicker(
@@ -311,18 +311,24 @@ fun RedmineDailyHoursScreen(
 }
 
 @Composable
-private fun HoursSummaryCard(total: Double, goal: Double, loading: Boolean, hasData: Boolean, colors: HoursColors) {
-    StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent, contentPadding = 14.dp) {
+private fun HoursSummaryCard(total: Double, goal: Double, loading: Boolean, hasData: Boolean, colors: HoursColors, onAdd: () -> Unit, onExtras: () -> Unit) {
+    RedmineReferencePanel {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("META DIÁRIA DO TURNO", style = StandByTypography.labelMedium, color = colors.muted)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (loading) "Carregando…" else if (!hasData) "Horas indisponíveis" else formatDailyHours(total),
-                    style = hoursTitleStyle().copy(fontSize = 25.sp, lineHeight = 30.sp), color = colors.accent, fontWeight = FontWeight.Bold)
-                Text("  /  ${formatDailyHours(goal)}", style = hoursTitleStyle().copy(fontSize = 18.sp), color = colors.muted, fontWeight = FontWeight.SemiBold)
-                if (!loading && hasData) {
-                    val remaining = (goal - total).coerceAtLeast(0.0)
-                    Text("  (faltam ${formatDailyHours(remaining)})", style = hoursBodyStyle(), color = IndustrialColors.Gold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("META DIÁRIA DO TURNO", style = StandByTypography.labelMedium, color = colors.muted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (loading) "Carregando…" else if (!hasData) "Horas indisponíveis" else formatDailyHours(total),
+                            style = hoursTitleStyle().copy(fontSize = 25.sp, lineHeight = 30.sp), color = colors.accent, fontWeight = FontWeight.Bold)
+                        Text("  /  ${formatDailyHours(goal)}", style = hoursTitleStyle().copy(fontSize = 18.sp), color = colors.muted, fontWeight = FontWeight.SemiBold)
+                        if (!loading && hasData) {
+                            Text("  (faltam ${formatDailyHours((goal - total).coerceAtLeast(0.0))})", style = hoursBodyStyle(), color = RedmineGold)
+                        }
+                    }
                 }
+                IndustrialPillButton("Adicionar horas", onAdd, icon = Icons.Rounded.Add, primary = true, accentColor = RedmineGreen, large = true)
+                Spacer(Modifier.width(8.dp))
+                IndustrialPillButton("Trabalhos extras", onExtras, icon = Icons.Rounded.Work, active = true, accentColor = RedmineGold, large = true)
             }
             val progress = if (goal > 0) (total / goal).toFloat().coerceIn(0f, 1f) else 0f
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -191,6 +192,12 @@ private fun RedmineDetailScreenContent(
     }
     BackHandler(enabled = state.selectedIssue != null && initialIssueId == null) {
         viewModel.clearSelectedIssue()
+    }
+
+    state.selectedIssue?.let { issue ->
+        RedmineReferenceDetail(state, issue, viewModel, handleBack)
+        RenderActiveRedmineDialog(state = state, viewModel = viewModel)
+        return
     }
 
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
@@ -999,9 +1006,6 @@ private fun LogTimeScreen(
     onDismiss: () -> Unit,
     onConfirm: (String, String, Int?) -> Unit,
 ) {
-    val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
-    val accent = if (isIndustrial) IndustrialColors.Orange else StandByColors.RemindersAccent
-    val background = if (isIndustrial) IndustrialColors.BgPure else StandByColors.BgPrimary
     var hours by remember { mutableStateOf("0.5") }
     var comments by remember { mutableStateOf("") }
     var selectedActivityId by remember(activities) {
@@ -1009,51 +1013,90 @@ private fun LogTimeScreen(
     }
     val todayTotal = entries.sumOf { it.hours }
     val afterSave = todayTotal + (hours.replace(',', '.').toDoubleOrNull() ?: 0.0)
-    Column(modifier = Modifier.fillMaxSize().background(background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ScreenCompactHeader(title = "Registrar horas", accentColor = accent, subtitle = "Redmine", onBack = onDismiss)
-        Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StandByWidgetCard(modifier = Modifier.weight(1.4f).fillMaxHeight(), accentColor = accent) {
-                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 12.dp) {
-                    Text("#${issue.id} · ${issue.projectName}", style = StandByTypography.labelMedium, color = accent)
-                    Text(issue.subject, style = StandByTypography.bodyMedium, color = StandByColors.TextPrimary)
-                }
-                Text("DURAÇÃO", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("0.25h (15m)" to "0.25", "0.5h (30m)" to "0.5", "1.0h" to "1.0", "2.0h" to "2.0").forEach { (label, value) ->
-                        StandByFilterPill(label = label, selected = hours == value, accentColor = accent, onClick = { hours = value })
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (activities.isNotEmpty()) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("ATIVIDADE", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
-                            RedmineActivityChipsRow(activities, selectedActivityId, accent, { selectedActivityId = it })
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("COMENTÁRIO", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
-                        OutlinedTextField(value = comments, onValueChange = { comments = it }, placeholder = { Text("Descreva o trabalho realizado") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss) { Text("Cancelar") }
-                    Button(onClick = { onConfirm(hours, comments, selectedActivityId) }, colors = ButtonDefaults.buttonColors(containerColor = accent)) { Text("✓  Salvar apontamento") }
+    val form: @Composable () -> Unit = {
+        RedmineReferencePanel {
+            Column(Modifier.fillMaxWidth().background(RedmineInset, RoundedCornerShape(12.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("#${issue.id} · ${issue.projectName}", color = RedmineBlue, fontSize = 15.sp)
+                Text(issue.subject, color = Color.White, fontSize = 16.sp)
+            }
+            Text("DURAÇÃO", color = RedmineMuted, fontSize = 13.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("0.25h (15m)" to "0.25", "0.5h (30m)" to "0.5", "1.0h" to "1.0", "2.0h" to "2.0").forEach { (label, value) ->
+                    com.personalcontrol.center.core.design.IndustrialPillButton(label, { hours = value },
+                        primary = hours == value, accentColor = RedmineGreen, large = true)
                 }
             }
-            StandByWidgetCard(modifier = Modifier.weight(1f).fillMaxHeight(), accentColor = accent) {
-                Text("Saldo do dia", style = StandByTypography.titleMedium, color = StandByColors.TextPrimary)
-                StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = accent, contentPadding = 12.dp) {
-                    Text("Atual → Após salvar                 Meta ${formatDailyHours(goal)}", style = StandByTypography.bodyMedium, color = StandByColors.TextSecondary)
-                    Text("${formatDailyHours(todayTotal)} → ${formatDailyHours(afterSave)}", style = StandByTypography.titleMedium, color = accent)
-                }
-                Spacer(Modifier.weight(1f))
-                Text("APONTAMENTOS DE HOJE", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
-                entries.forEach { entry ->
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(StandByColors.SurfaceSecondary).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("#${entry.issueId ?: "—"} · ${entry.issueName ?: "Tarefa"}", modifier = Modifier.weight(1f), style = StandByTypography.bodySmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(formatDailyHours(entry.hours), style = StandByTypography.labelMedium, color = StandByColors.MuseAccent)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (activities.isNotEmpty()) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("ATIVIDADE", color = RedmineMuted, fontSize = 13.sp)
+                        var expanded by remember { mutableStateOf(false) }
+                        Box {
+                            Text(activities.firstOrNull { it.id == selectedActivityId }?.name ?: "Selecionar",
+                                color = Color.White, modifier = Modifier.fillMaxWidth()
+                                    .background(RedmineInset, RoundedCornerShape(14.dp))
+                                    .clickable { expanded = true }.padding(12.dp))
+                            androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                activities.forEach { activity ->
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text(activity.name) },
+                                        onClick = { selectedActivityId = activity.id; expanded = false })
+                                }
+                            }
+                        }
                     }
+                }
+                Column(Modifier.weight(1.4f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("COMENTÁRIO", color = RedmineMuted, fontSize = 13.sp)
+                    OutlinedTextField(value = comments, onValueChange = { comments = it },
+                        placeholder = { Text("Descreva o trabalho realizado") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            androidx.compose.material3.HorizontalDivider(color = RedmineInset)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) { Text("Cancelar", color = RedmineMuted) }
+                com.personalcontrol.center.core.design.IndustrialPillButton("Salvar apontamento",
+                    { onConfirm(hours, comments, selectedActivityId) }, icon = Icons.Rounded.Check,
+                    primary = true, accentColor = RedmineGreen, large = true)
+            }
+        }
+    }
+    val balance: @Composable () -> Unit = {
+        RedmineReferencePanel {
+            Text("Saldo do dia", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxWidth().background(RedmineInset, RoundedCornerShape(12.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Atual → Após salvar", color = RedmineMuted, modifier = Modifier.weight(1f))
+                    Text("Meta ${String.format(Locale.US, "%.1f", goal)}h", color = RedmineGold)
+                }
+                Text("${String.format(Locale.US, "%.1f", todayTotal)}h → ${String.format(Locale.US, "%.1f", afterSave)}h",
+                    color = RedmineGreen, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("APONTAMENTOS DE HOJE", color = RedmineMuted, fontSize = 13.sp)
+            entries.forEach { entry ->
+                Row(Modifier.fillMaxWidth().background(RedmineInset, RoundedCornerShape(8.dp)).padding(9.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("#${entry.issueId ?: "—"} · ${entry.issueName ?: "Tarefa"}", color = RedmineBlue,
+                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${String.format(Locale.US, "%.1f", entry.hours)}h", color = RedmineGold)
+                }
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(RedmineBg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RedmineReferenceHeader(onDismiss, middle = { Text("Registrar horas", color = Color.White) })
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (maxWidth >= 700.dp) {
+                Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1.4f)) { form() }
+                    Column(Modifier.weight(1f)) { balance() }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    form()
+                    balance()
                 }
             }
         }
