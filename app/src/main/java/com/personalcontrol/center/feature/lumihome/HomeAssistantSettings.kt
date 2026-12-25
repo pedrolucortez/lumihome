@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,21 +22,10 @@ internal fun HomeAssistantSettings(vm: LumiHomeViewModel) {
     val connection by vm.connection.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     var editingRoom by rememberSaveable { mutableStateOf<String?>(null) }
-    var editingScene by rememberSaveable { mutableStateOf<String?>(null) }
 
     ConnectionPanel(vm, connection)
     if (!connection.configured) return
 
-    LumiPanel {
-        LumiLabel("Intervalo de atualização", 16, bold = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            refreshOptions.forEach { (seconds, label) ->
-                LumiChip(label, config.refreshSeconds == seconds) {
-                    vm.updateConfig { it.copy(refreshSeconds = seconds) }
-                }
-            }
-        }
-    }
     LumiPanel {
         LumiLabel("Dispositivos por ambiente", 16, bold = true)
         LumiLabel("No automático, o ambiente reúne os dispositivos que têm o nome dele.", 12, LumiMuted)
@@ -48,17 +36,6 @@ internal fun HomeAssistantSettings(vm: LumiHomeViewModel) {
                 connection.connected) { editingRoom = room }
         }
     }
-    LumiPanel {
-        LumiLabel("Cenas rápidas", 16, bold = true)
-        LumiLabel("Escolha a cena ou o script que cada botão do Início executa.", 12, LumiMuted)
-        quickScenes.forEach { scene ->
-            val chosen = config.scenes[scene]
-            val entity = sceneEntity(connection.entities, scene, config)
-            MappingRow(scene, entity?.name ?: chosen ?: "Sem cena correspondente", connection.connected) {
-                editingScene = scene
-            }
-        }
-    }
 
     editingRoom?.let { room ->
         EntityPicker(
@@ -66,26 +43,9 @@ internal fun HomeAssistantSettings(vm: LumiHomeViewModel) {
             entities = connection.entities.filter { it.domain in roomDomains },
             initial = config.rooms[room]?.toSet()
                 ?: roomEntities(connection.entities, room, config).map { it.id }.toSet(),
-            multiple = true,
             onClose = { editingRoom = null },
             onAutomatic = { vm.updateConfig { it.copy(rooms = it.rooms - room) } },
             onSave = { ids -> vm.updateConfig { it.copy(rooms = it.rooms + (room to ids.toList())) } },
-        )
-    }
-    editingScene?.let { scene ->
-        EntityPicker(
-            title = "Cena: $scene",
-            entities = connection.entities.filter { it.domain in sceneDomains },
-            initial = setOfNotNull(config.scenes[scene] ?: sceneEntity(connection.entities, scene, config)?.id),
-            multiple = false,
-            onClose = { editingScene = null },
-            onAutomatic = { vm.updateConfig { it.copy(scenes = it.scenes - scene) } },
-            onSave = { ids ->
-                vm.updateConfig { current ->
-                    val id = ids.firstOrNull()
-                    current.copy(scenes = if (id == null) current.scenes - scene else current.scenes + (scene to id))
-                }
-            },
         )
     }
 }
@@ -101,7 +61,8 @@ private fun ConnectionPanel(vm: LumiHomeViewModel, connection: HomeConnection) {
         LumiLabel("Conexão Home Assistant", 17, bold = true)
         LumiLabel(
             when {
-                connection.connected -> "Conectado · ${connection.entities.size} entidades"
+                connection.connected -> "Conectado em tempo real · ${connection.entities.size} entidades".takeIf { connection.live }
+                    ?: "Conectado · ${connection.entities.size} entidades"
                 connection.loading -> "Conectando…"
                 else -> connection.error ?: "Desconectado"
             }, 13, LumiMuted)
@@ -135,7 +96,7 @@ private fun ConnectionPanel(vm: LumiHomeViewModel, connection: HomeConnection) {
     if (confirmDisconnect) AlertDialog(
         onDismissRequest = { confirmDisconnect = false },
         title = { Text("Remover conexão?") },
-        text = { Text("O endereço e o token serão apagados. Os ambientes e as cenas escolhidos continuam salvos.") },
+        text = { Text("O endereço e o token serão apagados. Os dispositivos escolhidos por ambiente continuam salvos.") },
         confirmButton = {
             LumiChip("Remover", true) { vm.disconnect(); url = ""; token = ""; confirmDisconnect = false }
         },
@@ -159,7 +120,6 @@ private fun EntityPicker(
     title: String,
     entities: List<HomeEntity>,
     initial: Set<String>,
-    multiple: Boolean,
     onClose: () -> Unit,
     onAutomatic: () -> Unit,
     onSave: (Set<String>) -> Unit,
@@ -170,7 +130,7 @@ private fun EntityPicker(
         entities.filter { normalized(it.name + " " + it.id).contains(normalized(query.trim())) }.sortedBy { it.name }
     }
     fun pick(id: String) {
-        selected = if (!multiple) setOf(id) else if (id in selected) selected - id else selected + id
+        selected = if (id in selected) selected - id else selected + id
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -184,8 +144,7 @@ private fun EntityPicker(
                     items(visible, key = { it.id }) { entity ->
                         Row(Modifier.fillMaxWidth().clickable { pick(entity.id) },
                             verticalAlignment = Alignment.CenterVertically) {
-                            if (multiple) Checkbox(entity.id in selected, { pick(entity.id) })
-                            else RadioButton(entity.id in selected, { pick(entity.id) })
+                            Checkbox(entity.id in selected, { pick(entity.id) })
                             Column(Modifier.weight(1f)) {
                                 LumiLabel(entity.name, 14)
                                 LumiLabel(entity.id, 11, LumiMuted)

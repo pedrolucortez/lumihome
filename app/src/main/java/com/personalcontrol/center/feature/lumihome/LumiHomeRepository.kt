@@ -16,12 +16,30 @@ import io.ktor.http.contentType
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
@@ -36,7 +54,8 @@ import javax.inject.Singleton
 data class HomeEntity(val id: String, val state: String, val attributes: JsonObject) {
     val domain get() = id.substringBefore('.')
     val name get() = attributes["friendly_name"]?.jsonPrimitive?.content ?: id.substringAfter('.').replace('_', ' ')
-    val available get() = state != "unavailable" && state != "unknown"
+    // Cenas e scripts nunca usados têm estado "unknown" e mesmo assim podem ser executados.
+    val available get() = state != "unavailable" && (state != "unknown" || domain == "scene" || domain == "script")
     val on get() = state == "on" || state == "playing"
     val temperature get() = attributes["temperature"]?.jsonPrimitive?.floatOrNull
 }
@@ -45,6 +64,8 @@ data class HomeConnection(
     val configured: Boolean = false,
     val connected: Boolean = false,
     val loading: Boolean = false,
+    /** Mudanças chegam na hora pelo WebSocket. */
+    val live: Boolean = false,
     val entities: List<HomeEntity> = emptyList(),
     val error: String? = null,
 )
@@ -72,6 +93,115 @@ class LumiHomeRepository @Inject constructor(
         prefs.edit().putString("home_config", json.encodeToString(updated)).apply()
     }
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val credentialsVersion = MutableStateFlow(0)
+    private val socket = MutableStateFlow<HomeSocket?>(null)
+    private val lock = Any()
+    private var real: Map<String, HomeEntity> = emptyMap()
+    private var expected: Map<String, String> = emptyMap()
+
+    /** Mantém a conexão em tempo real enquanto alguma tela da casa estiver visível. */
+    val live = flow<Unit> { credentialsVersion.collectLatest { keepConnected() } }
+        .shareIn(scope, SharingStarted.WhileSubscribed(5_000))
+
+    private suspend fun keepConnected() {
+        var failures = 0
+        while (true) {
+            val url = savedUrl()
+            val token = credentials.getSecret(tokenKey)
+            if (url.isBlank() || token.isNullOrBlank()) {
+                publish(emptyMap()) { HomeConnection() }
+                return
+            }
+            mutable.update { it.copy(configured = true, loading = !it.connected) }
+            try {
+                runSocket(url, token) { failures = 0 }
+            } catch (e: HomeAuthException) {
+                // Insistir com um token recusado pode fazer o servidor bloquear o aparelho.
+                mutable.value = HomeConnection(configured = true, error = e.message)
+                return
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+            }
+            mutable.update { it.copy(live = false) }
+            // Sem WebSocket, a consulta comum mantém o app funcionando.
+            refresh()
+            delay(minOf(30_000L, 1_000L shl minOf(failures++, 5)))
+        }
+    }
+
+    private suspend fun runSocket(url: String, token: String, onReady: () -> Unit) {
+        validateHomeUrl(url)
+        http.webSocket(homeSocketUrl(url)) {
+            val current = HomeSocket { send(Frame.Text(it)) }
+            var subscription = 0
+            try {
+                for (frame in incoming) {
+                    if (frame !is Frame.Text) continue
+                    val message = json.parseToJsonElement(frame.readText()).jsonObject
+                    val id = message["id"]?.jsonPrimitive?.intOrNull
+                    when (message["type"]?.jsonPrimitive?.content) {
+                        "auth_required" -> send(Frame.Text(buildJsonObject {
+                            put("type", "auth")
+                            put("access_token", token)
+                        }.toString()))
+                        "auth_invalid" -> throw HomeAuthException()
+                        "auth_ok" -> {
+                            subscription = current.post("subscribe_entities")
+                            launch {
+                                while (true) {
+                                    delay(25_000)
+                                    if (current.request("ping", timeoutMs = 10_000) == null) this@webSocket.cancel()
+                                }
+                            }
+                        }
+                        "event" -> if (id == subscription) {
+                            val event = message["event"]?.jsonObject ?: continue
+                            val first = socket.value !== current
+                            publish(change = { applyEntityEvent(if (first) emptyMap() else it, event) },
+                                confirmed = changedStates(event)) {
+                                it.copy(configured = true, connected = true, loading = false, live = true, error = null)
+                            }
+                            if (first) {
+                                socket.value = current
+                                onReady()
+                            }
+                        }
+                        "result", "pong" -> if (id != null) current.complete(id, message)
+                    }
+                }
+            } finally {
+                socket.compareAndSet(current, null)
+                current.close()
+            }
+        }
+    }
+
+    private fun publish(entities: Map<String, HomeEntity>, connection: (HomeConnection) -> HomeConnection) =
+        publish({ entities }, entities.keys, connection)
+
+    private fun publish(change: (Map<String, HomeEntity>) -> Map<String, HomeEntity> = { it },
+                        confirmed: Set<String> = emptySet(),
+                        connection: (HomeConnection) -> HomeConnection = { it }) = synchronized(lock) {
+        real = change(real)
+        expected = expected - confirmed
+        val shown = real.values.map { entity -> expected[entity.id]?.let { entity.copy(state = it) } ?: entity }
+        mutable.value = connection(mutable.value).copy(entities = shown)
+    }
+
+    /** Mostra o resultado de ligar ou desligar na hora. Volta ao estado real se o servidor não confirmar. */
+    private fun expect(service: String, ids: List<String>) {
+        val state = when (service) { "turn_on" -> "on"; "turn_off" -> "off"; else -> return }
+        val switchable = ids.filter { it.substringBefore('.') in setOf("light", "switch", "fan", "automation") }
+        if (switchable.isEmpty()) return
+        synchronized(lock) { expected = expected + switchable.associateWith { state } }
+        publish()
+        scope.launch {
+            delay(6_000)
+            publish(confirmed = switchable.toSet())
+        }
+    }
+
     suspend fun configure(url: String, token: String): Result<Unit> = runCatching {
         val normalized = homeBaseUrl(url)
         validateHomeUrl(normalized)
@@ -83,12 +213,14 @@ class LumiHomeRepository @Inject constructor(
         val entities = fetchEntities(normalized, accessToken)
         credentials.putSecret(urlKey, normalized)
         credentials.putSecret(tokenKey, accessToken)
-        mutable.value = HomeConnection(configured = true, connected = true, entities = entities)
+        publish(entities.associateBy { it.id }) { HomeConnection(configured = true, connected = true) }
+        credentialsVersion.update { it + 1 }
     }
 
     suspend fun disconnect() {
         credentials.clearAll(urlKey, tokenKey)
-        mutable.value = HomeConnection()
+        publish(emptyMap()) { HomeConnection() }
+        credentialsVersion.update { it + 1 }
     }
 
     private suspend fun fetchEntities(url: String, token: String): List<HomeEntity> {
@@ -100,7 +232,7 @@ class LumiHomeRepository @Inject constructor(
         }
         when (response.status.value) {
             in 200..299 -> Unit
-            401, 403 -> error("O Home Assistant recusou o token de acesso.")
+            401, 403 -> throw HomeAuthException()
             else -> error("Home Assistant: HTTP ${response.status.value}")
         }
         val states = runCatching { json.parseToJsonElement(response.bodyAsText()).jsonArray }
@@ -126,69 +258,72 @@ class LumiHomeRepository @Inject constructor(
             mutable.value = HomeConnection()
             return Result.success(Unit)
         }
-        mutable.value = mutable.value.copy(configured = true, loading = true, error = null)
+        mutable.update { it.copy(configured = true, loading = !it.connected) }
         return runCatching {
             val entities = fetchEntities(url, token)
-            mutable.value = HomeConnection(configured = true, connected = true, entities = entities)
-        }.onFailure {
-            mutable.value = HomeConnection(configured = true, error = it.message ?: "Falha na conexão.")
+            publish(entities.associateBy { it.id }) {
+                it.copy(configured = true, connected = true, loading = false, error = null)
+            }
+        }.onFailure { failure ->
+            currentCoroutineContext().ensureActive()
+            mutable.update {
+                it.copy(connected = false, loading = false, live = false, error = failure.message ?: "Falha na conexão.")
+            }
         }
     }
 
-    suspend fun service(domain: String, service: String, entityId: String, extra: JsonObject = JsonObject(emptyMap())): Result<Unit> =
-        runCatching {
-            require(domain.matches(Regex("[a-z_]+")) && service.matches(Regex("[a-z_]+")))
-            require(entityId.matches(Regex("[a-z_]+\\.[a-z0-9_]+")))
-            val url = savedUrl()
-            val token = credentials.getSecret(tokenKey) ?: error("Conecte o Home Assistant.")
-            validateHomeUrl(url)
-            val response = http.post("$url/api/services/$domain/$service") {
-                bearerAuth(token)
-                contentType(ContentType.Application.Json)
-                setBody(buildJsonObject {
-                    put("entity_id", entityId)
-                    extra.forEach { (key, value) -> put(key, value) }
-                }.toString())
+    suspend fun service(domain: String, service: String, ids: List<String>,
+                        extra: JsonObject = JsonObject(emptyMap())): Result<Unit> = runCatching {
+        require(domain.matches(Regex("[a-z_]+")) && service.matches(Regex("[a-z_]+")))
+        require(ids.isNotEmpty() && ids.all { it.matches(Regex("[a-z_]+\\.[a-z0-9_]+")) })
+        expect(service, ids)
+        val target = JsonArray(ids.map(::JsonPrimitive))
+        val current = socket.value
+        if (current == null) postService(domain, service, target, extra) else {
+            // Sem repetir por HTTP em caso de demora: um comando de alternar seria executado duas vezes.
+            val reply = current.request("call_service", buildJsonObject {
+                put("domain", domain)
+                put("service", service)
+                put("service_data", extra)
+                put("target", buildJsonObject { put("entity_id", target) })
+            }) ?: error("O Home Assistant demorou para responder ao comando.")
+            if (reply["success"]?.jsonPrimitive?.booleanOrNull != true) {
+                val reason = (reply["error"] as? JsonObject)?.get("message")?.jsonPrimitive?.content
+                error("Comando recusado" + reason?.let { ": $it" }.orEmpty())
             }
-            check(response.status.value in 200..299) { "Comando recusado: HTTP ${response.status.value}" }
-            refresh().getOrThrow()
         }
+    }.onFailure {
+        currentCoroutineContext().ensureActive()
+        publish(confirmed = ids.toSet())
+    }
 
-    /** Pede ao Home Assistant o endereço HLS da câmera. O serviço só existe na API WebSocket. */
-    suspend fun cameraStream(entityId: String): Result<String> = runCatching {
-        require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))
+    private suspend fun postService(domain: String, service: String, target: JsonArray, extra: JsonObject) {
         val url = savedUrl()
         val token = credentials.getSecret(tokenKey) ?: error("Conecte o Home Assistant.")
         validateHomeUrl(url)
-        val reply = withTimeoutOrNull(20_000) {
-            var result: JsonObject? = null
-            http.webSocket(homeSocketUrl(url)) {
-                for (frame in incoming) {
-                    if (frame !is Frame.Text) continue
-                    val message = json.parseToJsonElement(frame.readText()).jsonObject
-                    when (message["type"]?.jsonPrimitive?.content) {
-                        "auth_required" -> send(Frame.Text(buildJsonObject {
-                            put("type", "auth")
-                            put("access_token", token)
-                        }.toString()))
-                        "auth_invalid" -> error("O Home Assistant recusou o token de acesso.")
-                        "auth_ok" -> send(Frame.Text(buildJsonObject {
-                            put("id", 1)
-                            put("type", "camera/stream")
-                            put("entity_id", entityId)
-                            put("format", "hls")
-                        }.toString()))
-                        "result" -> if (message["id"]?.jsonPrimitive?.intOrNull == 1) {
-                            result = message
-                            break
-                        }
-                    }
-                }
-            }
-            result
-        } ?: error("O Home Assistant não respondeu ao pedido de vídeo.")
-        homeStreamUrl(url, reply)
+        val response = http.post("$url/api/services/$domain/$service") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("entity_id", target)
+                extra.forEach { (key, value) -> put(key, value) }
+            }.toString())
+        }
+        check(response.status.value in 200..299) { "Comando recusado: HTTP ${response.status.value}" }
+        refresh().getOrThrow()
     }
+
+    /** Pede ao Home Assistant o endereço HLS da câmera pela conexão já aberta. */
+    suspend fun cameraStream(entityId: String): Result<String> = runCatching {
+        require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))
+        val current = withTimeoutOrNull(10_000) { socket.filterNotNull().first() }
+            ?: error("Sem conexão em tempo real com o Home Assistant.")
+        val reply = current.request("camera/stream", buildJsonObject {
+            put("entity_id", entityId)
+            put("format", "hls")
+        }) ?: error("O Home Assistant não respondeu ao pedido de vídeo.")
+        homeStreamUrl(savedUrl(), reply)
+    }.onFailure { currentCoroutineContext().ensureActive() }
 
     suspend fun cameraImage(entityId: String): ByteArray? = runCatching {
         require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))

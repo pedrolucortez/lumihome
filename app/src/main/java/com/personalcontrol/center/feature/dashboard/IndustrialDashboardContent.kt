@@ -133,6 +133,7 @@ import com.personalcontrol.center.core.design.AiAssistantDialog
 import com.personalcontrol.center.core.design.AiDialogStyle
 import com.personalcontrol.center.core.design.aiDefaultSuggestions
 import com.personalcontrol.center.core.design.extractAlbumAccentColor
+import com.personalcontrol.center.domain.model.SpotifyPlayback
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.withoutPasswordList
 import com.personalcontrol.center.domain.model.CodexDataSource
@@ -377,215 +378,18 @@ fun IndustrialDashboardContent(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // 2. MIDDLE BLOCK: Original Industrial Spotify horizontal widget (with tap/long-press/swipe)
-                val playback = state.snapshot.spotify
-                var playbackNowMs by remember(playback?.syncedAt, playback?.isPlaying) {
-                    mutableLongStateOf(System.currentTimeMillis())
-                }
-                LaunchedEffect(playback?.isPlaying, playback?.syncedAt) {
-                    if (playback?.isPlaying != true) return@LaunchedEffect
-                    while (true) {
-                        delay(1_000L)
-                        playbackNowMs = System.currentTimeMillis()
-                    }
-                }
-                val effectiveNowMs = if (playback?.isPlaying == true) playbackNowMs else nowMs
-                val interpolatedMs = if (playback != null) {
-                    val elapsed = if (playback.isPlaying) (effectiveNowMs - playback.syncedAt).coerceAtLeast(0L) else 0L
-                    (playback.progressMs + elapsed).coerceIn(0L, playback.durationMs.coerceAtLeast(1L))
-                } else {
-                    0L
-                }
-                val swipeThresholdPx = remember(density) { with(density) { 48.dp.toPx() } }
-                val rawAlbumAccent by produceState<Color?>(initialValue = null, playback?.albumArtUrl) {
-                    value = extractAlbumAccentColor(playback?.albumArtUrl)
-                }
-                // Borda com a cor da capa só enquanto toca; pausado, usa a borda padrão dos outros cards.
-                val adaptiveBorderColor by animateColorAsState(
-                    targetValue = if (playback?.isPlaying == true) {
-                        rawAlbumAccent?.copy(alpha = 0.42f) ?: Color.Transparent
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = tween(durationMillis = 450),
-                    label = "industrialSpotifyBorder",
-                )
-                val adaptiveProgressColor by animateColorAsState(
-                    targetValue = rawAlbumAccent ?: IndustrialColors.Orange,
-                    animationSpec = tween(durationMillis = 450),
-                    label = "industrialSpotifyProgress",
-                )
-                var swipeCue by remember { mutableStateOf<String?>(null) }
-                LaunchedEffect(swipeCue) {
-                    if (swipeCue != null) {
-                        delay(650L)
-                        swipeCue = null
-                    }
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                if (playback == null) {
-                    IndustrialDashboardCard(
-                        modifier = Modifier.weight(TOP_ROW_SPOTIFY_WEIGHT),
-                        onClick = onOpenSpotifyApp,
-                        contentPadding = 10.dp,
-                    ) {
-                        SpotifyUnavailableBlocks(accent = IndustrialColors.Green)
-                    }
-                } else {
-                IndustrialDashboardCard(
-                    modifier = Modifier
-                        .weight(TOP_ROW_SPOTIFY_WEIGHT)
-                        .border(BorderStroke(1.dp, adaptiveBorderColor), RoundedCornerShape(14.dp))
-                        .pointerInput(swipeThresholdPx) {
-                            var totalDrag = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { totalDrag = 0f },
-                                onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
-                                onDragEnd = {
-                                    if (totalDrag < -swipeThresholdPx) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        swipeCue = "Próxima »"
-                                        onSpotifyControl("próxima faixa")
-                                    } else if (totalDrag > swipeThresholdPx) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        swipeCue = "« Anterior"
-                                        onSpotifyControl("faixa anterior")
-                                    }
-                                    totalDrag = 0f
-                                },
-                                onDragCancel = { totalDrag = 0f },
-                            )
-                        },
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSpotifyControl(if (playback?.isPlaying == true) "pausar" else "tocar")
-                    },
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onOpenSpotifyApp()
-                    },
-                    contentPadding = 10.dp,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                    ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.CenterStart)
-                            .padding(bottom = if (playback != null && playback.durationMs > 0L) 4.dp else 0.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        IndustrialVinylArtwork(
-                            albumArtUrl = playback?.albumArtUrl,
-                            contentDescription = playback?.albumName,
-                            size = 40.dp,
-                            cornerRadius = 9.dp,
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp),
-                        ) {
-                            Text(
-                                text = playback?.trackName ?: "Nada em reprodução",
-                                style = IndustrialTypography.titleMd.copy(fontSize = 13.sp, lineHeight = 1.15.em),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = buildAnnotatedString {
-                                    append(playback?.artistName ?: "Spotify local")
-                                    append(" · ")
-                                    withStyle(
-                                        SpanStyle(
-                                            color = if (playback?.isPlaying == true) {
-                                                IndustrialColors.Orange
-                                            } else {
-                                                IndustrialColors.TextMuted
-                                            },
-                                            fontWeight = FontWeight.Medium,
-                                        ),
-                                    ) {
-                                        append(
-                                            when {
-                                                playback?.isPlaying == true -> "Tocando"
-                                                playback != null -> "Pausado"
-                                                else -> "Offline"
-                                            },
-                                        )
-                                    }
-                                },
-                                style = IndustrialTypography.bodySm.copy(fontSize = 10.sp, lineHeight = 1.15.em),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = swipeCue ?: TimeFormatters.formatDurationMs(interpolatedMs),
-                            style = IndustrialTypography.monoSm.copy(
-                                fontSize = 9.5.sp,
-                                color = if (swipeCue != null) adaptiveProgressColor else IndustrialColors.TextMuted,
-                            ),
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Anterior",
-                            tint = IndustrialColors.TextPrimary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .clickable { onSpotifyControl("faixa anterior") },
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(IndustrialColors.Orange)
-                                .clickable {
-                                    onSpotifyControl(if (playback?.isPlaying == true) "pausar" else "tocar")
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (playback?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playback?.isPlaying == true) "Pausar" else "Tocar",
-                                tint = IndustrialColors.BgPure,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Próxima",
-                            tint = IndustrialColors.TextPrimary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .clickable { onSpotifyControl("próxima faixa") },
-                        )
-                    }
-                    if (playback != null && playback.durationMs > 0L) {
-                        LinearProgressIndicator(
-                            progress = { (interpolatedMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .align(Alignment.BottomStart)
-                                .clip(CircleShape),
-                            color = adaptiveProgressColor,
-                            trackColor = IndustrialColors.Track,
-                            gapSize = 0.dp,
-                            drawStopIndicator = {},
-                        )
-                    }
-                    }
-                }
-                }
+                IndustrialSpotifyCard(
+                    playback = state.snapshot.spotify,
+                    nowMs = nowMs,
+                    onControl = onSpotifyControl,
+                    onOpenSpotifyApp = onOpenSpotifyApp,
+                    modifier = Modifier.weight(TOP_ROW_SPOTIFY_WEIGHT),
+                )
                 val passwordReminder = remember(state.snapshot.reminders) {
                     findPasswordReminder(state.snapshot.reminders)
                 }
@@ -889,6 +693,221 @@ fun IndustrialDashboardContent(
                 onDismiss = { showAgendaModal = false },
             )
         }
+    }
+}
+
+/** Cartão do Spotify no tema Industrial, usado no Painel e no Início. */
+@Composable
+internal fun IndustrialSpotifyCard(
+    playback: SpotifyPlayback?,
+    nowMs: Long,
+    onControl: (String) -> Unit,
+    onOpenSpotifyApp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    var playbackNowMs by remember(playback?.syncedAt, playback?.isPlaying) {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+    LaunchedEffect(playback?.isPlaying, playback?.syncedAt) {
+        if (playback?.isPlaying != true) return@LaunchedEffect
+        while (true) {
+            delay(1_000L)
+            playbackNowMs = System.currentTimeMillis()
+        }
+    }
+    val effectiveNowMs = if (playback?.isPlaying == true) playbackNowMs else nowMs
+    val interpolatedMs = if (playback != null) {
+        val elapsed = if (playback.isPlaying) (effectiveNowMs - playback.syncedAt).coerceAtLeast(0L) else 0L
+        (playback.progressMs + elapsed).coerceIn(0L, playback.durationMs.coerceAtLeast(1L))
+    } else {
+        0L
+    }
+    val swipeThresholdPx = remember(density) { with(density) { 48.dp.toPx() } }
+    val rawAlbumAccent by produceState<Color?>(initialValue = null, playback?.albumArtUrl) {
+        value = extractAlbumAccentColor(playback?.albumArtUrl)
+    }
+    // Borda com a cor da capa só enquanto toca; pausado, usa a borda padrão dos outros cards.
+    val adaptiveBorderColor by animateColorAsState(
+        targetValue = if (playback?.isPlaying == true) {
+            rawAlbumAccent?.copy(alpha = 0.42f) ?: Color.Transparent
+        } else {
+            Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 450),
+        label = "industrialSpotifyBorder",
+    )
+    val adaptiveProgressColor by animateColorAsState(
+        targetValue = rawAlbumAccent ?: IndustrialColors.Orange,
+        animationSpec = tween(durationMillis = 450),
+        label = "industrialSpotifyProgress",
+    )
+    var swipeCue by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(swipeCue) {
+        if (swipeCue != null) {
+            delay(650L)
+            swipeCue = null
+        }
+    }
+    if (playback == null) {
+        IndustrialDashboardCard(
+            modifier = modifier,
+            onClick = onOpenSpotifyApp,
+            contentPadding = 10.dp,
+        ) {
+            SpotifyUnavailableBlocks(accent = IndustrialColors.Green)
+        }
+    } else {
+    IndustrialDashboardCard(
+        modifier = modifier
+            .border(BorderStroke(1.dp, adaptiveBorderColor), RoundedCornerShape(14.dp))
+            .pointerInput(swipeThresholdPx) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                    onDragEnd = {
+                        if (totalDrag < -swipeThresholdPx) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            swipeCue = "Próxima »"
+                            onControl("próxima faixa")
+                        } else if (totalDrag > swipeThresholdPx) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            swipeCue = "« Anterior"
+                            onControl("faixa anterior")
+                        }
+                        totalDrag = 0f
+                    },
+                    onDragCancel = { totalDrag = 0f },
+                )
+            },
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onControl(if (playback?.isPlaying == true) "pausar" else "tocar")
+        },
+        onLongClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onOpenSpotifyApp()
+        },
+        contentPadding = 10.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+        ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.CenterStart)
+                .padding(bottom = if (playback != null && playback.durationMs > 0L) 4.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IndustrialVinylArtwork(
+                albumArtUrl = playback?.albumArtUrl,
+                contentDescription = playback?.albumName,
+                size = 40.dp,
+                cornerRadius = 9.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = playback?.trackName ?: "Nada em reprodução",
+                    style = IndustrialTypography.titleMd.copy(fontSize = 13.sp, lineHeight = 1.15.em),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        append(playback?.artistName ?: "Spotify local")
+                        append(" · ")
+                        withStyle(
+                            SpanStyle(
+                                color = if (playback?.isPlaying == true) {
+                                    IndustrialColors.Orange
+                                } else {
+                                    IndustrialColors.TextMuted
+                                },
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        ) {
+                            append(
+                                when {
+                                    playback?.isPlaying == true -> "Tocando"
+                                    playback != null -> "Pausado"
+                                    else -> "Offline"
+                                },
+                            )
+                        }
+                    },
+                    style = IndustrialTypography.bodySm.copy(fontSize = 10.sp, lineHeight = 1.15.em),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = swipeCue ?: TimeFormatters.formatDurationMs(interpolatedMs),
+                style = IndustrialTypography.monoSm.copy(
+                    fontSize = 9.5.sp,
+                    color = if (swipeCue != null) adaptiveProgressColor else IndustrialColors.TextMuted,
+                ),
+            )
+            Icon(
+                imageVector = Icons.Rounded.SkipPrevious,
+                contentDescription = "Anterior",
+                tint = IndustrialColors.TextPrimary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .clickable { onControl("faixa anterior") },
+            )
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(IndustrialColors.Orange)
+                    .clickable {
+                        onControl(if (playback?.isPlaying == true) "pausar" else "tocar")
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (playback?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playback?.isPlaying == true) "Pausar" else "Tocar",
+                    tint = IndustrialColors.BgPure,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.SkipNext,
+                contentDescription = "Próxima",
+                tint = IndustrialColors.TextPrimary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .clickable { onControl("próxima faixa") },
+            )
+        }
+        if (playback != null && playback.durationMs > 0L) {
+            LinearProgressIndicator(
+                progress = { (interpolatedMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .align(Alignment.BottomStart)
+                    .clip(CircleShape),
+                color = adaptiveProgressColor,
+                trackColor = IndustrialColors.Track,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+        }
+        }
+    }
     }
 }
 

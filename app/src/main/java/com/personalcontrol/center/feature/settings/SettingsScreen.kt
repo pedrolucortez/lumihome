@@ -94,6 +94,7 @@ import com.personalcontrol.center.core.security.OAuthCallbackManager
 import com.personalcontrol.center.core.synchronization.SyncState
 import com.personalcontrol.center.domain.model.ServiceSyncStatus
 import com.personalcontrol.center.feature.lumihome.HomeAssistantSettings
+import com.personalcontrol.center.feature.lumihome.LiveHome
 import com.personalcontrol.center.feature.lumihome.LumiHomeViewModel
 import com.personalcontrol.center.integrations.dot.DotBackendClient
 import com.personalcontrol.center.integrations.muse.MuseWebhookClient
@@ -286,6 +287,7 @@ private fun HomeAssistantPanel(home: LumiHomeViewModel = hiltViewModel()) {
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            LiveHome(home)
             HomeAssistantSettings(home)
         }
     }

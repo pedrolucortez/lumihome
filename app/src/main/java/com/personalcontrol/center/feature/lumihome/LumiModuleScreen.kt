@@ -2,10 +2,10 @@ package com.personalcontrol.center.feature.lumihome
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,12 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.buildJsonObject
@@ -37,6 +37,8 @@ import kotlinx.serialization.json.put
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val houseDomains = setOf("light", "switch", "climate", "fan", "cover", "media_player")
 
 @Composable
 fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () -> Unit, onHome: () -> Unit,
@@ -46,8 +48,8 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
     val homeConfig by viewModel.config.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
-    val key = module.substringBefore(':')
-    val title = when (key) {
+    val section = module.substringBefore(':')
+    val title = when (section) {
         "casa" -> module.substringAfter(':', "Casa Inteligente")
         "automacoes" -> "Automações"
         "cameras" -> "Câmeras da Casa"
@@ -74,17 +76,19 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
             }
             Column(
                 Modifier.fillMaxWidth().weight(1f).then(
-                    if (key == "agenda") Modifier else Modifier.verticalScroll(rememberScrollState())
+                    if (section == "agenda" || section == "casa") Modifier else Modifier.verticalScroll(rememberScrollState())
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-            when (key) {
+            when (section) {
                 "casa" -> {
                     val room = module.substringAfter(':', "")
-                    val entities = if (room.isNotBlank()) roomEntities(connection.entities, room, homeConfig)
-                        else connection.entities.filter { it.domain in setOf("light", "switch", "climate", "fan", "cover", "media_player") }
+                    val entities = remember(connection.entities, room, homeConfig) {
+                        (if (room.isNotBlank()) roomEntities(connection.entities, room, homeConfig)
+                        else connection.entities.filter { it.domain in houseDomains }).sortedBy { it.name }
+                    }
                     if (entities.isEmpty()) ConnectionHint(connection) { onModule("config") }
-                    LumiDeviceGrid(entities.sortedBy { it.name }, viewModel) { entity -> EntityCard(entity, viewModel) }
+                    LumiDeviceGrid(entities, viewModel) { entity -> EntityCard(entity, viewModel) }
                 }
                 "automacoes" -> {
                     val automations = connection.entities.filter { it.domain == "automation" }.sortedBy { it.name }
@@ -115,7 +119,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
                         cameras.chunked(2).forEachIndexed { row, pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 pair.forEachIndexed { col, camera ->
-                                    CameraCard(camera, row * 2 + col, viewModel, Modifier.weight(1f))
+                                    key(camera.id) { CameraCard(camera, row * 2 + col, viewModel, Modifier.weight(1f)) }
                                 }
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
@@ -235,27 +239,49 @@ private fun EntityCard(entity: HomeEntity, vm: LumiHomeViewModel) {
     }
 }
 
-@Composable
-private fun CameraPreviews() {
-    val names = listOf("Entrada Principal", "Garagem & Portão", "Jardim & Varanda", "Sala de Estar")
-    names.chunked(2).forEachIndexed { row, pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            pair.forEachIndexed { col, name ->
-                CameraTile(name, row * 2 + col, null, Modifier.weight(1f), null)
-            }
-        }
-    }
-}
-
+/** Cartão com vídeo ao vivo sem som. A última foto fica na tela até o vídeo começar. */
+@OptIn(UnstableApi::class)
 @Composable
 private fun CameraCard(entity: HomeEntity, index: Int, vm: LumiHomeViewModel, modifier: Modifier) {
-    var bytes by remember(entity.id) { mutableStateOf<ByteArray?>(null) }
+    var bitmap by remember(entity.id) { mutableStateOf(vm.cameraShots[entity.id]) }
     var expanded by remember { mutableStateOf(false) }
-    LaunchedEffect(entity.id) {
-        while (true) { bytes = vm.camera(entity.id); delay(10_000) }
+    var attempt by remember(entity.id) { mutableIntStateOf(0) }
+    var url by remember(entity.id) { mutableStateOf<String?>(null) }
+    var playing by remember(entity.id) { mutableStateOf(false) }
+    var failed by remember(entity.id) { mutableStateOf(false) }
+    // Só um vídeo por câmera: o cartão para enquanto a tela cheia está aberta.
+    val active = entity.available && !expanded
+    LaunchedEffect(entity.id, entity.available) {
+        // Uma câmera offline segura o pedido por 10 segundos no servidor, então nem é consultada.
+        if (entity.available) vm.cameraShot(entity.id)?.let { bitmap = it }
     }
-    val bitmap = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    CameraTile(entity.name, index, bitmap, modifier) {
+    LaunchedEffect(entity.id, active, attempt) {
+        url = null; playing = false; failed = false
+        if (active) vm.cameraStream(entity.id).onSuccess { url = it }.onFailure { failed = true }
+    }
+    LaunchedEffect(failed) {
+        if (failed) { delay(15_000); attempt++ }
+    }
+    CameraTile(entity.name, index, bitmap, modifier,
+        status = when {
+            !entity.available -> "Offline"
+            playing -> "Ao vivo"
+            failed -> "Sem vídeo · tentando de novo"
+            else -> "Conectando…"
+        },
+        video = {
+            url?.takeIf { active && !failed }?.let { stream ->
+                LivePlayer(
+                    key = stream,
+                    source = { hlsSource(stream) },
+                    modifier = Modifier.fillMaxWidth().wrapContentHeight(unbounded = true),
+                    muted = true,
+                    onPlaying = { playing = true },
+                    onError = { playing = false; failed = true },
+                )
+            }
+        },
+    ) {
         if (entity.available) expanded = true else vm.notify("Câmera offline no Home Assistant")
     }
     if (expanded) CameraDialog(entity.name, onClose = { expanded = false }) { HomeCameraStream(entity, bitmap, vm) }
@@ -263,15 +289,18 @@ private fun CameraCard(entity: HomeEntity, index: Int, vm: LumiHomeViewModel, mo
 
 @Composable
 internal fun CameraTile(name: String, index: Int, bitmap: androidx.compose.ui.graphics.ImageBitmap?,
-                       modifier: Modifier, onClick: (() -> Unit)?) {
+                       modifier: Modifier, status: String? = null, video: (@Composable () -> Unit)? = null,
+                       onClick: (() -> Unit)?) {
     Box(modifier.height(160.dp).clip(RoundedCornerShape(20.dp)).background(LumiCard)
         .border(1.dp, LumiBorder, RoundedCornerShape(20.dp))
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         if (bitmap != null) Image(bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Image(painterResource(cameraImages[index % cameraImages.size]), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        video?.invoke()
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.2f), Color.Black.copy(alpha = 0.85f)))))
-        LumiLabel(if (bitmap == null) "Prévia · indisponível" else "Câmera · " + (index + 1),
-            11, LumiText, modifier = Modifier.align(Alignment.TopStart).padding(9.dp))
+        LumiLabel(status ?: if (bitmap == null) "Prévia · indisponível" else "Câmera · " + (index + 1),
+            11, LumiText, modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
+                .clip(RoundedCornerShape(30.dp)).background(LumiBg.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 3.dp))
         LumiLabel(name, 16, LumiText, true, Modifier.align(Alignment.BottomStart).padding(10.dp))
     }
 }

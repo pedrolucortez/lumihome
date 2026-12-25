@@ -4,7 +4,7 @@ Aplicativo Android em Kotlin e Jetpack Compose para centralizar a casa inteligen
 
 ## Recursos
 
-- **Início** com acesso aos ambientes, cenas, agenda e reprodução.
+- **Início** com acesso aos ambientes, agenda e reprodução.
 - **Casa e Automações** com dispositivos, cenas, scripts e regras do Home Assistant.
 - **Câmeras** com cards padronizados, vídeo Tapo via RTSP e imagens de câmeras do Home Assistant.
 - **Agenda** com calendário mensal, compromissos do dia e lembretes em duas colunas.
@@ -18,11 +18,11 @@ Aplicativo Android em Kotlin e Jetpack Compose para centralizar a casa inteligen
 
 ### Home Assistant
 
-Em **Config** ou em **Ajustes → Home Assistant**, informe a URL e um token de longa duração do Home Assistant. Depois de conectar, escolha os dispositivos de cada ambiente, a cena ou o script de cada botão rápido e o intervalo de atualização. Sem escolha manual, a associação é feita pelo nome.
+Em **Config** ou em **Ajustes → Home Assistant**, informe a URL e um token de longa duração do Home Assistant. Depois de conectar, escolha os dispositivos de cada ambiente. O estado é atualizado em tempo real. Sem escolha manual, a associação é feita pelo nome.
 
 ### Tapo
 
-Em **Câmeras**, configure cada uma das duas câmeras com IP ou nome de rede e a conta da câmera criada no aplicativo Tapo em Configurações avançadas. O suporte depende do modelo e da disponibilidade de RTSP. O Android precisa alcançar a câmera pela rede. Consulte a [documentação da TP-Link](https://www.tp-link.com/latam/support/faq/2680/).
+Em **Câmeras**, configure cada uma das duas câmeras com IP ou nome de rede (há um botão **Buscar na rede**) e a conta da câmera criada no aplicativo Tapo em Configurações avançadas. O suporte depende do modelo e da disponibilidade de RTSP. O Android precisa alcançar a câmera pela rede. Consulte a [documentação da TP-Link](https://www.tp-link.com/latam/support/faq/2680/).
 
 ### Saúde
 

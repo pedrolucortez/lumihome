@@ -4,7 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,17 +42,20 @@ class HomeConfigTest {
     }
 
     @Test
-    fun sceneUsesNameUntilOneIsChosen() {
-        assertEquals("scene.modo_foco", sceneEntity(all, "Modo foco", HomeConfig())?.id)
-        assertNull(sceneEntity(all, "Hora de dormir", HomeConfig()))
-        val chosen = HomeConfig(scenes = mapOf("Hora de dormir" to "script.noite"))
-        assertEquals("script.noite", sceneEntity(all, "Hora de dormir", chosen)?.id)
+    fun configSurvivesSerialization() {
+        val config = HomeConfig(mapOf("Sala" to listOf("light.sala")),
+            listOf(QuickChip("a", "Noite", "sleep", mapOf("light.sala" to "off"), "Paulo:1")))
+        assertEquals(config, Json.decodeFromString<HomeConfig>(Json.encodeToString(config)))
+        val old = """{"rooms":{"Sala":["light.sala"]},"scenes":{"Academia":"scene.a"},"refreshSeconds":60}"""
+        assertEquals(HomeConfig(config.rooms), Json { ignoreUnknownKeys = true }.decodeFromString<HomeConfig>(old))
     }
 
     @Test
-    fun configSurvivesSerialization() {
-        val config = HomeConfig(mapOf("Sala" to listOf("light.sala")), mapOf("Academia" to "scene.a"), 60)
-        assertEquals(config, Json.decodeFromString<HomeConfig>(Json.encodeToString(config)))
+    fun cameraSearchCoversNeighborsExceptItself() {
+        val hosts = neighborHosts("192.168.0.153")
+        assertEquals(253, hosts.size)
+        assertTrue("192.168.0.1" in hosts && "192.168.0.254" in hosts)
+        assertFalse("192.168.0.153" in hosts)
     }
 
     @Test

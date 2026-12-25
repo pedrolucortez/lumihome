@@ -1766,6 +1766,22 @@ internal fun SpotifyUnavailableBlocks(accent: Color) {
     }
 }
 
+/** Mesmo cartão do Spotify que o Painel mostra, conforme o tema escolhido. */
+@Composable
+internal fun PanelSpotifyCard(
+    playback: SpotifyPlayback?,
+    nowMs: Long,
+    onControl: (String) -> Unit,
+    onOpenSpotifyApp: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED) {
+        IndustrialSpotifyCard(playback, nowMs, onControl, onOpenSpotifyApp, modifier)
+    } else {
+        ClassicCompactSpotifyCard(playback, nowMs, onControl, onOpenSpotifyApp, modifier.height(62.dp))
+    }
+}
+
 @Composable
 private fun ClassicCompactSpotifyCard(
     playback: SpotifyPlayback?,

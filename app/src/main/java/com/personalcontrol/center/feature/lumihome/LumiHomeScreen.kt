@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -36,13 +35,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
+import androidx.lifecycle.repeatOnLifecycle
 import com.personalcontrol.center.R
 import com.personalcontrol.center.core.design.UrbanistFamily
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.SpotifyPlayback
-import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
+import com.personalcontrol.center.feature.dashboard.PanelSpotifyCard
 import kotlinx.coroutines.delay
 import java.text.Normalizer
 import java.text.SimpleDateFormat
@@ -74,9 +75,9 @@ private val menu = listOf(
 internal val rooms = listOf("Sala", "Quarto", "Cozinha", "Escritório")
 internal val roomImages = listOf(R.drawable.lumi_room_1, R.drawable.lumi_room_2, R.drawable.lumi_room_3, R.drawable.lumi_room_4)
 internal val cameraImages = listOf(R.drawable.lumi_camera_1, R.drawable.lumi_camera_2, R.drawable.lumi_camera_3, R.drawable.lumi_camera_4)
-internal val quickScenes = listOf("Cheguei em casa", "Modo foco", "Academia", "Hora de dormir", "Sair de casa")
+private val accents = Regex("\\p{M}+")
 internal fun normalized(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-    .replace(Regex("\\p{M}+"), "")
+    .replace(accents, "")
 
 @Composable
 internal fun LumiLabel(text: String, size: Int = 13, color: Color = LumiText, bold: Boolean = false, modifier: Modifier = Modifier) {
@@ -150,10 +151,13 @@ fun LumiDrawer(open: Boolean, onClose: () -> Unit, onHome: () -> Unit, onModule:
 
 @Composable
 internal fun LiveHome(viewModel: LumiHomeViewModel) {
-    val connection by viewModel.connection.collectAsStateWithLifecycle()
-    val config by viewModel.config.collectAsStateWithLifecycle()
-    LaunchedEffect(connection.configured, config.refreshSeconds) {
-        while (connection.configured) { delay(config.refreshSeconds.coerceAtLeast(5) * 1_000L); viewModel.refresh() }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.live.collect {} }
+    }
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        if (message != null) { delay(5_000); viewModel.clearMessage() }
     }
 }
 
@@ -211,13 +215,7 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onMenu: () -> Unit, onModule: (
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                quickScenes.forEachIndexed { index, scene ->
-                    val icon = listOf(Icons.Rounded.Home, Icons.Rounded.CenterFocusStrong, Icons.Rounded.FitnessCenter,
-                        Icons.Rounded.Bedtime, Icons.Rounded.DoorFront)[index]
-                    LumiChip(scene, selected = index == 0, icon = icon) { viewModel.scene(scene) }
-                }
-            }
+            QuickChips(viewModel, connection)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (maxWidth >= 650.dp) {
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -247,11 +245,14 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onMenu: () -> Unit, onModule: (
 @Composable
 private fun RoomGrid(connection: HomeConnection, vm: LumiHomeViewModel, onModule: (String) -> Unit, modifier: Modifier) {
     val config by vm.config.collectAsStateWithLifecycle()
+    val byRoom = remember(connection.entities, config.rooms) {
+        rooms.associateWith { room -> roomEntities(connection.entities, room, config).filter { it.available } }
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rooms.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEachIndexed { col, room ->
-                    val entities = roomEntities(connection.entities, room, config).filter { it.available }
+                    val entities = byRoom[room].orEmpty()
                     val active = entities.count { it.on }
                     Box(Modifier.weight(1f).height(128.dp).clip(RoundedCornerShape(23.dp))
                         .background(LumiCard).border(1.dp, LumiBorder, RoundedCornerShape(23.dp))
@@ -270,7 +271,7 @@ private fun RoomGrid(connection: HomeConnection, vm: LumiHomeViewModel, onModule
                                 .clickable {
                                     val controllable = entities.filter { it.domain in setOf("light", "switch", "fan") }
                                     if (controllable.isEmpty()) vm.notify("Nenhuma luz ou tomada conectada em " + room)
-                                    else controllable.forEach { vm.command(it.domain, if (active > 0) "turn_off" else "turn_on", it.id) }
+                                    else vm.switchAll(controllable, on = active == 0)
                                 }, contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.PowerSettingsNew, "Alternar " + room, Modifier.size(18.dp),
                                     tint = if (active > 0) LumiInk else LumiText)
@@ -301,52 +302,7 @@ private fun HomeSide(events: List<CalendarEvent>, playback: SpotifyPlayback?, vm
                     .clip(RoundedCornerShape(18.dp)).background(LumiCard).clickable { onModule("agenda") }.padding(8.dp))
             }
         }
-        HomeSpotifyCard(playback, vm) { onModule("musica") }
-    }
-}
-
-@Composable
-private fun HomeSpotifyCard(playback: SpotifyPlayback?, vm: LumiHomeViewModel, onOpen: () -> Unit) {
-    val playing = playback?.isPlaying == true
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(LumiSurface)
-            .border(1.dp, LumiBorder, RoundedCornerShape(22.dp))
-            .pointerInput(vm) {
-                var total = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { total = 0f },
-                    onHorizontalDrag = { _, delta -> total += delta },
-                    onDragEnd = {
-                        if (kotlin.math.abs(total) >= 48.dp.toPx()) {
-                            vm.spotify(if (total < 0) SpotifyControlAction.NEXT else SpotifyControlAction.PREVIOUS)
-                        }
-                        total = 0f
-                    },
-                    onDragCancel = { total = 0f },
-                )
-            }
-            .clickable { vm.spotify(if (playing) SpotifyControlAction.PAUSE else SpotifyControlAction.PLAY) }
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        Box(Modifier.size(46.dp).clip(RoundedCornerShape(7.dp)).background(LumiCard),
-            contentAlignment = Alignment.Center) {
-            val art = playback?.albumArtUrl?.takeIf { it.isNotBlank() }
-            if (art != null) AsyncImage(art, "Capa do álbum", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Icon(Icons.Rounded.MusicNote, null, Modifier.size(24.dp), tint = LumiPrimary)
-        }
-        Column(Modifier.weight(1f)) {
-            LumiLabel(playback?.trackName ?: "Sem reprodução", 14, bold = true)
-            LumiLabel(playback?.artistName?.takeIf { it.isNotBlank() } ?: "Spotify", 11, LumiMuted)
-        }
-        Box(Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onOpen),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.OpenInNew, "Abrir Música", Modifier.size(15.dp), tint = LumiMuted)
-        }
-        Box(Modifier.size(32.dp).clip(CircleShape).background(LumiPrimary), contentAlignment = Alignment.Center) {
-            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (playing) "Pausar" else "Tocar", Modifier.size(18.dp), tint = LumiInk)
-        }
+        PanelSpotifyCard(playback, currentTime(), onControl = vm::spotifyControl,
+            onOpenSpotifyApp = vm::openSpotifyApp, modifier = Modifier.fillMaxWidth())
     }
 }

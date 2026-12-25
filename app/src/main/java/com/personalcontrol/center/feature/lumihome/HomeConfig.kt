@@ -3,17 +3,14 @@ package com.personalcontrol.center.feature.lumihome
 import kotlinx.serialization.Serializable
 import java.net.URI
 
-/** Preferências da integração. Ambiente ou cena ausente do mapa usa a associação automática por nome. */
+/** Preferências da integração. Ambiente ausente do mapa usa a associação automática por nome. */
 @Serializable
 data class HomeConfig(
     val rooms: Map<String, List<String>> = emptyMap(),
-    val scenes: Map<String, String> = emptyMap(),
-    val refreshSeconds: Int = 30,
+    val chips: List<QuickChip> = defaultChips,
 )
 
-internal val refreshOptions = listOf(10 to "10 s", 30 to "30 s", 60 to "1 min", 300 to "5 min")
 internal val roomDomains = setOf("light", "switch", "climate", "fan", "cover", "media_player")
-internal val sceneDomains = setOf("scene", "script")
 
 internal fun roomEntities(all: List<HomeEntity>, room: String, config: HomeConfig): List<HomeEntity> {
     val chosen = config.rooms[room]
@@ -27,14 +24,6 @@ internal fun roomEntities(all: List<HomeEntity>, room: String, config: HomeConfi
             normalized(entity.name + " " + entity.id).contains(normalized(room)) &&
             !(entity.domain in setOf("light", "switch") &&
                 parents.any { entity.id.substringAfter('.').startsWith(it) })
-    }
-}
-
-internal fun sceneEntity(all: List<HomeEntity>, scene: String, config: HomeConfig): HomeEntity? {
-    val chosen = config.scenes[scene]
-    val key: (String) -> String = { normalized(it).replace(Regex("[^a-z0-9]"), "") }
-    return all.firstOrNull {
-        it.domain in sceneDomains && if (chosen != null) it.id == chosen else key(it.name) == key(scene)
     }
 }
 

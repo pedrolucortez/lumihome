@@ -16,6 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -39,6 +43,9 @@ class LumiHomeViewModel @Inject constructor(
 ) : ViewModel() {
     val connection = home.state
     val config = home.config
+    val live = home.live
+    /** Última foto de cada câmera, para o cartão não abrir vazio. */
+    val cameraShots = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
     val snapshot = dashboard.observeDashboard().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardSnapshot())
     val weather = weatherClient.state
     private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
@@ -53,8 +60,6 @@ class LumiHomeViewModel @Inject constructor(
     val routineDone = _routineDone.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
     val message = _message.asStateFlow()
-
-    init { viewModelScope.launch { home.refresh() } }
 
     private fun loadRoutines(profile: String): List<LumiRoutine> {
         val saved = prefs.getString("routines_$profile", null)
@@ -105,6 +110,10 @@ class LumiHomeViewModel @Inject constructor(
         _routineDone.value = done
     }
 
+    private fun completeRoutine(profile: String, id: String) {
+        if ("$profile:$id" !in loadRoutineDone()) toggleRoutine(profile, id)
+    }
+
     fun selectProfile(name: String) {
         _profile.value = name
         prefs.edit().putString("profile", name).apply()
@@ -135,7 +144,34 @@ class LumiHomeViewModel @Inject constructor(
     fun disconnect() = viewModelScope.launch { home.disconnect(); notify("Conexão removida") }
 
     fun command(domain: String, service: String, id: String, extra: JsonObject = buildJsonObject {}) = viewModelScope.launch {
-        home.service(domain, service, id, extra).onFailure { notify(it.message ?: "Falha no comando") }
+        home.service(domain, service, listOf(id), extra).onFailure { notify(it.message ?: "Falha no comando") }
+    }
+
+    /** Liga ou desliga vários dispositivos com um único comando. */
+    fun switchAll(entities: List<HomeEntity>, on: Boolean) = viewModelScope.launch {
+        home.service("homeassistant", if (on) "turn_on" else "turn_off", entities.map { it.id })
+            .onFailure { notify(it.message ?: "Falha no comando") }
+    }
+
+    fun runChip(chip: QuickChip) = viewModelScope.launch {
+        chip.routine?.let { key ->
+            val profile = key.substringBefore(':')
+            val id = key.substringAfter(':')
+            if (_routines.value[profile].orEmpty().any { it.id == id }) completeRoutine(profile, id)
+        }
+        if (chip.actions.isEmpty()) { notify("${chip.name}: rotina concluída"); return@launch }
+        val known = connection.value.entities.associateBy { it.id }
+        if (!connection.value.connected) { notify("Home Assistant desconectado"); return@launch }
+        val ready = chip.actions.filterKeys { known[it]?.available == true }
+        val missing = chip.actions.size - ready.size
+        if (ready.isEmpty()) { notify("${chip.name}: dispositivos indisponíveis"); return@launch }
+        val failures = chipCommands(ready).map { async { home.service(it.domain, it.service, it.ids) } }.awaitAll()
+            .mapNotNull { it.exceptionOrNull() }
+        notify(when {
+            failures.isNotEmpty() -> "${chip.name}: ${failures.first().message}"
+            missing > 0 -> "${chip.name} executado · $missing indisponível(is)"
+            else -> "${chip.name} executado"
+        })
     }
 
     fun toggle(entity: HomeEntity) {
@@ -148,11 +184,6 @@ class LumiHomeViewModel @Inject constructor(
         command(domain, service, entity.id)
     }
 
-    fun scene(name: String) {
-        val entity = sceneEntity(connection.value.entities, name, config.value)
-        if (entity == null) notify("Escolha a cena “$name” em Config > Cenas rápidas.") else toggle(entity)
-    }
-
     fun spotify(action: SpotifyControlAction) = viewModelScope.launch {
         val result = localSpotify.controlLocal(action)
         if (result.isFailure) {
@@ -161,13 +192,31 @@ class LumiHomeViewModel @Inject constructor(
         }
     }
 
+    /** Comandos no formato usado pelo cartão do Painel. */
+    fun spotifyControl(action: String) {
+        when (action) {
+            "tocar" -> spotify(SpotifyControlAction.PLAY)
+            "pausar" -> spotify(SpotifyControlAction.PAUSE)
+            "próxima faixa" -> spotify(SpotifyControlAction.NEXT)
+            "faixa anterior" -> spotify(SpotifyControlAction.PREVIOUS)
+        }
+    }
+
+    fun openSpotifyApp() {
+        if (!localSpotify.openSpotifyApp()) notify("Spotify não encontrado neste aparelho")
+    }
+
     fun seekSpotify(positionMs: Long) = viewModelScope.launch {
         if (localSpotify.hasActiveSession() && localSpotify.seekTo(positionMs).isSuccess) return@launch
         if (spotify.isConfigured()) spotify.seekTo(positionMs).onFailure { notify("Não foi possível avançar a faixa") }
         else notify("Sessão Spotify indisponível")
     }
 
-    suspend fun camera(id: String) = home.cameraImage(id)
+    /** Foto atual da câmera, já reduzida e decodificada fora da thread da interface. */
+    suspend fun cameraShot(id: String): androidx.compose.ui.graphics.ImageBitmap? {
+        val bytes = home.cameraImage(id) ?: return null
+        return withContext(Dispatchers.Default) { decodeShot(bytes) }?.also { cameraShots[id] = it }
+    }
     suspend fun cameraStream(id: String) = home.cameraStream(id)
 
     fun tapoCameras(): List<TapoCamera> = (0..1).mapNotNull { index ->
