@@ -195,7 +195,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private object ClassicPalette {
-    val Bg = Color(0xFF101111)
+    val Bg = Color(0xFF000000)
     val Card = Color(0xFF1E1F20)
     val CardBorder = Color(0xFF353637)
     val Tile = Color(0xFF252627)

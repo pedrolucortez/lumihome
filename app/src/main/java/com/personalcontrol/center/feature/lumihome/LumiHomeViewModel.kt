@@ -1,0 +1,137 @@
+package com.personalcontrol.center.feature.lumihome
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.personalcontrol.center.data.repository.DashboardRepository
+import com.personalcontrol.center.domain.model.DashboardSnapshot
+import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
+import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
+import com.personalcontrol.center.integrations.spotify.SpotifyLocalMediaBridge
+import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
+import com.personalcontrol.center.core.security.KeystoreCryptoManager
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import javax.inject.Inject
+
+@HiltViewModel
+class LumiHomeViewModel @Inject constructor(
+    private val home: LumiHomeRepository,
+    dashboard: DashboardRepository,
+    weatherClient: OpenMeteoWeatherClient,
+    private val spotify: SpotifyApiClient,
+    private val localSpotify: SpotifyLocalMediaBridge,
+    private val crypto: KeystoreCryptoManager,
+    @ApplicationContext context: Context,
+) : ViewModel() {
+    val connection = home.state
+    val snapshot = dashboard.observeDashboard().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardSnapshot())
+    val weather = weatherClient.state
+    private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
+    private val _profile = MutableStateFlow(prefs.getString("profile", "Pedro") ?: "Pedro")
+    val profile = _profile.asStateFlow()
+    private fun todayKey() = "habits_" + java.time.LocalDate.now()
+    private val _habits = MutableStateFlow(prefs.getStringSet(todayKey(), emptySet()).orEmpty().toSet())
+    val habits = _habits.asStateFlow()
+    private val _message = MutableStateFlow<String?>(null)
+    val message = _message.asStateFlow()
+
+    init { viewModelScope.launch { home.refresh() } }
+
+    fun selectProfile(name: String) {
+        _profile.value = name
+        prefs.edit().putString("profile", name).apply()
+    }
+
+    fun toggleHabit(name: String) {
+        val key = todayKey()
+        val updated = prefs.getStringSet(key, emptySet()).orEmpty().toMutableSet()
+        if (!updated.add(name)) updated.remove(name)
+        _habits.value = updated
+        prefs.edit().putStringSet(key, updated).apply()
+    }
+
+    fun clearMessage() { _message.value = null }
+    fun notify(text: String) { _message.value = text }
+    fun refresh() = viewModelScope.launch { home.refresh() }
+    suspend fun savedUrl() = home.savedUrl()
+
+    fun configure(url: String, token: String) = viewModelScope.launch {
+        home.configure(url, token).onSuccess { notify("Home Assistant conectado") }
+            .onFailure { notify(it.message ?: "Falha na conexão") }
+    }
+
+    fun disconnect() = viewModelScope.launch { home.disconnect(); notify("Conexão removida") }
+
+    fun command(domain: String, service: String, id: String, extra: JsonObject = buildJsonObject {}) = viewModelScope.launch {
+        home.service(domain, service, id, extra).onFailure { notify(it.message ?: "Falha no comando") }
+    }
+
+    fun toggle(entity: HomeEntity) {
+        if (!entity.available) { notify("Dispositivo indisponível"); return }
+        val service = if (entity.domain == "scene" || entity.domain == "script") "turn_on"
+            else if (entity.on || (entity.domain == "climate" && entity.state != "off")) "turn_off" else "turn_on"
+        val domain = if (entity.domain == "switch" || entity.domain == "light" || entity.domain == "automation" ||
+            entity.domain == "scene" || entity.domain == "script" || entity.domain == "climate") entity.domain else return
+        command(domain, service, entity.id)
+    }
+
+    fun scene(name: String) {
+        val normalize: (String) -> String = { java.text.Normalizer.normalize(it.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]"), "") }
+        val entity = connection.value.entities.firstOrNull {
+            it.domain in setOf("scene", "script") && normalize(it.name) == normalize(name)
+        }
+        if (entity == null) notify("Configure a cena “$name” no Home Assistant.") else toggle(entity)
+    }
+
+    fun spotify(action: SpotifyControlAction) = viewModelScope.launch {
+        val result = localSpotify.controlLocal(action)
+        if (result.isFailure) {
+            if (spotify.isConfigured()) spotify.sendControl(action).onFailure { notify("Falha ao controlar Spotify") }
+            else notify("Spotify indisponível")
+        }
+    }
+
+    fun seekSpotify(positionMs: Long) = viewModelScope.launch {
+        if (localSpotify.hasActiveSession() && localSpotify.seekTo(positionMs).isSuccess) return@launch
+        if (spotify.isConfigured()) spotify.seekTo(positionMs).onFailure { notify("Não foi possível avançar a faixa") }
+        else notify("Sessão Spotify indisponível")
+    }
+
+    suspend fun camera(id: String) = home.cameraImage(id)
+
+    fun tapoCameras(): List<TapoCamera> = (0..1).mapNotNull { index ->
+        prefs.getString("tapo_$index", null)?.let(crypto::decrypt)?.let { TapoCamera.decode(it) }
+    }
+
+    fun saveTapo(index: Int, camera: TapoCamera?) {
+        if (index !in 0..1) return
+        if (camera == null) prefs.edit().remove("tapo_$index").apply()
+        else prefs.edit().putString("tapo_$index", crypto.encrypt(camera.encode())).apply()
+    }
+
+    fun tapoCamera(index: Int): TapoCamera? =
+        prefs.getString("tapo_$index", null)?.let(crypto::decrypt)?.let { TapoCamera.decode(it) }
+
+    fun voiceCommand(raw: String): String? {
+        val text = raw.lowercase().trim()
+        val match = connection.value.entities.firstOrNull {
+            it.available && it.domain in setOf("light", "switch", "scene", "script") &&
+                text.contains(it.name.lowercase())
+        } ?: return "Comando não reconhecido. Diga o nome do dispositivo ou da cena."
+        if (match.domain in setOf("scene", "script")) toggle(match)
+        else if ("desligar" in text || "apagar" in text) command(match.domain, "turn_off", match.id)
+        else if ("ligar" in text || "acender" in text) command(match.domain, "turn_on", match.id)
+        else return "Diga ligar ou desligar e o nome do dispositivo."
+        return null
+    }
+}

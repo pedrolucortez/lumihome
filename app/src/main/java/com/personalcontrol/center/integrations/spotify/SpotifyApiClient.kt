@@ -14,6 +14,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.put
+import io.ktor.client.request.url
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -224,6 +225,18 @@ class SpotifyApiClient @Inject constructor(
                 syncedAt = System.currentTimeMillis(),
             ),
         )
+    }
+
+    suspend fun seekTo(positionMs: Long): Result<Unit> = runCatching {
+        val token = credentials.getSecret(CredentialKeys.SPOTIFY_ACCESS_TOKEN)
+            ?: error("Conecte o Spotify em Ajustes")
+        val response = httpClient.put("https://api.spotify.com/v1/me/player/seek") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            url { parameters.append("position_ms", positionMs.coerceAtLeast(0).toString()) }
+        }
+        check(response.status.isSuccess()) { "Spotify HTTP ${response.status.value}" }
+        syncPlayback()
+        Unit
     }
 
     suspend fun sendControl(action: SpotifyControlAction): Result<Unit> = runCatching {

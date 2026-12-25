@@ -76,6 +76,7 @@ import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.core.common.SoundEvent
 import com.personalcontrol.center.core.common.TonePreset
 import com.personalcontrol.center.core.common.TimeFormatters
+import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.core.design.IndustrialColors
 import com.personalcontrol.center.core.design.LocalAppThemeStyle
@@ -384,6 +385,43 @@ private fun AppearancePanel(state: SettingsUiState, viewModel: SettingsViewModel
             }
         }
         Spacer(modifier = Modifier.height(2.dp))
+        Text("Tamanho da fonte", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            UiScale.entries.forEach { scale ->
+                StandByFilterPill(
+                    label = scale.label,
+                    selected = prefs.uiScale == scale,
+                    accentColor = StandByColors.DotAccent,
+                    onClick = { viewModel.setUiScale(scale) },
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text("Rotina & Expediente", style = StandByTypography.titleSmall, color = StandByColors.CodexAccent)
+        ToggleRow("Modo Trabalho / Noite (08h–18h)", prefs.autoWorkNightModeEnabled, viewModel::setAutoWorkNightMode)
+        Text(
+            text = "Redmine atualiza a cada 15s no expediente e 5m fora do expediente.",
+            style = StandByTypography.labelSmall,
+            color = StandByColors.TextTertiary,
+        )
+        Text("Horário do lembrete \"Fechar dia\"", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(17 to 30, 17 to 45, 18 to 0, 18 to 30).forEach { (h, m) ->
+                StandByFilterPill(
+                    label = "%02d:%02d".format(h, m),
+                    selected = prefs.endOfDayHour == h && prefs.endOfDayMinute == m,
+                    accentColor = StandByColors.MuseAccent,
+                    onClick = { viewModel.setEndOfDayTime(h, m) },
+                )
+            }
+        }
+    }
+}
+
+/** Controles compartilhados de descanso, energia e aparência da tela. */
+@Composable
+fun DisplaySettingsContent(prefs: UserPreferences, viewModel: SettingsViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ToggleRow("Modo Painel (tela ligada com FLAG_KEEP_SCREEN_ON)", prefs.standByModeEnabled, viewModel::setStandByMode)
         ToggleRow("Modo Econômico (reduz sincronizações e animações)", prefs.ecoModeEnabled, viewModel::setEcoMode)
         ToggleRow("Proteção OLED anti-burn-in", prefs.oledBurnInProtection, viewModel::setOledProtection)
@@ -394,7 +432,7 @@ private fun AppearancePanel(state: SettingsUiState, viewModel: SettingsViewModel
             onClick = viewModel::triggerIdleStandbyTest,
         )
         Text(
-            text = "Ativa a tela de espera com relógio móvel (dispara automaticamente após 1h sem uso).",
+            text = "Abre a tela de espera para testar a aparência selecionada.",
             style = StandByTypography.labelSmall,
             color = StandByColors.TextTertiary,
         )
@@ -424,7 +462,7 @@ private fun AppearancePanel(state: SettingsUiState, viewModel: SettingsViewModel
             }
         }
         Text(
-            "O painel entra automaticamente no modo escolhido após ${prefs.idleTimeout.label} sem uso.",
+            "O modo escolhido é ativado após ${prefs.idleTimeout.label} sem interação.",
             style = StandByTypography.labelSmall, color = StandByColors.TextTertiary,
         )
         Text("Fundo do modo descanso", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
@@ -473,36 +511,6 @@ private fun AppearancePanel(state: SettingsUiState, viewModel: SettingsViewModel
                 valueRange = 0.05f..1.0f,
                 colors = SliderDefaults.colors(thumbColor = StandByColors.CodexAccent, activeTrackColor = StandByColors.CodexAccent),
             )
-        }
-        Text("Tamanho da fonte", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            UiScale.entries.forEach { scale ->
-                StandByFilterPill(
-                    label = scale.label,
-                    selected = prefs.uiScale == scale,
-                    accentColor = StandByColors.DotAccent,
-                    onClick = { viewModel.setUiScale(scale) },
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text("Rotina & Expediente", style = StandByTypography.titleSmall, color = StandByColors.CodexAccent)
-        ToggleRow("Modo Trabalho / Noite (08h–18h)", prefs.autoWorkNightModeEnabled, viewModel::setAutoWorkNightMode)
-        Text(
-            text = "Redmine atualiza a cada 15s no expediente e 5m fora do expediente.",
-            style = StandByTypography.labelSmall,
-            color = StandByColors.TextTertiary,
-        )
-        Text("Horário do lembrete \"Fechar dia\"", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(17 to 30, 17 to 45, 18 to 0, 18 to 30).forEach { (h, m) ->
-                StandByFilterPill(
-                    label = "%02d:%02d".format(h, m),
-                    selected = prefs.endOfDayHour == h && prefs.endOfDayMinute == m,
-                    accentColor = StandByColors.MuseAccent,
-                    onClick = { viewModel.setEndOfDayTime(h, m) },
-                )
-            }
         }
     }
 }

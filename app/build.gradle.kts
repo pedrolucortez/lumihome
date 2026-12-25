@@ -67,6 +67,7 @@ ksp {
 }
 
 dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -109,6 +110,7 @@ dependencies {
     implementation(libs.firebase.messaging)
 
     implementation(libs.media3.exoplayer)
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.7.1")
     implementation(libs.media3.common)
 
     implementation(libs.coil.compose)

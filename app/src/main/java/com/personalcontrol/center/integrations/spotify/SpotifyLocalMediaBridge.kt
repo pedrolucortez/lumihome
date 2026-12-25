@@ -124,6 +124,11 @@ class SpotifyLocalMediaBridge @Inject constructor(
         attachedCallback = null
     }
 
+    fun seekTo(positionMs: Long): Result<Unit> {
+        val controller = activeController ?: return Result.failure(IllegalStateException("Sessão local indisponível"))
+        return runCatching { controller.transportControls.seekTo(positionMs.coerceAtLeast(0)) }
+    }
+
     fun controlLocal(action: SpotifyControlAction): Result<Unit> {
         val controller = activeController
         if (controller != null) {
