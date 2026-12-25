@@ -84,11 +84,9 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
                 "casa" -> {
                     val room = module.substringAfter(':', "")
                     val entities = if (room.isNotBlank()) roomEntities(connection.entities, room)
-                        else connection.entities.filter { it.domain in setOf("light", "switch", "climate", "fan", "cover") }
+                        else connection.entities.filter { it.domain in setOf("light", "switch", "climate", "fan", "cover", "media_player") }
                     if (entities.isEmpty()) ConnectionHint(connection) { onModule("config") }
-                    entities.sortedBy { it.name }.forEach { entity ->
-                        EntityCard(entity, viewModel)
-                    }
+                    LumiDeviceGrid(entities.sortedBy { it.name }, viewModel) { entity -> EntityCard(entity, viewModel) }
                 }
                 "automacoes" -> {
                     val automations = connection.entities.filter { it.domain == "automation" }.sortedBy { it.name }
@@ -287,13 +285,7 @@ internal fun CameraTile(name: String, index: Int, bitmap: androidx.compose.ui.gr
 
 @Composable
 private fun HabitPanel(vm: LumiHomeViewModel) {
-    val done by vm.habits.collectAsStateWithLifecycle()
-    LumiPanel {
-        LumiLabel("Rotinas de hoje", 17, bold = true)
-        listOf("Meditação 10 min", "500 ml de Água", "Pausa sem telas", "Leitura 20 págs", "Organizar mesa", "Modo Dormir").forEach { habit ->
-            LumiChip(habit, habit in done, if (habit in done) Icons.Rounded.Check else Icons.Rounded.Circle) { vm.toggleHabit(habit) }
-        }
-    }
+    LumiRoutines(vm)
 }
 
 @Composable

@@ -21,6 +21,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import javax.inject.Inject
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class LumiRoutine(val id: String, val name: String, val time: String = "")
 
 @HiltViewModel
 class LumiHomeViewModel @Inject constructor(
@@ -41,10 +46,63 @@ class LumiHomeViewModel @Inject constructor(
     private fun todayKey() = "habits_" + java.time.LocalDate.now()
     private val _habits = MutableStateFlow(prefs.getStringSet(todayKey(), emptySet()).orEmpty().toSet())
     val habits = _habits.asStateFlow()
+    private val _routines = MutableStateFlow(listOf("Pedro", "Paulo").associateWith { loadRoutines(it) })
+    val routines = _routines.asStateFlow()
+    private val _routineDone = MutableStateFlow(loadRoutineDone())
+    val routineDone = _routineDone.asStateFlow()
     private val _message = MutableStateFlow<String?>(null)
     val message = _message.asStateFlow()
 
     init { viewModelScope.launch { home.refresh() } }
+
+    private fun loadRoutines(profile: String): List<LumiRoutine> {
+        val saved = prefs.getString("routines_$profile", null)
+        if (saved != null) return runCatching {
+            val array = JSONArray(saved)
+            (0 until array.length()).map { index ->
+                val item = array.getJSONObject(index)
+                LumiRoutine(item.getString("id"), item.getString("name"), item.optString("time"))
+            }
+        }.getOrDefault(emptyList())
+        return listOf("Meditação 10 min", "500 ml de Água", "Pausa sem telas", "Leitura 20 págs", "Organizar mesa", "Modo Dormir")
+            .mapIndexed { index, name -> LumiRoutine("default_$index", name) }
+    }
+
+    private fun loadRoutineDone(): Set<String> =
+        prefs.getStringSet("routine_done_${java.time.LocalDate.now()}", emptySet()).orEmpty().toSet()
+
+    fun saveRoutine(profile: String, id: String?, name: String, time: String) {
+        if (profile !in setOf("Pedro", "Paulo") || name.isBlank()) return
+        val list = _routines.value[profile].orEmpty().toMutableList()
+        if (id == null) list.add(LumiRoutine(UUID.randomUUID().toString(), name.trim(), time))
+        else {
+            val index = list.indexOfFirst { it.id == id }
+            if (index < 0) return
+            list[index] = LumiRoutine(id, name.trim(), time)
+        }
+        persistRoutines(profile, list)
+    }
+
+    fun deleteRoutine(profile: String, id: String) {
+        if (profile !in setOf("Pedro", "Paulo")) return
+        persistRoutines(profile, _routines.value[profile].orEmpty().filterNot { it.id == id })
+    }
+
+    private fun persistRoutines(profile: String, list: List<LumiRoutine>) {
+        val array = JSONArray()
+        list.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("time", it.time)) }
+        prefs.edit().putString("routines_$profile", array.toString()).apply()
+        _routines.value = _routines.value + (profile to list)
+    }
+
+    fun toggleRoutine(profile: String, id: String) {
+        val key = "routine_done_${java.time.LocalDate.now()}"
+        val done = loadRoutineDone().toMutableSet()
+        val entry = "$profile:$id"
+        if (!done.add(entry)) done.remove(entry)
+        prefs.edit().putStringSet(key, done).apply()
+        _routineDone.value = done
+    }
 
     fun selectProfile(name: String) {
         _profile.value = name

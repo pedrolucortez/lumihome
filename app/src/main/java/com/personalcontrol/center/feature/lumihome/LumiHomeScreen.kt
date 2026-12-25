@@ -178,7 +178,6 @@ internal fun LumiMenuButton(onMenu: () -> Unit) {
 fun LumiHomeScreen(viewModel: LumiHomeViewModel, onMenu: () -> Unit, onModule: (String) -> Unit) {
     LiveHome(viewModel)
     val connection by viewModel.connection.collectAsStateWithLifecycle()
-    val profile by viewModel.profile.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val now = currentTime()
@@ -201,15 +200,9 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onMenu: () -> Unit, onModule: (
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LumiMenuButton(onMenu)
                 Column(Modifier.weight(1f)) {
-                    LumiLabel("$greeting, $profile", 21, bold = true)
+                    LumiLabel(greeting, 21, bold = true)
                     LumiLabel(listOfNotNull(date, weather?.let { "Clima " + it.tempC + "°C" },
                         humidity?.let { "Sala " + it.state + "%" }).joinToString(" • "), 12, LumiMuted)
-                }
-                Row(Modifier.clip(RoundedCornerShape(30.dp)).background(LumiSurface).padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    listOf("Pedro", "Paulo").forEach { name ->
-                        LumiChip(name, selected = name == profile) { viewModel.selectProfile(name) }
-                    }
                 }
                 Box(Modifier.size(36.dp).clip(CircleShape).background(LumiSurface).clickable { onModule("config") },
                     contentAlignment = Alignment.Center) {
