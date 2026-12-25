@@ -93,7 +93,7 @@ fun PersonalControlTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = StandByTypography,
+            typography = if (themeStyle == AppThemeStyle.STANDBY_CLASSIC) ClassicTypography else BaseTypography,
         ) {
             // O estilo-base herdado por todo `Text` que só troca o fontSize (bodyLarge) tem linha fixa
             // de 24sp; em fonte "Grande" isso estoura pílulas e cartões de altura fixa. Aqui só o

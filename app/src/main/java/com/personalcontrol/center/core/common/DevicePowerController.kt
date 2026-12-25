@@ -34,6 +34,7 @@ object DevicePowerController {
         isIdleLocked: Boolean = false,
         allowScreenOffOnBattery: Boolean = false,
         currentHour: Int = java.time.LocalTime.now().hour,
+        idleBrightness: Float = 0.35f,
     ) {
         val window = activity.window
 
@@ -61,7 +62,7 @@ object DevicePowerController {
         val nightScheduleActive = preferences.autoNightDimEnabled &&
             isWithinNightSchedule(currentHour, preferences.nightStartHour, preferences.nightEndHour)
         val targetBrightness = when {
-            isIdleLocked -> 0.04f
+            isIdleLocked -> idleBrightness.coerceIn(0.03f, 0.35f)
             nightScheduleActive -> preferences.nightBrightness.coerceIn(0.03f, 0.5f)
             preferences.brightnessMode == BrightnessMode.AUTO -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             preferences.brightnessMode == BrightnessMode.MANUAL -> preferences.manualBrightness.coerceIn(0.05f, 1.0f)

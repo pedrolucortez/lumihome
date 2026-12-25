@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,7 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import com.personalcontrol.center.data.repository.DashboardRepository
+import com.personalcontrol.center.domain.model.DashboardSnapshot
+import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
+import com.personalcontrol.center.integrations.spotify.SpotifyLocalMediaBridge
+import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,6 +72,9 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var calendarClient: GoogleCalendarApiClient
     @Inject lateinit var microsoftTodoClient: MicrosoftTodoApiClient
     @Inject lateinit var idleModeController: IdleModeController
+    @Inject lateinit var dashboardRepository: DashboardRepository
+    @Inject lateinit var weatherClient: OpenMeteoWeatherClient
+    @Inject lateinit var spotifyLocalBridge: SpotifyLocalMediaBridge
 
     private val batteryPctState = mutableIntStateOf(-1)
     private var batteryReceiverRegistered = false
@@ -139,16 +151,45 @@ class MainActivity : ComponentActivity() {
             val isCharging by idleModeController.isCharging.collectAsStateWithLifecycle()
             val allowScreenOffOnBattery by idleModeController.allowScreenOffOnBattery.collectAsStateWithLifecycle()
             val batteryPct = batteryPctState.intValue
-            val currentHour = remember { mutableIntStateOf(LocalTime.now().hour) }
-
-            LaunchedEffect(Unit) {
+            val restSnapshot by produceState<DashboardSnapshot?>(null, isIdleLocked) {
+                if (isIdleLocked) {
+                    dashboardRepository.observeDashboard().collect { value = it }
+                }
+            }
+            val weather by weatherClient.state.collectAsStateWithLifecycle()
+            val restLastTouch = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+            val restDimStage = remember { mutableIntStateOf(0) }
+            LaunchedEffect(isIdleLocked, prefs.oledBurnInProtection) {
+                restDimStage.intValue = 0
+                if (!isIdleLocked || !prefs.oledBurnInProtection) return@LaunchedEffect
+                restLastTouch.longValue = SystemClock.elapsedRealtime()
                 while (true) {
                     delay(15_000L)
+                    val inactiveMs = SystemClock.elapsedRealtime() - restLastTouch.longValue
+                    restDimStage.intValue = when {
+                        inactiveMs >= 600_000L -> 3
+                        inactiveMs >= 300_000L -> 2
+                        inactiveMs >= 120_000L -> 1
+                        else -> 0
+                    }
+                }
+            }
+            val restBrightness = when (if (prefs.oledBurnInProtection) restDimStage.intValue else 0) {
+                1 -> 0.12f
+                2 -> 0.06f
+                3 -> 0.03f
+                else -> 0.35f
+            }
+            val currentHour = remember { mutableIntStateOf(LocalTime.now().hour) }
+
+            LaunchedEffect(prefs.idleTimeout) {
+                while (true) {
                     currentHour.intValue = LocalTime.now().hour
                     idleModeController.checkIdleTimeout(
-                        idleTimeoutMs = IdleModeController.DEFAULT_IDLE_TIMEOUT_MS,
+                        idleTimeoutMs = prefs.idleTimeout.durationMs,
                         batteryScreenOffMs = IdleModeController.BATTERY_SCREEN_OFF_MS,
                     )
+                    delay(1_000L)
                 }
             }
 
@@ -162,6 +203,8 @@ class MainActivity : ComponentActivity() {
                 prefs.lockLandscapeInStandBy,
                 isIdleLocked,
                 allowScreenOffOnBattery,
+                restBrightness,
+                prefs.oledBurnInProtection,
                 currentHour.intValue,
             ) {
                 DevicePowerController.applyWindowPreferences(
@@ -170,6 +213,7 @@ class MainActivity : ComponentActivity() {
                     isIdleLocked = isIdleLocked,
                     allowScreenOffOnBattery = allowScreenOffOnBattery,
                     currentHour = currentHour.intValue,
+                    idleBrightness = restBrightness,
                 )
             }
 
@@ -223,8 +267,33 @@ class MainActivity : ComponentActivity() {
 
                     IdleStandbyOverlay(
                         visible = isIdleLocked,
+                        background = prefs.restBackground,
+                        displayMode = prefs.restDisplayMode,
+                        onDisplayModeChange = { mode ->
+                            lifecycleScope.launch { preferencesDataStore.setRestDisplayMode(mode) }
+                        },
+                        protectOled = prefs.oledBurnInProtection,
+                        onInteraction = {
+                            restLastTouch.longValue = SystemClock.elapsedRealtime()
+                            restDimStage.intValue = 0
+                        },
                         isCharging = isCharging,
                         batteryPct = batteryPct,
+                        weather = weather,
+                        playback = restSnapshot?.spotify,
+                        events = restSnapshot?.calendarEvents.orEmpty(),
+                        onSpotifyControl = { command ->
+                            val action = when (command) {
+                                "pausar" -> SpotifyControlAction.PAUSE
+                                "faixa anterior" -> SpotifyControlAction.PREVIOUS
+                                "próxima faixa" -> SpotifyControlAction.NEXT
+                                else -> SpotifyControlAction.PLAY
+                            }
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val local = spotifyLocalBridge.controlLocal(action)
+                                if (local.isFailure && spotifyClient.isConfigured()) spotifyClient.sendControl(action)
+                            }
+                        },
                         onWake = {
                             if (idleModeController.wakeUp()) {
                                 lifecycleScope.launch(Dispatchers.IO) {

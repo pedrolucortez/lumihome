@@ -295,6 +295,10 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    fun enterRestMode() {
+        idleModeController.enterIdleNow()
+    }
+
     fun onSpotifyControlRequested(action: String) {
         viewModelScope.launch {
             val mapped = when (action) {

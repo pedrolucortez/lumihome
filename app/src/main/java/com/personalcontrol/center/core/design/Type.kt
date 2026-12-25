@@ -1,12 +1,16 @@
 package com.personalcontrol.center.core.design
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.TextStyle
+import com.personalcontrol.center.R
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val StandByTypography = Typography(
+val BaseTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
@@ -84,3 +88,42 @@ val TabularClockStyle = TextStyle(
     fontFeatureSettings = "tnum",
     color = StandByColors.TextPrimary,
 )
+
+@OptIn(ExperimentalTextApi::class)
+val UrbanistFamily = FontFamily(
+    *listOf(
+        FontWeight.Light,
+        FontWeight.Normal,
+        FontWeight.Medium,
+        FontWeight.SemiBold,
+        FontWeight.Bold,
+    ).map { weight ->
+        Font(
+            resId = R.font.urbanist_variable,
+            weight = weight,
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+        )
+    }.toTypedArray()
+)
+
+val ClassicTypography = BaseTypography.run {
+    copy(
+        displayLarge = displayLarge.copy(fontFamily = UrbanistFamily),
+        displayMedium = displayMedium.copy(fontFamily = UrbanistFamily),
+        displaySmall = displaySmall.copy(fontFamily = UrbanistFamily),
+        headlineLarge = headlineLarge.copy(fontFamily = UrbanistFamily),
+        headlineMedium = headlineMedium.copy(fontFamily = UrbanistFamily),
+        headlineSmall = headlineSmall.copy(fontFamily = UrbanistFamily),
+        titleLarge = titleLarge.copy(fontFamily = UrbanistFamily),
+        titleMedium = titleMedium.copy(fontFamily = UrbanistFamily),
+        titleSmall = titleSmall.copy(fontFamily = UrbanistFamily),
+        bodyLarge = bodyLarge.copy(fontFamily = UrbanistFamily),
+        bodyMedium = bodyMedium.copy(fontFamily = UrbanistFamily),
+        bodySmall = bodySmall.copy(fontFamily = UrbanistFamily),
+        labelLarge = labelLarge.copy(fontFamily = UrbanistFamily),
+        labelMedium = labelMedium.copy(fontFamily = UrbanistFamily),
+        labelSmall = labelSmall.copy(fontFamily = UrbanistFamily),
+    )
+}
+
+val StandByTypography = ClassicTypography

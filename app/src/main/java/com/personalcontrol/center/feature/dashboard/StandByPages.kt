@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,15 +92,19 @@ enum class StandByPage(val label: String) {
 
 @Composable
 fun StandByPageSwitcherPill(
+    onEnterRestMode: () -> Unit,
     activePage: StandByPage,
     isIndustrial: Boolean,
     onSelectPage: (StandByPage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val bg = if (isIndustrial) IndustrialColors.PillBg else Color(0xFF1A1D24)
-    val border = if (isIndustrial) IndustrialColors.ScreenBorder else Color(0xFF2D3038)
-    val activeBg = if (isIndustrial) IndustrialColors.Orange else Color(0xFF5BD15F)
+    val density = LocalDensity.current
+    val restThreshold = with(density) { 40.dp.toPx() }
+    val enterRest by rememberUpdatedState(onEnterRestMode)
+    val bg = if (isIndustrial) IndustrialColors.PillBg else Color(0xFF252627)
+    val border = if (isIndustrial) IndustrialColors.ScreenBorder else Color(0xFF353637)
+    val activeBg = if (isIndustrial) IndustrialColors.Orange else Color(0xFF00E65A)
     val textMuted = if (isIndustrial) IndustrialColors.TextMuted else Color(0xFF9A9CA6)
 
     Row(
@@ -107,6 +113,23 @@ fun StandByPageSwitcherPill(
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
             .border(BorderStroke(0.9.dp, border), RoundedCornerShape(999.dp))
+            .pointerInput(restThreshold) {
+                var distance = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        distance += amount
+                    },
+                    onDragEnd = {
+                        if (distance >= restThreshold) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            enterRest()
+                        }
+                    },
+                    onDragCancel = { distance = 0f },
+                )
+            }
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -142,6 +165,7 @@ fun StandByPageSwitcherPill(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FullscreenPlayerPage(
+    onEnterRestMode: () -> Unit,
     playback: SpotifyPlayback?,
     nowMs: Long,
     batteryPct: Int,
@@ -252,6 +276,7 @@ fun FullscreenPlayerPage(
                     )
                 }
                 StandByPageSwitcherPill(
+                    onEnterRestMode = onEnterRestMode,
                     activePage = StandByPage.PLAYER,
                     isIndustrial = isIndustrial,
                     onSelectPage = onSelectPage,
@@ -453,6 +478,7 @@ fun FullscreenPlayerPage(
 
 @Composable
 fun FullscreenFocusPage(
+    onEnterRestMode: () -> Unit,
     nowMs: Long,
     batteryPct: Int,
     isCharging: Boolean,
@@ -541,6 +567,7 @@ fun FullscreenFocusPage(
                 )
             }
             StandByPageSwitcherPill(
+                onEnterRestMode = onEnterRestMode,
                 activePage = StandByPage.FOCUS,
                 isIndustrial = isIndustrial,
                 onSelectPage = onSelectPage,

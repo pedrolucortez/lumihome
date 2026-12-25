@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WifiOff
@@ -151,6 +152,7 @@ import java.util.Locale
 
 @Composable
 fun IndustrialDashboardContent(
+    onEnterRestMode: () -> Unit,
     state: DashboardUiState,
     nowMs: Long,
     isOnline: Boolean,
@@ -213,7 +215,6 @@ fun IndustrialDashboardContent(
     }
     var showGmailMenu by remember { mutableStateOf(false) }
     var showWeatherMenu by remember { mutableStateOf(false) }
-    var showPomodoroMenu by remember { mutableStateOf(false) }
     var showAgendaModal by remember { mutableStateOf(false) }
     val gmailAlerts = state.gmailAlerts
     val weather = state.weather
@@ -223,7 +224,6 @@ fun IndustrialDashboardContent(
     val clockSpotlightSwipe = rememberSpotlightSwipeModifier {
         showGmailMenu = false
         showWeatherMenu = false
-        showPomodoroMenu = false
         showAgendaModal = false
         onOpenSpotlight()
     }
@@ -266,8 +266,7 @@ fun IndustrialDashboardContent(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showGmailMenu = false
                                     showWeatherMenu = false
-                                    showPomodoroMenu = false
-                                    showAgendaModal = false
+                                showAgendaModal = false
                                     onOpenSpotlight()
                                 },
                         )
@@ -331,7 +330,6 @@ fun IndustrialDashboardContent(
                                         )
                                         .clickable {
                                             showGmailMenu = false
-                                            showPomodoroMenu = false
                                             showWeatherMenu = !showWeatherMenu
                                         }
                                         .padding(horizontal = 7.dp, vertical = 2.dp),
@@ -712,6 +710,7 @@ fun IndustrialDashboardContent(
                     )
                 }
                 StandByPageSwitcherPill(
+                    onEnterRestMode = onEnterRestMode,
                     activePage = activePage,
                     isIndustrial = true,
                     onSelectPage = onSelectPage,
@@ -768,87 +767,24 @@ fun IndustrialDashboardContent(
                         modifier = Modifier.size(13.dp),
                     )
                 }
-                Box {
-                    if (pomodoro.isRunning) {
-                        Row(
-                            modifier = Modifier
-                                .height(28.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(IndustrialColors.Orange.copy(alpha = 0.16f))
-                                .border(BorderStroke(1.dp, IndustrialColors.Orange), RoundedCornerShape(999.dp))
-                                .clickable {
-                                    showGmailMenu = false
-                                    showWeatherMenu = false
-                                    showPomodoroMenu = !showPomodoroMenu
-                                }
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = "Pomodoro",
-                                tint = IndustrialColors.Orange,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = pomodoro.formatRemaining(),
-                                fontFamily = SpaceMonoFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = IndustrialColors.Orange,
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(IndustrialColors.PillBg)
-                                .border(
-                                    BorderStroke(1.dp, if (showPomodoroMenu) IndustrialColors.Orange else IndustrialColors.ScreenBorder),
-                                    CircleShape,
-                                )
-                                .clickable {
-                                    showGmailMenu = false
-                                    showWeatherMenu = false
-                                    showPomodoroMenu = !showPomodoroMenu
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Timer,
-                                contentDescription = "Pomodoro",
-                                tint = IndustrialColors.TextMuted,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                    }
-                    if (showPomodoroMenu) {
-                        Popup(
-                            alignment = Alignment.TopEnd,
-                            offset = IntOffset(0, popupOffsetY),
-                            onDismissRequest = { showPomodoroMenu = false },
-                            properties = PopupProperties(focusable = true),
-                        ) {
-                            IndustrialPomodoroPopupCard(
-                                pomodoro = pomodoro,
-                                onSelectPreset = onSelectPomodoroPreset,
-                                onToggle = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTogglePomodoro()
-                                },
-                                onReset = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onResetPomodoro()
-                                },
-                                onClearLinkedIssue = onClearPomodoroLinkedIssue,
-                                modifier = Modifier
-                                    .width(235.dp)
-                                    .shadow(12.dp, RoundedCornerShape(14.dp)),
-                            )
-                        }
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(IndustrialColors.PillBg)
+                        .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onEnterRestMode()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Modo descanso",
+                        tint = IndustrialColors.TextMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
                 Box {
                     Box(
@@ -865,9 +801,8 @@ fun IndustrialDashboardContent(
                             )
                             .combinedClickable(
                                 onClick = {
-                                    showPomodoroMenu = false
                                     showWeatherMenu = false
-                                    showGmailMenu = !showGmailMenu
+                                showGmailMenu = !showGmailMenu
                                     if (showGmailMenu) onMarkGmailSeen()
                                 },
                                 onLongClick = {

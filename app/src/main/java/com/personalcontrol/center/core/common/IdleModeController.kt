@@ -9,7 +9,7 @@ import javax.inject.Singleton
 
 /**
  * Tracks user inactivity and charging state to:
- * - Enter an ultra-low-power AMOLED standby clock after 1 hour without interaction.
+ * - Enter the selected standby display after the configured inactivity timeout.
  * - Release FLAG_KEEP_SCREEN_ON after 30 minutes on battery so the screen turns off.
  */
 @Singleton

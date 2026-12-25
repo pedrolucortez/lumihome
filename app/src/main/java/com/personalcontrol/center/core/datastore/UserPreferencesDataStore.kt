@@ -48,6 +48,15 @@ class UserPreferencesDataStore @Inject constructor(
             themeStyle = prefs[Keys.APP_THEME_STYLE]
                 ?.let { saved -> AppThemeStyle.entries.firstOrNull { it.name == saved } }
                 ?: AppThemeStyle.INDUSTRIAL_OLED,
+            idleTimeout = prefs[Keys.IDLE_TIMEOUT]
+                ?.let { saved -> IdleTimeout.entries.firstOrNull { it.name == saved } }
+                ?: IdleTimeout.ONE_HOUR,
+            restDisplayMode = prefs[Keys.REST_DISPLAY_MODE]
+                ?.let { saved -> RestDisplayMode.entries.firstOrNull { it.name == saved } }
+                ?: RestDisplayMode.BACKGROUND,
+            restBackground = prefs[Keys.REST_BACKGROUND]
+                ?.let { saved -> RestBackground.entries.firstOrNull { it.name == saved } }
+                ?: RestBackground.DESK,
             standByModeEnabled = prefs[Keys.STANDBY_MODE] ?: true,
             ecoModeEnabled = prefs[Keys.ECO_MODE] ?: false,
             darkModeEnabled = prefs[Keys.DARK_MODE] ?: true,
@@ -99,6 +108,18 @@ class UserPreferencesDataStore @Inject constructor(
 
     suspend fun setThemeStyle(style: AppThemeStyle) = context.userPrefsDataStore.edit {
         it[Keys.APP_THEME_STYLE] = style.name
+    }
+
+    suspend fun setIdleTimeout(timeout: IdleTimeout) = context.userPrefsDataStore.edit {
+        it[Keys.IDLE_TIMEOUT] = timeout.name
+    }
+
+    suspend fun setRestDisplayMode(mode: RestDisplayMode) = context.userPrefsDataStore.edit {
+        it[Keys.REST_DISPLAY_MODE] = mode.name
+    }
+
+    suspend fun setRestBackground(background: RestBackground) = context.userPrefsDataStore.edit {
+        it[Keys.REST_BACKGROUND] = background.name
     }
 
     suspend fun setStandByMode(enabled: Boolean) = context.userPrefsDataStore.edit {
@@ -268,6 +289,9 @@ class UserPreferencesDataStore @Inject constructor(
         val END_OF_DAY_MINUTE = intPreferencesKey("end_of_day_minute")
         val END_OF_DAY_DISMISSED = stringPreferencesKey("end_of_day_dismissed_date")
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
+        val IDLE_TIMEOUT = stringPreferencesKey("idle_timeout")
+        val REST_DISPLAY_MODE = stringPreferencesKey("rest_display_mode")
+        val REST_BACKGROUND = stringPreferencesKey("rest_background")
         val STANDBY_MODE = booleanPreferencesKey("standby_mode_enabled")
         val ECO_MODE = booleanPreferencesKey("eco_mode_enabled")
         val DARK_MODE = booleanPreferencesKey("dark_mode_enabled")

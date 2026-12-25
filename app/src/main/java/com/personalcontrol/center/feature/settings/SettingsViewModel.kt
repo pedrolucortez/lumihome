@@ -196,6 +196,12 @@ class SettingsViewModel @Inject constructor(
 
     /* Appearance & Power */
     fun setThemeStyle(style: AppThemeStyle) = viewModelScope.launch { preferencesDataStore.setThemeStyle(style) }
+    fun setIdleTimeout(timeout: com.personalcontrol.center.core.datastore.IdleTimeout) =
+        viewModelScope.launch { preferencesDataStore.setIdleTimeout(timeout) }
+    fun setRestDisplayMode(mode: com.personalcontrol.center.core.datastore.RestDisplayMode) =
+        viewModelScope.launch { preferencesDataStore.setRestDisplayMode(mode) }
+    fun setRestBackground(background: com.personalcontrol.center.core.datastore.RestBackground) =
+        viewModelScope.launch { preferencesDataStore.setRestBackground(background) }
     fun setStandByMode(enabled: Boolean) = viewModelScope.launch { preferencesDataStore.setStandByMode(enabled) }
     fun setEcoMode(enabled: Boolean) = viewModelScope.launch {
         preferencesDataStore.setEcoMode(enabled)

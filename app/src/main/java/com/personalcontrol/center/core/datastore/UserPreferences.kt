@@ -9,6 +9,33 @@ enum class AppThemeStyle(val label: String) {
     STANDBY_CLASSIC("StandBy Clássico"),
 }
 
+enum class IdleTimeout(val label: String, val durationMs: Long) {
+    ONE_MINUTE("1 min", 60_000L),
+    FIVE_MINUTES("5 min", 300_000L),
+    TEN_MINUTES("10 min", 600_000L),
+    THIRTY_MINUTES("30 min", 1_800_000L),
+    ONE_HOUR("1 h", 3_600_000L),
+    TWO_HOURS("2 h", 7_200_000L),
+}
+
+enum class RestDisplayMode(val label: String) {
+    BACKGROUND("Descanso"),
+    CLOCK("Relógio"),
+}
+
+enum class RestBackground(val label: String) {
+    DESK("Mesa e luminária"),
+    NIGHT_SKY("Céu noturno"),
+    DARK_WAVES("Ondas escuras"),
+    MISTY_FOREST("Floresta com neblina"),
+    RAIN("Chuva na janela"),
+    EMERALD("Aurora esmeralda"),
+    ECLIPSE("Eclipse âmbar"),
+    TARSILA("Estilo Tarsila"),
+    VAN_GOGH("Estilo Van Gogh"),
+    MONET("Estilo Monet"),
+}
+
 enum class BrightnessMode(val label: String) {
     AUTO("Automático"),
     MANUAL("Manual"),
@@ -30,6 +57,9 @@ enum class UiScale(val label: String, val factor: Float) {
 data class UserPreferences(
     val themeStyle: AppThemeStyle = AppThemeStyle.INDUSTRIAL_OLED,
     val standByModeEnabled: Boolean = true,
+    val restBackground: RestBackground = RestBackground.DESK,
+    val restDisplayMode: RestDisplayMode = RestDisplayMode.BACKGROUND,
+    val idleTimeout: IdleTimeout = IdleTimeout.ONE_HOUR,
     val ecoModeEnabled: Boolean = false,
     val darkModeEnabled: Boolean = true,
     val brightnessMode: BrightnessMode = BrightnessMode.AUTO,

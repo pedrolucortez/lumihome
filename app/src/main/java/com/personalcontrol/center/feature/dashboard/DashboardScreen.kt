@@ -77,6 +77,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WbCloudy
@@ -194,20 +195,20 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private object ClassicPalette {
-    val Bg = Color(0xFF000000)
-    val Card = Color(0xFF14161B)
-    val CardBorder = Color(0xFF272930)
-    val Tile = Color(0xFF1E2027)
-    val TileBorder = Color(0xFF2D3038)
-    val Track = Color(0xFF2A2D35)
-    val TextPrimary = Color(0xFFF5F5F7)
-    val TextSecondary = Color(0xFF9A9CA6)
-    val TextTopMeta = Color(0xFFC8CAD0)
-    val Green = Color(0xFF5BD15F)
-    val Blue = Color(0xFF5CC8FF)
-    val Coral = Color(0xFFF05264)
-    val Red = Color(0xFFF05252)
-    val Amber = Color(0xFFF59E0B)
+    val Bg = Color(0xFF101111)
+    val Card = Color(0xFF1E1F20)
+    val CardBorder = Color(0xFF353637)
+    val Tile = Color(0xFF252627)
+    val TileBorder = Color(0xFF353637)
+    val Track = Color(0xFF343536)
+    val TextPrimary = Color(0xFFF5F5F5)
+    val TextSecondary = Color(0xFF9B9DA5)
+    val TextTopMeta = Color(0xFFB8BBC2)
+    val Green = Color(0xFF00E65A)
+    val Blue = Color(0xFF4965FF)
+    val Coral = Color(0xFFFF3045)
+    val Red = Color(0xFFFF3045)
+    val Amber = Color(0xFFFFA500)
     val GmailRed = Color(0xFFEA4335)
     val RingMuted = Color(0xFF52555E)
 }
@@ -394,6 +395,7 @@ fun DashboardScreen(
     ) { page ->
     when (page) {
         StandByPage.PLAYER -> FullscreenPlayerPage(
+            onEnterRestMode = viewModel::enterRestMode,
             playback = state.snapshot.spotify,
             nowMs = nowMs,
             batteryPct = batteryPctShared,
@@ -406,6 +408,7 @@ fun DashboardScreen(
             onOpenSpotlight = { showSpotlight = true },
         )
         StandByPage.FOCUS -> FullscreenFocusPage(
+            onEnterRestMode = viewModel::enterRestMode,
             nowMs = nowMs,
             batteryPct = batteryPctShared,
             isCharging = state.isCharging,
@@ -427,6 +430,7 @@ fun DashboardScreen(
         StandByPage.DASHBOARD -> {
     if (isIndustrial) {
         IndustrialDashboardContent(
+            onEnterRestMode = viewModel::enterRestMode,
             state = state,
             nowMs = nowMs,
             isOnline = isOnline,
@@ -481,9 +485,10 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ClassicPalette.Bg),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         ClassicTopBar(
+            onEnterRestMode = viewModel::enterRestMode,
             nowMs = nowMs,
             batteryPct = batteryPct,
             isCharging = state.isCharging,
@@ -550,7 +555,7 @@ fun DashboardScreen(
         // Top row: Spotify (2f) + Compact Agenda (1f) at identical 72.dp height
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ClassicCompactSpotifyCard(
@@ -560,16 +565,16 @@ fun DashboardScreen(
                 onOpenSpotifyApp = viewModel::openSpotifyApp,
                 modifier = Modifier
                     .weight(TOP_ROW_SPOTIFY_WEIGHT)
-                    .height(72.dp),
+                    .height(62.dp),
             )
             val passwordReminder = remember(state.snapshot.reminders) {
                 findPasswordReminder(state.snapshot.reminders)
             }
             ClassicCard(
                 modifier = Modifier
-                    .weight(TOP_ROW_SMALL_CARD_WEIGHT)
-                    .height(72.dp),
-                contentPadding = 10.dp,
+                    .weight(1.35f)
+                    .height(62.dp),
+                contentPadding = 8.dp,
             ) {
                 Row(
                     modifier = Modifier
@@ -581,7 +586,7 @@ fun DashboardScreen(
                     // Selo com a chave: mesmas proporções e cores do selo de data da Agenda
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(11.dp))
                             .background(ClassicPalette.Tile)
                             .border(BorderStroke(0.8.dp, ClassicPalette.TileBorder), RoundedCornerShape(11.dp)),
@@ -590,8 +595,8 @@ fun DashboardScreen(
                         Icon(
                             imageVector = Icons.Rounded.Key,
                             contentDescription = "Senha",
-                            tint = ClassicPalette.Red,
-                            modifier = Modifier.size(24.dp),
+                            tint = ClassicPalette.Amber,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                     Text(
@@ -611,8 +616,8 @@ fun DashboardScreen(
                 onClick = { showClassicAgendaModal = true },
                 onLongClick = { openCalendarApp(context) },
                 modifier = Modifier
-                    .weight(TOP_ROW_SMALL_CARD_WEIGHT)
-                    .height(72.dp),
+                    .weight(1f)
+                    .height(62.dp),
             )
         }
 
@@ -621,7 +626,7 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             ClassicRedmineCard(
                 issues = state.snapshot.redmineIssues,
@@ -797,6 +802,7 @@ fun DashboardScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ClassicTopBar(
+    onEnterRestMode: () -> Unit,
     nowMs: Long,
     batteryPct: Int,
     isCharging: Boolean,
@@ -835,7 +841,6 @@ private fun ClassicTopBar(
     val haptics = LocalHapticFeedback.current
     var showGmailMenu by remember { mutableStateOf(false) }
     var showWeatherMenu by remember { mutableStateOf(false) }
-    var showPomodoroMenu by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val popupOffsetY = remember(density) { with(density) { 36.dp.roundToPx() } }
     val isCodexConnected = codexSummary.source != CodexDataSource.UNAVAILABLE
@@ -847,7 +852,6 @@ private fun ClassicTopBar(
     val clockSpotlightSwipe = rememberSpotlightSwipeModifier {
         showGmailMenu = false
         showWeatherMenu = false
-        showPomodoroMenu = false
         onOpenSpotlight()
     }
 
@@ -877,7 +881,6 @@ private fun ClassicTopBar(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             showGmailMenu = false
                             showWeatherMenu = false
-                            showPomodoroMenu = false
                             onOpenSpotlight()
                         }
                         .padding(horizontal = 3.dp, vertical = 1.dp),
@@ -889,12 +892,26 @@ private fun ClassicTopBar(
                 color = ClassicPalette.TextSecondary,
             )
             if (preferences.autoWorkNightModeEnabled) {
-                Icon(
-                    imageVector = if (isWorkTime) Icons.Rounded.WorkOutline else Icons.Rounded.NightsStay,
-                    contentDescription = if (isWorkTime) "Modo Trabalho" else "Modo Noite",
-                    tint = if (isWorkTime) ClassicPalette.Green else ClassicPalette.Blue,
-                    modifier = Modifier.size(13.dp),
-                )
+                Row(
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(ClassicPalette.Tile)
+                        .border(BorderStroke(1.dp, ClassicPalette.TileBorder), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isWorkTime) Icons.Rounded.WorkOutline else Icons.Rounded.NightsStay,
+                        contentDescription = null,
+                        tint = if (isWorkTime) ClassicPalette.Green else ClassicPalette.Blue,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Text(
+                        if (isWorkTime) "Trabalho" else "Noite",
+                        fontSize = 10.sp,
+                        color = if (isWorkTime) ClassicPalette.Green else ClassicPalette.Blue,
+                    )
+                }
             }
             if (weather != null) {
                 Box {
@@ -908,8 +925,7 @@ private fun ClassicTopBar(
                             )
                             .clickable {
                                 showGmailMenu = false
-                                showPomodoroMenu = false
-                                showWeatherMenu = !showWeatherMenu
+                                            showWeatherMenu = !showWeatherMenu
                             }
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -953,6 +969,7 @@ private fun ClassicTopBar(
         }
 
         StandByPageSwitcherPill(
+            onEnterRestMode = onEnterRestMode,
             activePage = activePage,
             isIndustrial = false,
             onSelectPage = onSelectPage,
@@ -962,25 +979,29 @@ private fun ClassicTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(
-                imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                contentDescription = if (isOnline) "Wi-Fi conectado" else "Sem conexão",
-                tint = if (isOnline) ClassicPalette.TextTopMeta else ClassicPalette.Red,
-                modifier = Modifier.size(15.dp),
-            )
             Row(
+                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                    .background(ClassicPalette.Tile)
+                    .border(BorderStroke(1.dp, ClassicPalette.TileBorder), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Icon(
-                    imageVector = if (isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Battery5Bar,
-                    contentDescription = if (isCharging) "Carregando" else "Bateria",
-                    tint = when {
-                        isCharging -> ClassicPalette.Green
-                        batteryPct in 1..20 -> ClassicPalette.Red
-                        else -> ClassicPalette.TextTopMeta
-                    },
+                    imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                    contentDescription = if (isOnline) "Wi-Fi conectado" else "Sem conexão",
+                    tint = if (isOnline) ClassicPalette.TextTopMeta else ClassicPalette.Red,
                     modifier = Modifier.size(14.dp),
+                )
+                Icon(
+                    imageVector = if (isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.Battery5Bar,
+                    contentDescription = "Bateria",
+                    tint = if (batteryPct in 1..20) ClassicPalette.Red else ClassicPalette.Green,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    if (batteryPct >= 0) "$batteryPct%" else "—",
+                    fontSize = 10.sp, color = ClassicPalette.Green,
                 )
             }
             // Quick Scratchpad / Post-it button
@@ -1037,88 +1058,14 @@ private fun ClassicTopBar(
                     modifier = Modifier.size(14.dp),
                 )
             }
-            Box {
-                if (pomodoro.isRunning) {
-                    Row(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(ClassicPalette.Green.copy(alpha = 0.16f))
-                            .border(BorderStroke(1.dp, ClassicPalette.Green), RoundedCornerShape(999.dp))
-                            .clickable {
-                                showGmailMenu = false
-                                showWeatherMenu = false
-                                showPomodoroMenu = !showPomodoroMenu
-                            }
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
-                            contentDescription = "Pomodoro",
-                            tint = ClassicPalette.Green,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = pomodoro.formatRemaining(),
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ClassicPalette.Green,
-                            style = StandByTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(ClassicPalette.Tile)
-                            .border(
-                                BorderStroke(1.dp, if (showPomodoroMenu) ClassicPalette.Green else ClassicPalette.TileBorder),
-                                CircleShape,
-                            )
-                            .clickable {
-                                showGmailMenu = false
-                                showWeatherMenu = false
-                                showPomodoroMenu = !showPomodoroMenu
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
-                            contentDescription = "Pomodoro",
-                            tint = ClassicPalette.TextTopMeta,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                }
-                if (showPomodoroMenu) {
-                    Popup(
-                        alignment = Alignment.TopEnd,
-                        offset = IntOffset(0, popupOffsetY),
-                        onDismissRequest = { showPomodoroMenu = false },
-                        properties = PopupProperties(focusable = true),
-                    ) {
-                        ClassicPomodoroPopupCard(
-                            pomodoro = pomodoro,
-                            onSelectPreset = onSelectPomodoroPreset,
-                            onToggle = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onTogglePomodoro()
-                            },
-                            onReset = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onResetPomodoro()
-                            },
-                            onClearLinkedIssue = onClearPomodoroLinkedIssue,
-                            modifier = Modifier
-                                .width(235.dp)
-                                .shadow(12.dp, RoundedCornerShape(18.dp)),
-                        )
-                    }
-                }
-            }
+            ClassicCircleIconButton(
+                icon = Icons.Rounded.Lock,
+                contentDescription = "Modo descanso",
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onEnterRestMode()
+                },
+            )
             Box {
                 Box(
                     modifier = Modifier
@@ -1135,7 +1082,6 @@ private fun ClassicTopBar(
                         .combinedClickable(
                             onClick = {
                                 showWeatherMenu = false
-                                showPomodoroMenu = false
                                 showGmailMenu = !showGmailMenu
                                 if (showGmailMenu) onMarkGmailSeen()
                             },
@@ -1235,7 +1181,7 @@ private fun ClassicCard(
     contentPadding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(13.dp)
     Column(
         modifier = modifier
             .clip(shape)
@@ -1897,7 +1843,7 @@ private fun ClassicCompactSpotifyCard(
 
     ClassicCard(
         modifier = modifier
-            .border(BorderStroke(1.dp, cardBorderColor), RoundedCornerShape(20.dp))
+            .border(BorderStroke(1.dp, cardBorderColor), RoundedCornerShape(13.dp))
             .pointerInput(swipeThresholdPx) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
@@ -1926,7 +1872,7 @@ private fun ClassicCompactSpotifyCard(
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             onOpenSpotifyApp()
         },
-        contentPadding = 10.dp,
+        contentPadding = 8.dp,
     ) {
         Row(
             modifier = Modifier
@@ -2000,13 +1946,6 @@ private fun ClassicCompactSpotifyCard(
                 )
             }
 
-            Text(
-                text = swipeCue ?: if (playback != null) TimeFormatters.formatDurationMs(interpolatedMs) else "0:00",
-                fontSize = 10.sp,
-                color = if (swipeCue != null) accentColor else ClassicPalette.TextSecondary,
-                style = StandByTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            )
-
             Box(
                 modifier = Modifier
                     .size(26.dp)
@@ -2056,19 +1995,6 @@ private fun ClassicCompactSpotifyCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .clip(CircleShape),
-            color = accentColor,
-            trackColor = ClassicPalette.Track,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
     }
 }
 
@@ -2345,7 +2271,7 @@ private fun ClassicRedmineCard(
         ).take(6)
     }
 
-    ClassicCard(modifier = modifier, onClick = onClick, contentPadding = 11.dp) {
+    ClassicCard(modifier = modifier, onClick = onClick, contentPadding = 10.dp) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2353,87 +2279,39 @@ private fun ClassicRedmineCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "Redmine",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ClassicPalette.TextPrimary,
-                    )
-                    if (hasUnread) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(ClassicPalette.Blue),
-                        )
-                    }
+                Text("Redmine", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ClassicPalette.TextPrimary)
+                if (hasUnread) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(ClassicPalette.Blue))
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                if (loggedTodayHours >= dailyHoursGoal) ClassicPalette.Green.copy(alpha = 0.16f)
-                                else ClassicPalette.Amber.copy(alpha = 0.14f),
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = hoursText,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (loggedTodayHours >= dailyHoursGoal) ClassicPalette.Green else ClassicPalette.Amber,
-                            style = StandByTypography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        )
-                    }
+                Spacer(Modifier.weight(1f))
+                Text("Hoje", fontSize = 10.sp, color = ClassicPalette.TextSecondary)
+                Text(
+                    hoursText,
+                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(ClassicPalette.Amber).padding(horizontal = 8.dp, vertical = 3.dp),
+                    fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ClassicPalette.Bg,
+                )
+                if (shortSprint != null || totalCount > 0) {
                     Text(
-                        text = "$totalCount total",
-                        fontSize = 11.sp,
-                        color = ClassicPalette.TextSecondary,
-                        style = StandByTypography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    )
-                }
-            }
-
-            if (shortSprint != null || totalCount > 0) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LinearProgressIndicator(
-                        progress = { (sprintPct / 100f).coerceIn(0f, 1f) },
-                        modifier = Modifier.weight(1f).height(2.5.dp).clip(CircleShape),
-                        color = ClassicPalette.Green,
-                        trackColor = ClassicPalette.Track,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
-                    )
-                    Text(
-                        text = buildString {
+                        buildString {
                             if (shortSprint != null) append("$shortSprint · ")
                             append("$sprintPct%")
                             if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}d" else "venc."}")
                         },
-                        fontSize = 9.5.sp,
-                        color = ClassicPalette.TextSecondary,
-                        maxLines = 1,
+                        fontSize = 10.sp, color = ClassicPalette.TextSecondary, maxLines = 1,
+                    )
+                    LinearProgressIndicator(
+                        progress = { sprintPct / 100f },
+                        modifier = Modifier.width(70.dp).height(4.dp).clip(CircleShape),
+                        color = ClassicPalette.Green, trackColor = ClassicPalette.Track,
+                        gapSize = 0.dp, drawStopIndicator = {},
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2447,13 +2325,13 @@ private fun ClassicRedmineCard(
                 )
                 ClassicRedmineStatTile(
                     value = "$inProgressCount",
-                    label = "Andam.",
+                    label = "Em andamento",
                     color = ClassicPalette.Red,
                     modifier = Modifier.weight(1f),
                 )
                 ClassicRedmineStatTile(
                     value = "$closedCount",
-                    label = "Fechadas",
+                    label = "Fechadas ($totalCount total)",
                     color = ClassicPalette.Green,
                     modifier = Modifier.weight(1f),
                 )
@@ -2466,7 +2344,7 @@ private fun ClassicRedmineCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 64.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .clip(RoundedCornerShape(7.dp))
                         .background(ClassicPalette.Tile)
                         .padding(horizontal = 11.dp, vertical = 8.dp),
                     contentAlignment = Alignment.CenterStart,
@@ -2490,13 +2368,13 @@ private fun ClassicRedmineCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(11.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(ClassicPalette.Tile)
                                 .then(
                                     if (isFocused) {
                                         Modifier.border(
                                             BorderStroke(1.dp, if (timerActive) ClassicPalette.Red else ClassicPalette.Blue),
-                                            RoundedCornerShape(11.dp),
+                                            RoundedCornerShape(7.dp),
                                         )
                                     } else {
                                         Modifier
@@ -2509,7 +2387,7 @@ private fun ClassicRedmineCard(
                                         onLongPressIssue(issue)
                                     },
                                 )
-                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -2530,70 +2408,34 @@ private fun ClassicRedmineCard(
                                         )
                                     }
                                     Text(
-                                        text = "#${issue.id} · ${issue.subject}",
+                                        text = "#${issue.id} ${issue.subject}",
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = ClassicPalette.TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Text(
-                                    text = "${issue.statusName} · ${issue.priorityName}",
-                                    fontSize = 10.sp,
-                                    color = if (isUrgent) ClassicPalette.Red else ClassicPalette.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            // ▶/⏹ liga e para o cronômetro da tarefa direto na linha.
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (timerActive) ClassicPalette.Red.copy(alpha = 0.18f) else ClassicPalette.Green.copy(alpha = 0.14f),
-                                    )
-                                    .border(
-                                        BorderStroke(0.8.dp, if (timerActive) ClassicPalette.Red else ClassicPalette.Green.copy(alpha = 0.55f)),
-                                        RoundedCornerShape(8.dp),
-                                    )
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onTimerClick(issue)
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (timerActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (timerActive) "Parar cronômetro" else "Iniciar cronômetro",
-                                    tint = if (timerActive) ClassicPalette.Red else ClassicPalette.Green,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                if (timerActive && activeTimerStartedMs != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(issue.statusName, fontSize = 10.sp, color = ClassicPalette.TextSecondary)
                                     Text(
-                                        text = formatTimerElapsed(activeTimerStartedMs, nowMs),
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ClassicPalette.Red,
+                                        issue.priorityName,
+                                        modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                            .background(if (isUrgent) ClassicPalette.Red.copy(alpha = 0.18f) else ClassicPalette.Track)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        fontSize = 10.sp,
+                                        color = if (isUrgent) ClassicPalette.Red else ClassicPalette.Amber,
                                     )
                                 }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(ClassicPalette.Card)
-                                    .border(BorderStroke(0.8.dp, ClassicPalette.TileBorder), RoundedCornerShape(8.dp))
-                                    .clickable { onQuickLogClick(issue) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Schedule,
-                                    contentDescription = "Apontar horas",
-                                    tint = ClassicPalette.TextSecondary,
-                                    modifier = Modifier.size(13.dp),
+                            if (timerActive) {
+                                Text(
+                                    text = activeTimerStartedMs?.let { formatTimerElapsed(it, nowMs) }.orEmpty(),
+                                    modifier = Modifier.clickable { onTimerClick(issue) },
+                                    fontSize = 10.sp, color = ClassicPalette.Red,
                                 )
                             }
                         }
@@ -2613,7 +2455,7 @@ private fun ClassicRedmineStatTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(7.dp))
             .background(ClassicPalette.Tile)
             .padding(vertical = 5.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2681,228 +2523,114 @@ private fun ClassicRemindersCard(
         )
     }
 
-    ClassicCard(modifier = modifier, onClick = onCardClick, contentPadding = 11.dp) {
+    ClassicCard(modifier = modifier, onClick = onCardClick, contentPadding = 10.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Lembretes",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ClassicPalette.TextPrimary,
-            )
+            Column {
+                Text("Lembretes", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ClassicPalette.TextPrimary)
+                Text("$pendingCount pendentes", fontSize = 11.sp, color = ClassicPalette.TextSecondary)
+            }
             Row(
+                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                    .border(BorderStroke(1.dp, ClassicPalette.Amber), RoundedCornerShape(999.dp))
+                    .combinedClickable(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAddClick()
+                        },
+                        onLongClick = {
+                            runCatching { voiceLauncher.launch(buildVoiceReminderIntent()) }
+                        },
+                    )
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(
-                    text = "$pendingCount pendentes",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (pendingCount > 0) ClassicPalette.Amber else ClassicPalette.TextSecondary,
-                )
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(ClassicPalette.Tile)
-                        .border(BorderStroke(1.dp, ClassicPalette.Amber.copy(alpha = 0.65f)), CircleShape)
-                        .combinedClickable(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onAddClick()
-                            },
-                            onLongClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                runCatching { voiceLauncher.launch(buildVoiceReminderIntent()) }
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = ClassicPalette.Amber, modifier = Modifier.size(13.dp))
+                Text("Novo", fontSize = 10.sp, color = ClassicPalette.Amber)
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (pendingReminders.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                        .background(ClassicPalette.Tile).clickable(onClick = onAddClick)
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Novo lembrete",
-                        tint = ClassicPalette.Amber,
-                        modifier = Modifier.size(14.dp),
+                        Icons.Rounded.Check, contentDescription = null,
+                        tint = ClassicPalette.Green, modifier = Modifier.size(22.dp).border(1.dp, ClassicPalette.Green, CircleShape).padding(3.dp),
                     )
+                    Text("Tudo concluído por aqui", fontSize = 11.sp, color = ClassicPalette.TextSecondary)
+                }
+            }
+            for (reminder in pendingReminders) {
+                key(reminder.id) {
+                    SwipeToDeleteReminderContainer(
+                        shape = RoundedCornerShape(7.dp),
+                        onRequestDelete = { pendingDeleteReminder = reminder },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                                .background(ClassicPalette.Tile).clickable { onToggle(reminder) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(reminder.title, fontSize = 12.sp, color = ClassicPalette.TextPrimary, maxLines = 2)
+                                Text(reminder.dueTimeLabel?.takeIf(String::isNotBlank) ?: "Hoje",
+                                    fontSize = 10.sp, color = ClassicPalette.TextSecondary)
+                            }
+                            Box(Modifier.size(20.dp).border(1.dp, ClassicPalette.TextSecondary, CircleShape))
+                        }
+                    }
+                }
+            }
+            if (showCompleted) {
+                for (reminder in completedReminders) {
+                    key(reminder.id) {
+                        SwipeToDeleteReminderContainer(
+                            shape = RoundedCornerShape(7.dp),
+                            onRequestDelete = { pendingDeleteReminder = reminder },
+                        ) {
+                            Text(
+                                reminder.title,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                                    .background(ClassicPalette.Tile).clickable { onToggle(reminder) }
+                                    .padding(8.dp),
+                                fontSize = 12.sp, color = ClassicPalette.TextSecondary,
+                                textDecoration = TextDecoration.LineThrough,
+                            )
+                        }
+                    }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        if (reminders.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(ClassicPalette.Tile)
-                    .clickable(onClick = onAddClick)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart,
+        if (completedReminders.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(ClassicPalette.CardBorder))
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { showCompleted = !showCompleted }
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Toque em + para criar um lembrete",
-                    fontSize = 12.sp,
-                    color = ClassicPalette.TextSecondary,
+                    if (completedReminders.size == 1) "1 concluído" else "${completedReminders.size} concluídos",
+                    fontSize = 11.sp, color = ClassicPalette.TextSecondary,
                 )
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                if (pendingReminders.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(ClassicPalette.Tile.copy(alpha = 0.65f))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            text = "Tudo concluído por aqui",
-                            fontSize = 12.sp,
-                            color = ClassicPalette.TextSecondary,
-                        )
-                    }
-                }
-                pendingReminders.forEach { reminder ->
-                    key(reminder.id) {
-                        SwipeToDeleteReminderContainer(
-                            shape = RoundedCornerShape(11.dp),
-                            onRequestDelete = { pendingDeleteReminder = reminder },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(ClassicPalette.Tile)
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggle(reminder)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(0.dp),
-                                ) {
-                                    Text(
-                                        text = reminder.title,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = ClassicPalette.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = reminder.dueTimeLabel?.takeIf(String::isNotBlank) ?: "Hoje",
-                                        fontSize = 10.sp,
-                                        color = ClassicPalette.TextSecondary,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .border(width = 1.4.dp, color = Color(0xFF565B66), shape = CircleShape),
-                                )
-                            }
-                        }
-                    }
-                }
-                if (completedReminders.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showCompleted = !showCompleted }
-                            .padding(horizontal = 4.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = if (completedReminders.size == 1) "1 concluído" else "${completedReminders.size} concluídos",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = ClassicPalette.TextSecondary,
-                        )
-                        Icon(
-                            imageVector = if (showCompleted) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = null,
-                            tint = ClassicPalette.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    if (showCompleted) {
-                        completedReminders.forEach { reminder ->
-                            key(reminder.id) {
-                                SwipeToDeleteReminderContainer(
-                                    shape = RoundedCornerShape(11.dp),
-                                    onRequestDelete = { pendingDeleteReminder = reminder },
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(11.dp))
-                                            .background(ClassicPalette.Tile.copy(alpha = 0.7f))
-                                            .clickable {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onToggle(reminder)
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = reminder.title,
-                                                fontSize = 11.5.sp,
-                                                color = ClassicPalette.TextSecondary,
-                                                textDecoration = TextDecoration.LineThrough,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = reminder.dueTimeLabel?.takeIf(String::isNotBlank) ?: "Hoje",
-                                                fontSize = 9.5.sp,
-                                                color = ClassicPalette.TextSecondary,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(ClassicPalette.Green),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Concluído",
-                                                tint = ClassicPalette.Bg,
-                                                modifier = Modifier.size(12.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                Icon(
+                    if (showCompleted) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null, tint = ClassicPalette.TextSecondary, modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
