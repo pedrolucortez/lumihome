@@ -11,6 +11,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
@@ -35,6 +36,7 @@ object NetworkModule {
         install(ContentNegotiation) {
             json(json)
         }
+        install(WebSockets)
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000L
             requestTimeoutMillis = 20_000L

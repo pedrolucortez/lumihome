@@ -168,6 +168,7 @@ class LumiHomeViewModel @Inject constructor(
     }
 
     suspend fun camera(id: String) = home.cameraImage(id)
+    suspend fun cameraStream(id: String) = home.cameraStream(id)
 
     fun tapoCameras(): List<TapoCamera> = (0..1).mapNotNull { index ->
         prefs.getString("tapo_$index", null)?.let(crypto::decrypt)?.let { TapoCamera.decode(it) }

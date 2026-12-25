@@ -111,6 +111,7 @@ dependencies {
 
     implementation(libs.media3.exoplayer)
     implementation("androidx.media3:media3-exoplayer-rtsp:1.7.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.7.1")
     implementation(libs.media3.common)
 
     implementation(libs.coil.compose)

@@ -5,6 +5,7 @@ import com.personalcontrol.center.core.security.SecureCredentialStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -12,14 +13,18 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -148,6 +153,42 @@ class LumiHomeRepository @Inject constructor(
             check(response.status.value in 200..299) { "Comando recusado: HTTP ${response.status.value}" }
             refresh().getOrThrow()
         }
+
+    /** Pede ao Home Assistant o endereço HLS da câmera. O serviço só existe na API WebSocket. */
+    suspend fun cameraStream(entityId: String): Result<String> = runCatching {
+        require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))
+        val url = savedUrl()
+        val token = credentials.getSecret(tokenKey) ?: error("Conecte o Home Assistant.")
+        validateHomeUrl(url)
+        val reply = withTimeoutOrNull(20_000) {
+            var result: JsonObject? = null
+            http.webSocket(homeSocketUrl(url)) {
+                for (frame in incoming) {
+                    if (frame !is Frame.Text) continue
+                    val message = json.parseToJsonElement(frame.readText()).jsonObject
+                    when (message["type"]?.jsonPrimitive?.content) {
+                        "auth_required" -> send(Frame.Text(buildJsonObject {
+                            put("type", "auth")
+                            put("access_token", token)
+                        }.toString()))
+                        "auth_invalid" -> error("O Home Assistant recusou o token de acesso.")
+                        "auth_ok" -> send(Frame.Text(buildJsonObject {
+                            put("id", 1)
+                            put("type", "camera/stream")
+                            put("entity_id", entityId)
+                            put("format", "hls")
+                        }.toString()))
+                        "result" -> if (message["id"]?.jsonPrimitive?.intOrNull == 1) {
+                            result = message
+                            break
+                        }
+                    }
+                }
+            }
+            result
+        } ?: error("O Home Assistant não respondeu ao pedido de vídeo.")
+        homeStreamUrl(url, reply)
+    }
 
     suspend fun cameraImage(entityId: String): ByteArray? = runCatching {
         require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))

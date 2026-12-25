@@ -18,7 +18,7 @@ Prefira HTTPS. HTTP é aceito para endereços locais e transmite o token sem cri
 - No modo automático, as cenas rápidas procuram cenas ou scripts com os nomes exibidos nos botões. Em **Config → Cenas rápidas**, é possível escolher outra cena ou script.
 - Automações permitem ativar, desativar e executar regras existentes.
 - Câmeras Tapo podem ser configuradas individualmente por RTSP quando o modelo é compatível.
-- Câmeras do Home Assistant consultam imagens pelo proxy autenticado do Home Assistant a cada 10 segundos enquanto a tela está aberta. Sem conexão, os cartões exibem prévias ilustrativas identificadas.
+- Câmeras do Home Assistant mostram uma foto atualizada a cada 10 segundos. Toque no cartão para abrir o vídeo ao vivo (HLS), que também funciona fora de casa se o servidor for acessível. Sem conexão, os cartões exibem prévias ilustrativas identificadas.
 - LEDs podem ser controlados por entidades `light` do Home Assistant. Para um ESP32, integre o dispositivo ao Home Assistant, por exemplo via ESPHome.
 
 Agenda, lembretes, Redmine e Spotify reutilizam as integrações existentes do painel. A seleção de perfil e a marcação diária de hábitos são locais ao aparelho. A seção Saúde oferece os perfis Pedro e Paulo. Consulte o [guia Apple Saúde](../integrations/apple-health/README.md) para configurar a sincronização de Pedro. Paulo usa o Health Connect.

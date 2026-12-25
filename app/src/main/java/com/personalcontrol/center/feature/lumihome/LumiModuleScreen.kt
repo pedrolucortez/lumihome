@@ -255,15 +255,10 @@ private fun CameraCard(entity: HomeEntity, index: Int, vm: LumiHomeViewModel, mo
         while (true) { bytes = vm.camera(entity.id); delay(10_000) }
     }
     val bitmap = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    CameraTile(entity.name, index, bitmap, modifier) { if (bitmap != null) expanded = true }
-    if (expanded && bitmap != null) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { expanded = false },
-            title = { LumiLabel(entity.name, 17, bold = true) },
-            text = { Image(bitmap, entity.name, Modifier.fillMaxWidth(), contentScale = ContentScale.Fit) },
-            confirmButton = { LumiChip("Fechar", true) { expanded = false } },
-        )
+    CameraTile(entity.name, index, bitmap, modifier) {
+        if (entity.available) expanded = true else vm.notify("Câmera offline no Home Assistant")
     }
+    if (expanded) CameraDialog(entity.name, onClose = { expanded = false }) { HomeCameraStream(entity, bitmap, vm) }
 }
 
 @Composable

@@ -1,7 +1,7 @@
 package com.personalcontrol.center.feature.lumihome
 
 import android.net.Uri
-import android.view.TextureView
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,14 +20,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import org.json.JSONObject
 
@@ -77,8 +73,7 @@ internal fun TapoCameras(vm: LumiHomeViewModel) {
         })
     }
     playing?.let { camera ->
-        AlertDialog(onDismissRequest = { playing = null }, title = { Text(camera.name) },
-            text = { TapoStream(camera) }, confirmButton = { LumiChip("Fechar", true) { playing = null } })
+        CameraDialog(camera.name, onClose = { playing = null }) { TapoStream(camera) }
     }
 }
 
@@ -114,26 +109,21 @@ private fun TapoEditor(index: Int, current: TapoCamera?, onClose: () -> Unit, on
         })
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun TapoStream(camera: TapoCamera) {
-    val context = LocalContext.current
     var error by remember(camera) { mutableStateOf(false) }
-    val player = remember(camera) {
-        ExoPlayer.Builder(context).build().apply {
-            addListener(object : Player.Listener {
-                override fun onPlayerError(exception: PlaybackException) { error = true }
-            })
-            val source = RtspMediaSource.Factory().setForceUseRtpTcp(true)
-                .createMediaSource(MediaItem.fromUri(camera.streamUri()))
-            setMediaSource(source)
-            prepare()
-            playWhenReady = true
+    if (error) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LumiLabel("Não foi possível conectar. Confira a rede, o IP e a conta da câmera.", 13, LumiMuted)
+            LumiChip("Tentar novamente", true) { error = false }
         }
-    }
-    DisposableEffect(player) { onDispose { player.release() } }
-    Column {
-        AndroidView(factory = { TextureView(it).also(player::setVideoTextureView) },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(LumiBg))
-        if (error) LumiLabel("Não foi possível conectar. Confira a rede, o IP e a conta da câmera.", 13, LumiMuted)
-    }
+    } else LivePlayer(
+        key = camera,
+        source = {
+            RtspMediaSource.Factory().setForceUseRtpTcp(true)
+                .createMediaSource(MediaItem.fromUri(camera.streamUri()))
+        },
+        onError = { error = true },
+    )
 }
