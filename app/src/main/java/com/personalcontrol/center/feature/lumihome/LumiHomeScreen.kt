@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.personalcontrol.center.R
 import com.personalcontrol.center.core.design.UrbanistFamily
 import com.personalcontrol.center.domain.model.CalendarEvent
@@ -300,25 +301,52 @@ private fun HomeSide(events: List<CalendarEvent>, playback: SpotifyPlayback?, vm
                     .clip(RoundedCornerShape(18.dp)).background(LumiCard).clickable { onModule("agenda") }.padding(8.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(LumiSurface)
-            .border(1.dp, LumiBorder, RoundedCornerShape(22.dp)).clickable { onModule("musica") }.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.MusicNote, null, Modifier.size(25.dp), tint = LumiPrimary)
-            Column(Modifier.weight(1f)) {
-                LumiLabel("Spotify", 11, Color(0xFF6EE7B7))
-                LumiLabel(playback?.trackName ?: "Sem reprodução", 14, bold = true)
-                playback?.let { LumiLabel(it.artistName, 11, LumiMuted) }
+        HomeSpotifyCard(playback, vm) { onModule("musica") }
+    }
+}
+
+@Composable
+private fun HomeSpotifyCard(playback: SpotifyPlayback?, vm: LumiHomeViewModel, onOpen: () -> Unit) {
+    val playing = playback?.isPlaying == true
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(LumiSurface)
+            .border(1.dp, LumiBorder, RoundedCornerShape(22.dp))
+            .pointerInput(vm) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onHorizontalDrag = { _, delta -> total += delta },
+                    onDragEnd = {
+                        if (kotlin.math.abs(total) >= 48.dp.toPx()) {
+                            vm.spotify(if (total < 0) SpotifyControlAction.NEXT else SpotifyControlAction.PREVIOUS)
+                        }
+                        total = 0f
+                    },
+                    onDragCancel = { total = 0f },
+                )
             }
-            if (playback != null) {
-                Box(Modifier.size(32.dp).clip(CircleShape).background(LumiPrimary).clickable {
-                    vm.spotify(if (playback.isPlaying) SpotifyControlAction.PAUSE else SpotifyControlAction.PLAY)
-                }, contentAlignment = Alignment.Center) {
-                    Icon(if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        "Tocar ou pausar", Modifier.size(18.dp), tint = LumiInk)
-                }
-                Icon(Icons.Rounded.SkipNext, "Próxima faixa", Modifier.size(20.dp)
-                    .clickable { vm.spotify(SpotifyControlAction.NEXT) }, tint = LumiMuted)
-            }
+            .clickable { vm.spotify(if (playing) SpotifyControlAction.PAUSE else SpotifyControlAction.PLAY) }
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(7.dp)).background(LumiCard),
+            contentAlignment = Alignment.Center) {
+            val art = playback?.albumArtUrl?.takeIf { it.isNotBlank() }
+            if (art != null) AsyncImage(art, "Capa do álbum", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(Icons.Rounded.MusicNote, null, Modifier.size(24.dp), tint = LumiPrimary)
+        }
+        Column(Modifier.weight(1f)) {
+            LumiLabel(playback?.trackName ?: "Sem reprodução", 14, bold = true)
+            LumiLabel(playback?.artistName?.takeIf { it.isNotBlank() } ?: "Spotify", 11, LumiMuted)
+        }
+        Box(Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onOpen),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.OpenInNew, "Abrir Música", Modifier.size(15.dp), tint = LumiMuted)
+        }
+        Box(Modifier.size(32.dp).clip(CircleShape).background(LumiPrimary), contentAlignment = Alignment.Center) {
+            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (playing) "Pausar" else "Tocar", Modifier.size(18.dp), tint = LumiInk)
         }
     }
 }
