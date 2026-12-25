@@ -45,6 +45,7 @@ enum class SettingsCategory(val label: String) {
     APPEARANCE("Aparência"),
     SOUNDS("Sons"),
     WIDGETS("Widgets"),
+    HOME_ASSISTANT("Home Assistant"),
     CODEX("Codex"),
     SPOTIFY("Spotify"),
     CALENDAR("Agenda"),

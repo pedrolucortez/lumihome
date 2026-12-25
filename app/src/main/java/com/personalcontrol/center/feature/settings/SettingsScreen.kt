@@ -93,6 +93,8 @@ import com.personalcontrol.center.core.design.serviceIcon
 import com.personalcontrol.center.core.security.OAuthCallbackManager
 import com.personalcontrol.center.core.synchronization.SyncState
 import com.personalcontrol.center.domain.model.ServiceSyncStatus
+import com.personalcontrol.center.feature.lumihome.HomeAssistantSettings
+import com.personalcontrol.center.feature.lumihome.LumiHomeViewModel
 import com.personalcontrol.center.integrations.dot.DotBackendClient
 import com.personalcontrol.center.integrations.muse.MuseWebhookClient
 import kotlinx.coroutines.delay
@@ -258,6 +260,7 @@ private fun SettingsDetailContent(
         SettingsCategory.APPEARANCE -> AppearancePanel(state = state, viewModel = viewModel)
         SettingsCategory.SOUNDS -> SoundsPanel(state = state, viewModel = viewModel)
         SettingsCategory.WIDGETS -> WidgetsSettingsPanel(state = state, viewModel = viewModel)
+        SettingsCategory.HOME_ASSISTANT -> HomeAssistantPanel()
         SettingsCategory.CODEX -> CodexConfigPanel(state = state, viewModel = viewModel)
         SettingsCategory.SPOTIFY -> SpotifyConfigPanel(state = state, viewModel = viewModel, onConnect = { viewModel.startSpotifyOAuth(context) })
         SettingsCategory.CALENDAR -> CalendarConfigPanel(state = state, viewModel = viewModel, onConnect = { viewModel.startGoogleOAuth(context) })
@@ -265,6 +268,26 @@ private fun SettingsDetailContent(
         SettingsCategory.REMINDERS -> RemindersConfigPanel(state = state, viewModel = viewModel, onConnect = { viewModel.startMicrosoftOAuth(context) })
         SettingsCategory.MUSE_DOT -> MuseDotConfigPanel(state = state, viewModel = viewModel)
         SettingsCategory.SYSTEM -> SystemDiagnosticsPanel(state = state, viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun HomeAssistantPanel(home: LumiHomeViewModel = hiltViewModel()) {
+    val message by home.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(3_200L)
+            home.clearMessage()
+        }
+    }
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        message?.let { Text(it, style = StandByTypography.labelMedium, color = StandByColors.TextPrimary) }
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HomeAssistantSettings(home)
+        }
     }
 }
 

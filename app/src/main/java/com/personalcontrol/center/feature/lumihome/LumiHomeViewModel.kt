@@ -38,6 +38,7 @@ class LumiHomeViewModel @Inject constructor(
     @ApplicationContext context: Context,
 ) : ViewModel() {
     val connection = home.state
+    val config = home.config
     val snapshot = dashboard.observeDashboard().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardSnapshot())
     val weather = weatherClient.state
     private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
@@ -122,8 +123,12 @@ class LumiHomeViewModel @Inject constructor(
     fun refresh() = viewModelScope.launch { home.refresh() }
     suspend fun savedUrl() = home.savedUrl()
 
-    fun configure(url: String, token: String) = viewModelScope.launch {
-        home.configure(url, token).onSuccess { notify("Home Assistant conectado") }
+    fun updateConfig(change: (HomeConfig) -> HomeConfig) = home.updateConfig(change)
+
+    fun configure(url: String, token: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
+        val result = home.configure(url, token)
+        onResult(result.isSuccess)
+        result.onSuccess { notify("Home Assistant conectado") }
             .onFailure { notify(it.message ?: "Falha na conexão") }
     }
 
@@ -138,17 +143,14 @@ class LumiHomeViewModel @Inject constructor(
         val service = if (entity.domain == "scene" || entity.domain == "script") "turn_on"
             else if (entity.on || (entity.domain == "climate" && entity.state != "off")) "turn_off" else "turn_on"
         val domain = if (entity.domain == "switch" || entity.domain == "light" || entity.domain == "automation" ||
-            entity.domain == "scene" || entity.domain == "script" || entity.domain == "climate") entity.domain else return
+            entity.domain == "scene" || entity.domain == "script" || entity.domain == "climate" ||
+            entity.domain == "fan") entity.domain else return
         command(domain, service, entity.id)
     }
 
     fun scene(name: String) {
-        val normalize: (String) -> String = { java.text.Normalizer.normalize(it.lowercase(), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]"), "") }
-        val entity = connection.value.entities.firstOrNull {
-            it.domain in setOf("scene", "script") && normalize(it.name) == normalize(name)
-        }
-        if (entity == null) notify("Configure a cena “$name” no Home Assistant.") else toggle(entity)
+        val entity = sceneEntity(connection.value.entities, name, config.value)
+        if (entity == null) notify("Escolha a cena “$name” em Config > Cenas rápidas.") else toggle(entity)
     }
 
     fun spotify(action: SpotifyControlAction) = viewModelScope.launch {

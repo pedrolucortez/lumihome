@@ -18,9 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +28,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
@@ -46,6 +43,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
                     onModule: (String) -> Unit, onPanel: () -> Unit, onRedmine: () -> Unit, onAppSettings: () -> Unit) {
     LiveHome(viewModel)
     val connection by viewModel.connection.collectAsStateWithLifecycle()
+    val homeConfig by viewModel.config.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val key = module.substringBefore(':')
@@ -83,7 +81,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
             when (key) {
                 "casa" -> {
                     val room = module.substringAfter(':', "")
-                    val entities = if (room.isNotBlank()) roomEntities(connection.entities, room)
+                    val entities = if (room.isNotBlank()) roomEntities(connection.entities, room, homeConfig)
                         else connection.entities.filter { it.domain in setOf("light", "switch", "climate", "fan", "cover", "media_player") }
                     if (entities.isEmpty()) ConnectionHint(connection) { onModule("config") }
                     LumiDeviceGrid(entities.sortedBy { it.name }, viewModel) { entity -> EntityCard(entity, viewModel) }
@@ -152,7 +150,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
                         LumiLabel("Tela e modo descanso", 17, bold = true)
                         com.personalcontrol.center.feature.settings.DisplaySettingsContent(settingsState.preferences, settings)
                     }
-                    ConfigPanel(viewModel, connection)
+                    HomeAssistantSettings(viewModel)
                     LumiChip("Configurações do painel", icon = Icons.Rounded.Settings, onClick = onAppSettings)
                 }
                 "voz" -> VoicePanel(viewModel, onModule, onHome)
@@ -286,36 +284,6 @@ internal fun CameraTile(name: String, index: Int, bitmap: androidx.compose.ui.gr
 @Composable
 private fun HabitPanel(vm: LumiHomeViewModel) {
     LumiRoutines(vm)
-}
-
-@Composable
-private fun ConfigPanel(vm: LumiHomeViewModel, connection: HomeConnection) {
-    var url by rememberSaveable { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
-    var confirmDisconnect by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { url = vm.savedUrl() }
-    LumiPanel {
-        LumiLabel("Conexão Home Assistant", 17, bold = true)
-        LumiLabel(if (connection.connected) "Conectado" else connection.error ?: "Desconectado", 13, LumiMuted)
-        OutlinedTextField(url, { url = it }, label = { androidx.compose.material3.Text("URL do servidor") },
-            placeholder = { androidx.compose.material3.Text("https://home.example.com") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(token, { token = it }, label = { androidx.compose.material3.Text("Token de acesso") },
-            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
-        LumiLabel("Use um token de longa duração do Home Assistant. HTTP é aceito apenas na rede local e transmite o token sem criptografia. Prefira HTTPS.", 12, LumiMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LumiChip("Salvar e conectar", true) { vm.configure(url, token); token = "" }
-            if (connection.configured) {
-                LumiChip("Atualizar") { vm.refresh() }
-                LumiChip("Desconectar") { confirmDisconnect = true }
-            }
-        }
-    }
-    if (confirmDisconnect) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { confirmDisconnect = false },
-        title = { androidx.compose.material3.Text("Remover conexão?") },
-        confirmButton = { LumiChip("Remover", true) { vm.disconnect(); confirmDisconnect = false } },
-        dismissButton = { LumiChip("Cancelar") { confirmDisconnect = false } },
-    )
 }
 
 @Composable

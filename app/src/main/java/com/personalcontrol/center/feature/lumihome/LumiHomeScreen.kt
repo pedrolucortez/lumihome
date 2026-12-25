@@ -73,13 +73,9 @@ private val menu = listOf(
 internal val rooms = listOf("Sala", "Quarto", "Cozinha", "Escritório")
 internal val roomImages = listOf(R.drawable.lumi_room_1, R.drawable.lumi_room_2, R.drawable.lumi_room_3, R.drawable.lumi_room_4)
 internal val cameraImages = listOf(R.drawable.lumi_camera_1, R.drawable.lumi_camera_2, R.drawable.lumi_camera_3, R.drawable.lumi_camera_4)
-private val scenes = listOf("Cheguei em casa", "Modo foco", "Academia", "Hora de dormir", "Sair de casa")
+internal val quickScenes = listOf("Cheguei em casa", "Modo foco", "Academia", "Hora de dormir", "Sair de casa")
 internal fun normalized(s: String) = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "")
-internal fun roomEntities(all: List<HomeEntity>, room: String) = all.filter {
-    it.domain in setOf("light", "switch", "climate", "fan", "cover", "media_player") &&
-        normalized(it.name + " " + it.id).contains(normalized(room))
-}
 
 @Composable
 internal fun LumiLabel(text: String, size: Int = 13, color: Color = LumiText, bold: Boolean = false, modifier: Modifier = Modifier) {
@@ -154,8 +150,9 @@ fun LumiDrawer(open: Boolean, onClose: () -> Unit, onHome: () -> Unit, onModule:
 @Composable
 internal fun LiveHome(viewModel: LumiHomeViewModel) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
-    LaunchedEffect(connection.configured) {
-        while (connection.configured) { delay(30_000); viewModel.refresh() }
+    val config by viewModel.config.collectAsStateWithLifecycle()
+    LaunchedEffect(connection.configured, config.refreshSeconds) {
+        while (connection.configured) { delay(config.refreshSeconds.coerceAtLeast(5) * 1_000L); viewModel.refresh() }
     }
 }
 
@@ -214,7 +211,7 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onMenu: () -> Unit, onModule: (
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                scenes.forEachIndexed { index, scene ->
+                quickScenes.forEachIndexed { index, scene ->
                     val icon = listOf(Icons.Rounded.Home, Icons.Rounded.CenterFocusStrong, Icons.Rounded.FitnessCenter,
                         Icons.Rounded.Bedtime, Icons.Rounded.DoorFront)[index]
                     LumiChip(scene, selected = index == 0, icon = icon) { viewModel.scene(scene) }
@@ -248,11 +245,12 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onMenu: () -> Unit, onModule: (
 
 @Composable
 private fun RoomGrid(connection: HomeConnection, vm: LumiHomeViewModel, onModule: (String) -> Unit, modifier: Modifier) {
+    val config by vm.config.collectAsStateWithLifecycle()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rooms.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEachIndexed { col, room ->
-                    val entities = roomEntities(connection.entities, room).filter { it.available }
+                    val entities = roomEntities(connection.entities, room, config).filter { it.available }
                     val active = entities.count { it.on }
                     Box(Modifier.weight(1f).height(128.dp).clip(RoundedCornerShape(23.dp))
                         .background(LumiCard).border(1.dp, LumiBorder, RoundedCornerShape(23.dp))

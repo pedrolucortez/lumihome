@@ -18,7 +18,7 @@ Aplicativo Android em Kotlin e Jetpack Compose para centralizar a casa inteligen
 
 ### Home Assistant
 
-Em **Config**, informe a URL HTTPS e um token de longa duração do Home Assistant. Os cartões de ambientes associam entidades pelos nomes ou IDs Sala, Quarto, Cozinha e Escritório. As cenas rápidas procuram cenas ou scripts com os nomes exibidos.
+Em **Config** ou em **Ajustes → Home Assistant**, informe a URL e um token de longa duração do Home Assistant. Depois de conectar, escolha os dispositivos de cada ambiente, a cena ou o script de cada botão rápido e o intervalo de atualização. Sem escolha manual, a associação é feita pelo nome.
 
 ### Tapo
 

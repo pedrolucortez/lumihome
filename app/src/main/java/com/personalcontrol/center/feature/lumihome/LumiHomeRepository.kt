@@ -1,6 +1,8 @@
 package com.personalcontrol.center.feature.lumihome
 
+import android.content.Context
 import com.personalcontrol.center.core.security.SecureCredentialStore
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
@@ -13,6 +15,7 @@ import io.ktor.http.contentType
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -21,7 +24,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.net.URI
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -46,22 +49,36 @@ class LumiHomeRepository @Inject constructor(
     private val http: HttpClient,
     private val credentials: SecureCredentialStore,
     private val json: Json,
+    @ApplicationContext context: Context,
 ) {
     private val urlKey = stringPreferencesKey("lumi_home_url")
     private val tokenKey = stringPreferencesKey("lumi_home_token")
     private val mutable = MutableStateFlow(HomeConnection())
     val state = mutable.asStateFlow()
+    private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
+    private val mutableConfig = MutableStateFlow(
+        prefs.getString("home_config", null)
+            ?.let { raw -> runCatching { json.decodeFromString<HomeConfig>(raw) }.getOrNull() } ?: HomeConfig(),
+    )
+    val config = mutableConfig.asStateFlow()
+
+    fun updateConfig(change: (HomeConfig) -> HomeConfig) {
+        val updated = mutableConfig.updateAndGet(change)
+        prefs.edit().putString("home_config", json.encodeToString(updated)).apply()
+    }
 
     suspend fun configure(url: String, token: String): Result<Unit> = runCatching {
-        val normalized = url.trim().trimEnd('/')
-        validateUrl(normalized)
-        require(token.isNotBlank() || (normalized == savedUrl() && credentials.hasSecret(tokenKey))) {
-            "Informe o token de acesso para este endereço."
+        val normalized = homeBaseUrl(url)
+        validateHomeUrl(normalized)
+        val accessToken = token.trim().ifBlank {
+            credentials.getSecret(tokenKey)?.takeIf { normalized == savedUrl() }
         }
+        require(!accessToken.isNullOrBlank()) { "Informe o token de acesso para este endereço." }
+        // Testa antes de gravar para não perder uma conexão que já funciona.
+        val entities = fetchEntities(normalized, accessToken)
         credentials.putSecret(urlKey, normalized)
-        if (token.isNotBlank()) credentials.putSecret(tokenKey, token)
-        mutable.value = HomeConnection(configured = true)
-        refresh().getOrThrow()
+        credentials.putSecret(tokenKey, accessToken)
+        mutable.value = HomeConnection(configured = true, connected = true, entities = entities)
     }
 
     suspend fun disconnect() {
@@ -69,19 +86,29 @@ class LumiHomeRepository @Inject constructor(
         mutable.value = HomeConnection()
     }
 
-    private fun validateUrl(url: String) {
-        val uri = URI(url)
-        val host = uri.host?.lowercase() ?: error("Endereço inválido.")
-        val octets = host.split('.').mapNotNull { it.toIntOrNull() }
-        val privateIp = octets.size == 4 && octets.all { it in 0..255 } && (
-            octets[0] == 10 || octets[0] == 127 ||
-                (octets[0] == 192 && octets[1] == 168) ||
-                (octets[0] == 172 && octets[1] in 16..31)
-            )
-        val local = host == "localhost" || host.endsWith(".local") || privateIp
-        require(uri.userInfo == null && uri.query == null && uri.fragment == null &&
-            (uri.scheme == "https" || (uri.scheme == "http" && local))) {
-            "Use HTTPS ou HTTP em um endereço local."
+    private suspend fun fetchEntities(url: String, token: String): List<HomeEntity> {
+        validateHomeUrl(url)
+        val response = try {
+            http.get("$url/api/states") { bearerAuth(token) }
+        } catch (e: IOException) {
+            throw IOException("Não foi possível acessar o Home Assistant. Confira o endereço e a rede.", e)
+        }
+        when (response.status.value) {
+            in 200..299 -> Unit
+            401, 403 -> error("O Home Assistant recusou o token de acesso.")
+            else -> error("Home Assistant: HTTP ${response.status.value}")
+        }
+        val states = runCatching { json.parseToJsonElement(response.bodyAsText()).jsonArray }
+            .getOrElse { error("O endereço não respondeu como um Home Assistant.") }
+        return states.mapNotNull { element ->
+            runCatching {
+                val obj = element.jsonObject
+                HomeEntity(
+                    obj.getValue("entity_id").jsonPrimitive.content,
+                    obj.getValue("state").jsonPrimitive.content,
+                    obj["attributes"]?.jsonObject ?: JsonObject(emptyMap()),
+                )
+            }.getOrNull()
         }
     }
 
@@ -96,19 +123,7 @@ class LumiHomeRepository @Inject constructor(
         }
         mutable.value = mutable.value.copy(configured = true, loading = true, error = null)
         return runCatching {
-            validateUrl(url)
-            val response = http.get("$url/api/states") { bearerAuth(token) }
-            check(response.status.value in 200..299) { "Home Assistant: HTTP ${response.status.value}" }
-            val entities = json.parseToJsonElement(response.bodyAsText()).jsonArray.mapNotNull { element ->
-                runCatching {
-                    val obj = element.jsonObject
-                    HomeEntity(
-                        obj.getValue("entity_id").jsonPrimitive.content,
-                        obj.getValue("state").jsonPrimitive.content,
-                        obj["attributes"]?.jsonObject ?: JsonObject(emptyMap()),
-                    )
-                }.getOrNull()
-            }
+            val entities = fetchEntities(url, token)
             mutable.value = HomeConnection(configured = true, connected = true, entities = entities)
         }.onFailure {
             mutable.value = HomeConnection(configured = true, error = it.message ?: "Falha na conexão.")
@@ -121,7 +136,7 @@ class LumiHomeRepository @Inject constructor(
             require(entityId.matches(Regex("[a-z_]+\\.[a-z0-9_]+")))
             val url = savedUrl()
             val token = credentials.getSecret(tokenKey) ?: error("Conecte o Home Assistant.")
-            validateUrl(url)
+            validateHomeUrl(url)
             val response = http.post("$url/api/services/$domain/$service") {
                 bearerAuth(token)
                 contentType(ContentType.Application.Json)
@@ -138,7 +153,7 @@ class LumiHomeRepository @Inject constructor(
         require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))
         val url = savedUrl()
         val token = credentials.getSecret(tokenKey) ?: return null
-        validateUrl(url)
+        validateHomeUrl(url)
         val response = http.get("$url/api/camera_proxy/$entityId") { bearerAuth(token) }
         if (response.status.value in 200..299) response.body<ByteArray>() else null
     }.getOrNull()
