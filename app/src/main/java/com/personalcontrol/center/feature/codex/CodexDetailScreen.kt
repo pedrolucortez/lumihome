@@ -78,7 +78,7 @@ fun CodexDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val accent = StandByColors.CodexAccent
+    val accent = if (com.personalcontrol.center.core.design.LocalAppThemeStyle.current == com.personalcontrol.center.core.datastore.AppThemeStyle.MESA) com.personalcontrol.center.core.design.MesaColors.Green else StandByColors.CodexAccent
 
     val jsonlLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),

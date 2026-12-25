@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personalcontrol.center.core.design.*
+import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.domain.model.RedmineIssueDetail
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -40,7 +41,7 @@ internal fun RedmineReferencePanel(modifier: Modifier = Modifier, content: @Comp
 }
 
 @Composable
-internal fun RedmineReferenceHeader(onBack: () -> Unit, backLabel: String = "Redmine", middle: @Composable RowScope.() -> Unit = {}) {
+internal fun RedmineReferenceHeader(onBack: () -> Unit, backLabel: String = "Redmine", showClock: Boolean = true, middle: @Composable RowScope.() -> Unit = {}) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -50,8 +51,10 @@ internal fun RedmineReferenceHeader(onBack: () -> Unit, backLabel: String = "Red
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         IndustrialPillButton(backLabel, onBack, icon = Icons.AutoMirrored.Rounded.ArrowBack)
-        Text(SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date(now)), color = Color(0xFFE0E6ED), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(SimpleDateFormat("EEE, d MMM", Locale.forLanguageTag("pt-BR")).format(Date(now)).replace("..", "."), color = RedmineMuted, fontSize = 13.sp)
+        if (showClock) {
+            Text(SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date(now)), color = Color(0xFFE0E6ED), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(SimpleDateFormat("EEE, d MMM", Locale.forLanguageTag("pt-BR")).format(Date(now)).replace("..", "."), color = RedmineMuted, fontSize = 13.sp)
+        }
         Spacer(Modifier.weight(1f))
         middle()
     }
@@ -60,7 +63,7 @@ internal fun RedmineReferenceHeader(onBack: () -> Unit, backLabel: String = "Red
 @Composable
 internal fun RedmineReferenceDetail(state: RedmineDetailUiState, issue: RedmineIssueDetail, viewModel: RedmineDetailViewModel, onBack: () -> Unit) {
     LaunchedEffect(issue.id) { viewModel.loadStatuses() }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val mesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
     val timer = state.activeTimer?.takeIf { it.issueId == issue.id }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(timer) {
@@ -69,8 +72,9 @@ internal fun RedmineReferenceDetail(state: RedmineDetailUiState, issue: RedmineI
             delay(1000)
         }
     }
-    Column(Modifier.fillMaxSize().background(RedmineBg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RedmineReferenceHeader(onBack) {
+    MesaOptionalFrame(MesaDestination.REDMINE) {
+    Column(Modifier.fillMaxSize().background(if (mesa) Color.Black else RedmineBg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RedmineReferenceHeader(onBack, showClock = !mesa) {
             Text("#${issue.id}  ${issue.projectName}", color = RedmineBlue, fontSize = 15.sp, modifier = Modifier.background(RedminePanel, RoundedCornerShape(24.dp)).padding(10.dp))
             IndustrialPillButton("Registrar horas", viewModel::openTimeDialog, icon = Icons.Rounded.Schedule, active = true, accentColor = RedmineGold)
         }
@@ -151,17 +155,29 @@ internal fun RedmineReferenceDetail(state: RedmineDetailUiState, issue: RedmineI
                 Text("HISTÓRICO", color = RedmineMuted)
                 issue.journals.forEach { Text("${it.author}: ${it.notes}", color = Color.White) }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IndustrialPillButton("Status", viewModel::openStatusDialog, large = true)
-                IndustrialPillButton("Comentar", viewModel::openCommentDialog, large = true)
-                IndustrialPillButton("Atribuir", { viewModel.openReassignDialog(issue.projectId) }, large = true)
-                IndustrialPillButton("IA", viewModel::openAiAnalyzeDialog, large = true)
-                issue.issueUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { url ->
-                    IndustrialPillButton("Abrir no Redmine", {
-                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-                    }, large = true)
-                }
-            }
+            if (!mesa) RedmineReferenceActions(issue, viewModel, false)
+        }
+        if (mesa) RedmineReferenceActions(issue, viewModel, true)
+    }
+    }
+}
+
+@Composable
+private fun RedmineReferenceActions(issue: RedmineIssueDetail, viewModel: RedmineDetailViewModel, mesa: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        IndustrialPillButton("Status", viewModel::openStatusDialog, large = true)
+        IndustrialPillButton("Comentar", viewModel::openCommentDialog, large = true)
+        IndustrialPillButton("Atribuir", { viewModel.openReassignDialog(issue.projectId) }, large = true)
+        if (mesa) {
+            IndustrialPillButton("Progresso ${issue.doneRatio}%", viewModel::openDoneRatioDialog, large = true)
+            IndustrialPillButton("Subtarefa", viewModel::openCreateIssueDialog, large = true)
+        }
+        IndustrialPillButton("IA", viewModel::openAiAnalyzeDialog, large = true)
+        issue.issueUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { url ->
+            IndustrialPillButton("Abrir no Redmine", {
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            }, large = true)
         }
     }
 }

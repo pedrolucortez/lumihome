@@ -100,6 +100,10 @@ import com.personalcontrol.center.core.design.InstalledAppIcon
 import com.personalcontrol.center.core.design.MetaAiRingIcon
 import com.personalcontrol.center.core.design.SpaceGroteskFamily
 import com.personalcontrol.center.core.design.SpaceMonoFamily
+import com.personalcontrol.center.core.design.MesaColors
+import com.personalcontrol.center.core.design.UrbanistFamily
+import com.personalcontrol.center.core.design.LocalAppThemeStyle
+import com.personalcontrol.center.core.datastore.AppThemeStyle
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
@@ -284,7 +288,17 @@ internal fun QuickCaptureSpotlight(
     onAction: (SpotlightAction) -> Unit,
     onCapture: (SpotlightCaptureTarget, String) -> Unit,
 ) {
-    val palette = remember(isIndustrial) { spotlightPalette(isIndustrial) }
+    val mesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
+    val mesaAccent = if (mesa) MesaColors.Green else Color.Unspecified
+    val palette = remember(isIndustrial, mesa, mesaAccent) {
+        if (mesa) SpotlightPalette(
+            scrim = Color.Black.copy(alpha = 0.76f), surface = MesaColors.Screen,
+            field = MesaColors.Tile, card = MesaColors.Panel, border = MesaColors.Border,
+            textPrimary = MesaColors.Text, textSecondary = MesaColors.Muted,
+            accent = mesaAccent, onAccent = MesaColors.OnGreen, danger = MesaColors.Danger,
+            headingFont = UrbanistFamily, labelFont = UrbanistFamily,
+        ) else spotlightPalette(isIndustrial)
+    }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val voice = remember { VoiceCapture(context.applicationContext) }
@@ -336,8 +350,8 @@ internal fun QuickCaptureSpotlight(
             it != SpotlightCaptureTarget.REDMINE || canCreateRedmineTask
         }
     }
-    val filteredActions = remember(query) {
-        SpotlightAction.entries.filter { SpotlightLogic.matches(it, query) }
+    val filteredActions = remember(query, mesa) {
+        SpotlightAction.entries.filter { (!mesa || it != SpotlightAction.FOCUS) && SpotlightLogic.matches(it, query) }
     }
 
     Dialog(

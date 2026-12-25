@@ -43,6 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.design.IndustrialColors
+import com.personalcontrol.center.core.design.MesaColors
+import com.personalcontrol.center.core.design.MesaText
+import com.personalcontrol.center.core.design.LocalAppThemeStyle
+import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.core.design.SpaceMonoFamily
 import com.personalcontrol.center.core.design.StandByColors
 import com.personalcontrol.center.core.design.StandByTypography
@@ -61,15 +65,16 @@ fun RedmineAllTasksView(
     onSelectIssue: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = if (isIndustrial) IndustrialColors.Orange else StandByColors.RedmineAccent
-    val surface = if (isIndustrial) IndustrialColors.Surface else StandByColors.SurfacePrimary
-    val tile = if (isIndustrial) IndustrialColors.PillBg else StandByColors.SurfaceSecondary
-    val border = if (isIndustrial) IndustrialColors.SurfaceBorder else StandByColors.BorderSubtle
+    val mesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
+    val accent = if (mesa) MesaColors.Green else if (isIndustrial) IndustrialColors.Orange else StandByColors.RedmineAccent
+    val surface = if (mesa) MesaColors.Panel else if (isIndustrial) IndustrialColors.Surface else StandByColors.SurfacePrimary
+    val tile = if (mesa) MesaColors.Tile else if (isIndustrial) IndustrialColors.PillBg else StandByColors.SurfaceSecondary
+    val border = if (mesa) MesaColors.Border else if (isIndustrial) IndustrialColors.SurfaceBorder else StandByColors.BorderSubtle
     val textPrimary = if (isIndustrial) IndustrialColors.TextPrimary else StandByColors.TextPrimary
     val textMuted = if (isIndustrial) IndustrialColors.TextMuted else StandByColors.TextSecondary
-    val blue = if (isIndustrial) IndustrialColors.Blue else StandByColors.DotAccent
-    val green = if (isIndustrial) IndustrialColors.Green else StandByColors.RemindersAccent
-    val amber = if (isIndustrial) IndustrialColors.Gold else StandByColors.MuseAccent
+    val blue = if (mesa) MesaColors.Blue else if (isIndustrial) IndustrialColors.Blue else StandByColors.DotAccent
+    val green = if (mesa) MesaColors.Green else if (isIndustrial) IndustrialColors.Green else StandByColors.RemindersAccent
+    val amber = if (mesa) MesaColors.Amber else if (isIndustrial) IndustrialColors.Gold else StandByColors.MuseAccent
     val filters = state.filters
 
     Column(
@@ -198,6 +203,7 @@ fun RedmineAllTasksView(
         }
 
         // 2-column grid of tasks
+        if (mesa) MesaText("Minhas tarefas · ${state.filteredIssues.size}", 17, bold = true)
         if (state.filteredIssues.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -216,7 +222,7 @@ fun RedmineAllTasksView(
             }
         } else {
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val columns = if (maxWidth >= 520.dp) 2 else 1
+                val columns = if (!mesa && maxWidth >= 520.dp) 2 else 1
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     modifier = Modifier.fillMaxSize(),

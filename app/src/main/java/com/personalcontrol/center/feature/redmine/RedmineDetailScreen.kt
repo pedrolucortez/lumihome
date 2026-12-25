@@ -201,7 +201,8 @@ private fun RedmineDetailScreenContent(
     }
 
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
-    if (isIndustrial) {
+    val isMesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
+    if (isIndustrial || isMesa) {
         IndustrialRedmineContent(
             state = state,
             nowMs = nowMs,
@@ -210,6 +211,7 @@ private fun RedmineDetailScreenContent(
             onOpenAllTasks = viewModel::clearSelectedIssue,
             onOpenSettings = onOpenSettings,
             onOpenDailyHours = { showDailyHours = true },
+            mesa = isMesa,
         )
         RenderActiveRedmineDialog(state = state, viewModel = viewModel)
         return

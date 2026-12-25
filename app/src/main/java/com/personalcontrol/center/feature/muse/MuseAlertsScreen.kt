@@ -70,7 +70,7 @@ fun MuseAlertsScreen(
     viewModel: MuseAlertsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val accent = StandByColors.MuseAccent
+    val accent = if (com.personalcontrol.center.core.design.LocalAppThemeStyle.current == com.personalcontrol.center.core.datastore.AppThemeStyle.MESA) com.personalcontrol.center.core.design.MesaColors.Green else StandByColors.MuseAccent
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
     if (isIndustrial) {
         IndustrialMuseContent(

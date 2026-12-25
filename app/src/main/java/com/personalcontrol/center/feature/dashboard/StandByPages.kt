@@ -177,6 +177,7 @@ fun FullscreenPlayerPage(
     onOpenSpotifyApp: () -> Unit,
     onOpenSpotlight: () -> Unit = {},
     modifier: Modifier = Modifier,
+    showPageSwitcher: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -275,12 +276,14 @@ fun FullscreenPlayerPage(
                         color = Color(0xFF9A9CA6),
                     )
                 }
+                if (showPageSwitcher) {
                 StandByPageSwitcherPill(
                     onEnterRestMode = onEnterRestMode,
                     activePage = StandByPage.PLAYER,
                     isIndustrial = isIndustrial,
                     onSelectPage = onSelectPage,
                 )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

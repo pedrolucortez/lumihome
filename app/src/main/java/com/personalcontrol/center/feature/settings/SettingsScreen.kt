@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -34,6 +35,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +57,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,8 +85,17 @@ import com.personalcontrol.center.core.common.TonePreset
 import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.datastore.AppThemeStyle
+import com.personalcontrol.center.core.datastore.MesaAccent
+import com.personalcontrol.center.core.datastore.MesaWallpaper
+import com.personalcontrol.center.core.design.thumbnailResource
 import com.personalcontrol.center.core.design.IndustrialColors
 import com.personalcontrol.center.core.design.LocalAppThemeStyle
+import com.personalcontrol.center.core.design.MesaColors
+import com.personalcontrol.center.core.design.MesaDestination
+import com.personalcontrol.center.core.design.MesaFrame
+import com.personalcontrol.center.core.design.MesaCard
+import com.personalcontrol.center.core.design.MesaText
+import com.personalcontrol.center.core.design.MesaPill
 import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.UiScale
 import com.personalcontrol.center.core.design.ScreenCompactHeader
@@ -112,6 +128,11 @@ fun SettingsScreen(
             delay(3_200L)
             viewModel.clearFeedback()
         }
+    }
+
+    if (LocalAppThemeStyle.current == AppThemeStyle.MESA) {
+        MesaSettingsContent(state, viewModel, onBack)
+        return
     }
 
     Column(
@@ -247,6 +268,140 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MesaSettingsContent(state: SettingsUiState, vm: SettingsViewModel, onBack: () -> Unit) {
+    var detail by remember { mutableStateOf(false) }
+    var wallpaperPicker by remember { mutableStateOf(false) }
+    BackHandler(enabled = detail || wallpaperPicker) {
+        if (wallpaperPicker) wallpaperPicker = false else detail = false
+    }
+    fun open(category: SettingsCategory) { vm.selectCategory(category); detail = true }
+    MesaFrame(MesaDestination.SETTINGS) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MesaText(if (wallpaperPicker) "Papel de parede" else if (detail) state.selectedCategory.label else "Configurações", 20, bold = true,
+                modifier = Modifier.weight(1f))
+            MesaPill(if (detail || wallpaperPicker) "Voltar" else "Fechar") {
+                if (wallpaperPicker) wallpaperPicker = false else if (detail) detail = false else onBack()
+            }
+        }
+        state.feedbackMessage?.let { MesaText(it, 12, MesaColors.Green, lines = 2) }
+        if (wallpaperPicker) {
+            MesaWallpaperPicker(state.preferences.mesaWallpaper, vm::setMesaWallpaper, Modifier.fillMaxWidth().weight(1f))
+        } else if (detail) {
+            MesaCard(Modifier.fillMaxWidth().weight(1f)) { SettingsDetailContent(state, vm) }
+        } else {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                MesaCard(Modifier.weight(1f).fillMaxHeight()) {
+                    MesaText("Integrações e Turno", 17, bold = true)
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(SettingsCategory.HOME_ASSISTANT, SettingsCategory.REDMINE, SettingsCategory.CALENDAR,
+                            SettingsCategory.REMINDERS, SettingsCategory.SYNC, SettingsCategory.SPOTIFY).forEach {
+                            MesaSettingsLink(it.label) { open(it) }
+                        }
+                    }
+                }
+                MesaCard(Modifier.weight(1f).fillMaxHeight()) {
+                    MesaText("Foco, Senha e Tela", 17, bold = true)
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        MesaText("Tema da interface", 13, MesaColors.Muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AppThemeStyle.entries.forEach { style ->
+                                MesaPill(style.label, state.preferences.themeStyle == style) { vm.setThemeStyle(style) }
+                            }
+                        }
+                        MesaText("Cor principal do Mesa", 13, MesaColors.Muted)
+                        MesaAccentPicker(state.preferences.mesaAccent, vm::setMesaAccent)
+                        MesaSettingsLink("Papel de parede · ${state.preferences.mesaWallpaper.label}") { wallpaperPicker = true }
+                        MesaSettingsToggle("Proteção AMOLED", "Proteção contra marcas na tela",
+                            state.preferences.oledBurnInProtection, vm::setOledProtection)
+                        MesaSettingsToggle("Animações", "Transições da interface",
+                            state.preferences.animationsEnabled, vm::setAnimationsEnabled)
+                        MesaSettingsToggle("Tela de descanso", "Ativação automática",
+                            state.preferences.standByModeEnabled, vm::setStandByMode)
+                        SettingsCategory.entries.filter { it !in setOf(SettingsCategory.HOME_ASSISTANT,
+                            SettingsCategory.REDMINE, SettingsCategory.CALENDAR, SettingsCategory.REMINDERS,
+                            SettingsCategory.SYNC, SettingsCategory.SPOTIFY) }.forEach {
+                            MesaSettingsLink(it.label) { open(it) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MesaWallpaperPicker(selected: MesaWallpaper, onSelect: (MesaWallpaper) -> Unit, modifier: Modifier = Modifier) {
+    val accent = MesaColors.Green
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        items(MesaWallpaper.entries) { wallpaper ->
+            val shape = RoundedCornerShape(12.dp)
+            Column(Modifier.clip(shape).background(MesaColors.Panel)
+                .border(if (wallpaper == selected) 2.dp else 1.dp,
+                    if (wallpaper == selected) accent else MesaColors.Border, shape)
+                .clickable { onSelect(wallpaper) }.padding(5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Image(painterResource(wallpaper.thumbnailResource), contentDescription = null,
+                    modifier = Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(8.dp)),
+                    contentScale = ContentScale.Crop)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MesaText(wallpaper.label, 13, bold = wallpaper == selected, modifier = Modifier.weight(1f))
+                    if (wallpaper == selected) MesaText("Ativo", 11, accent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MesaAccentPicker(selected: MesaAccent, onSelect: (MesaAccent) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        MesaAccent.entries.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { accent ->
+                    val shape = RoundedCornerShape(10.dp)
+                    Row(Modifier.weight(1f).clip(shape).background(MesaColors.Tile)
+                        .border(if (selected == accent) 2.dp else 1.dp,
+                            if (selected == accent) Color(accent.rgb) else MesaColors.Border, shape)
+                        .clickable { onSelect(accent) }.padding(horizontal = 7.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(16.dp).clip(CircleShape).background(Color(accent.rgb)))
+                        MesaText(accent.label, 12, bold = selected == accent)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MesaSettingsLink(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MesaColors.Tile)
+        .clickable(onClick = onClick).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        MesaText(label, 14, modifier = Modifier.weight(1f))
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(17.dp), tint = MesaColors.Muted)
+    }
+}
+
+@Composable
+private fun MesaSettingsToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MesaColors.Tile)
+        .clickable { onChange(!checked) }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            MesaText(title, 14)
+            MesaText(subtitle, 11, MesaColors.Muted)
+        }
+        Switch(checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = MesaColors.Green))
     }
 }
 

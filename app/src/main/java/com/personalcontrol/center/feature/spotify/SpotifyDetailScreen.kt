@@ -93,6 +93,23 @@ fun SpotifyDetailScreen(
         0f
     }
 
+    if (com.personalcontrol.center.core.design.LocalAppThemeStyle.current ==
+        com.personalcontrol.center.core.datastore.AppThemeStyle.MESA) {
+        com.personalcontrol.center.core.design.MesaFrame(com.personalcontrol.center.core.design.MesaDestination.PLAYER) {
+            com.personalcontrol.center.feature.dashboard.MesaPlayer(playback, nowMs) { action ->
+                when (action) {
+                    "tocar" -> viewModel.control(com.personalcontrol.center.integrations.spotify.SpotifyControlAction.PLAY)
+                    "pausar" -> viewModel.control(com.personalcontrol.center.integrations.spotify.SpotifyControlAction.PAUSE)
+                    "próxima faixa" -> viewModel.control(com.personalcontrol.center.integrations.spotify.SpotifyControlAction.NEXT)
+                    "faixa anterior" -> viewModel.control(com.personalcontrol.center.integrations.spotify.SpotifyControlAction.PREVIOUS)
+                }
+            }
+            com.personalcontrol.center.core.design.MesaPill("Voltar", onClick = onBack)
+            com.personalcontrol.center.core.design.MesaPill("Abrir Spotify", onClick = viewModel::openSpotifyApp)
+            state.feedbackMessage?.let { com.personalcontrol.center.core.design.MesaText(it, 12) }
+        }
+        return
+    }
     IndustrialScreenFrame {
         IndustrialDetailHeader(
             onBack = onBack,

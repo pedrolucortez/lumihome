@@ -98,6 +98,7 @@ fun StandByWidgetCard(
     contentPadding: Dp = 10.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val mesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
     val animationsEnabled = LocalAnimationsEnabled.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -107,10 +108,11 @@ fun StandByWidgetCard(
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "cardScale",
     )
-    val shape = RoundedCornerShape(if (isIndustrial) 14.dp else 18.dp)
-    val bgColor = if (isIndustrial) IndustrialColors.Surface else StandByColors.SurfacePrimary
+    val shape = RoundedCornerShape(if (mesa) 15.dp else if (isIndustrial) 14.dp else 18.dp)
+    val bgColor = if (mesa) MesaColors.Panel else if (isIndustrial) IndustrialColors.Surface else StandByColors.SurfacePrimary
     val borderWidth = if (isIndustrial) 1.dp else 0.8.dp
     val borderColor = when {
+        mesa -> MesaColors.Border
         isIndustrial && isPressed && onClick != null -> IndustrialColors.Orange
         isIndustrial -> IndustrialColors.SurfaceBorder
         isPressed && accentColor != null -> accentColor.copy(alpha = 0.45f)
@@ -623,7 +625,7 @@ fun StandByToggle(
     modifier: Modifier = Modifier,
 ) {
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
-    val activeAccent = if (isIndustrial) IndustrialColors.Orange else accentColor
+    val activeAccent = if (LocalAppThemeStyle.current == AppThemeStyle.MESA) MesaColors.Green else if (isIndustrial) IndustrialColors.Orange else accentColor
     val animationsEnabled = LocalAnimationsEnabled.current
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 18.dp else 2.dp,
@@ -662,19 +664,26 @@ fun StandByFilterPill(
     modifier: Modifier = Modifier,
 ) {
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
+    val mesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
     val bgColor = when {
+        mesa && selected -> MesaColors.Green
+        mesa -> MesaColors.Tile
         isIndustrial && selected -> IndustrialColors.Orange
         isIndustrial -> IndustrialColors.PillBg
         selected -> accentColor.copy(alpha = 0.18f)
         else -> StandByColors.SurfacePrimary
     }
     val borderColor = when {
+        mesa && selected -> MesaColors.Green
+        mesa -> MesaColors.Border
         isIndustrial && selected -> IndustrialColors.Orange
         isIndustrial -> IndustrialColors.ScreenBorder
         selected -> accentColor.copy(alpha = 0.48f)
         else -> StandByColors.BorderSubtle
     }
     val textColor = when {
+        mesa && selected -> MesaColors.OnGreen
+        mesa -> MesaColors.Muted
         isIndustrial && selected -> IndustrialColors.BgPure
         isIndustrial -> IndustrialColors.TextPrimary
         selected -> accentColor
@@ -694,7 +703,7 @@ fun StandByFilterPill(
     ) {
         Text(
             text = label,
-            fontFamily = if (isIndustrial) GeistFamily else null,
+            fontFamily = if (mesa) UrbanistFamily else if (isIndustrial) GeistFamily else null,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = textColor,
@@ -707,6 +716,8 @@ fun StandByFilterPill(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = when {
+                        mesa && selected -> MesaColors.OnGreen
+                        mesa -> MesaColors.Muted
                         isIndustrial && selected -> IndustrialColors.BgPure
                         isIndustrial -> IndustrialColors.TextMuted
                         selected -> accentColor
@@ -729,6 +740,19 @@ fun ScreenCompactHeader(
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val isIndustrial = LocalAppThemeStyle.current == AppThemeStyle.INDUSTRIAL_OLED
+    if (LocalAppThemeStyle.current == AppThemeStyle.MESA) {
+        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onBack != null) IndustrialBackButton(onClick = onBack)
+            Column(Modifier.weight(1f)) {
+                MesaText(title, 19, bold = true)
+                if (!subtitle.isNullOrBlank()) MesaText(subtitle, 12, MesaColors.Muted)
+            }
+            if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp), content = trailing)
+        }
+        return
+    }
     if (isIndustrial) {
         Column(modifier = modifier.fillMaxWidth()) {
             Row(

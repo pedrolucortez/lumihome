@@ -231,6 +231,8 @@ class MainActivity : ComponentActivity() {
 
             PersonalControlTheme(
                 themeStyle = prefs.themeStyle,
+                mesaAccent = prefs.mesaAccent,
+                mesaWallpaper = prefs.mesaWallpaper,
                 animationsEnabled = prefs.animationsEnabled && !prefs.ecoModeEnabled,
                 uiScale = prefs.uiScale,
                 oledProtectionEnabled = prefs.oledBurnInProtection,

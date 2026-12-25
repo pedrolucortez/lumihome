@@ -44,6 +44,12 @@ Prefira HTTPS para conexões remotas. Tokens de conexão protegidos pelo armazen
 
 ## Desenvolvimento
 
+O painel Trabalho oferece os temas Industrial OLED, StandBy Clássico e **Mesa**.
+Selecione Mesa em **Configurações → Tema da interface**.
+O tema Mesa usa navegação lateral e cartões compactos para o painel, player,
+agenda, configurações e Redmine. A cor principal e o papel de parede podem ser
+selecionados nas configurações do Mesa.
+
 Requisitos incluem JDK 17, Android SDK com API 36 e Gradle Wrapper. O dispositivo-alvo é o Samsung Galaxy A16 4G (SM-A165M).
 
 ```bash

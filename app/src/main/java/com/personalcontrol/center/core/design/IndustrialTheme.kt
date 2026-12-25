@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.R
 import java.io.File
 import kotlin.math.PI
@@ -252,12 +253,14 @@ fun IndustrialSurfaceCard(
         animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing),
         label = "indCardScale",
     )
-    val shape = RoundedCornerShape(14.dp)
-    val bgColor = if (active) IndustrialColors.SurfaceActive else IndustrialColors.Surface
+    val mesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
+    val shape = RoundedCornerShape(if (mesa) 16.dp else 14.dp)
+    val bgColor = if (mesa) (if (active) MesaColors.Tile else MesaColors.Panel)
+        else if (active) IndustrialColors.SurfaceActive else IndustrialColors.Surface
     val borderColor = if (active || (isPressed && onClick != null)) {
-        IndustrialColors.Orange
+        if (mesa) MesaColors.Green else IndustrialColors.Orange
     } else {
-        IndustrialColors.SurfaceBorder
+        if (mesa) MesaColors.Border else IndustrialColors.SurfaceBorder
     }
 
     Box(
@@ -298,22 +301,23 @@ fun IndustrialPillButton(
     icon: ImageVector? = null,
     primary: Boolean = false,
     active: Boolean = false,
-    accentColor: Color = IndustrialColors.Orange,
+    accentColor: Color = if (LocalAppThemeStyle.current == AppThemeStyle.MESA) MesaColors.Green else IndustrialColors.Orange,
     large: Boolean = false,
 ) {
+    val mesa = LocalAppThemeStyle.current == AppThemeStyle.MESA
     val shape = RoundedCornerShape(999.dp)
     val bgColor = when {
         primary -> accentColor
-        active -> IndustrialColors.SurfaceActive
-        else -> IndustrialColors.PillBg
+        active -> if (mesa) MesaColors.Tile else IndustrialColors.SurfaceActive
+        else -> if (mesa) MesaColors.Tile else IndustrialColors.PillBg
     }
     val borderColor = when {
         primary -> accentColor
         active -> accentColor
-        else -> IndustrialColors.ScreenBorder
+        else -> if (mesa) MesaColors.Border else IndustrialColors.ScreenBorder
     }
     val contentColor = when {
-        primary -> IndustrialColors.BgPure
+        primary -> if (mesa) MesaColors.OnGreen else IndustrialColors.BgPure
         active -> accentColor
         else -> IndustrialColors.TextPrimary
     }
@@ -359,8 +363,8 @@ fun IndustrialBackButton(
         modifier = modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(IndustrialColors.PillBg)
-            .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+            .background(if (LocalAppThemeStyle.current == AppThemeStyle.MESA) MesaColors.Tile else IndustrialColors.PillBg)
+            .border(BorderStroke(1.dp, if (LocalAppThemeStyle.current == AppThemeStyle.MESA) MesaColors.Border else IndustrialColors.ScreenBorder), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -379,7 +383,7 @@ fun IndustrialDetailHeader(
     title: String,
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
-    leadingIconTint: Color = IndustrialColors.Orange,
+    leadingIconTint: Color = if (LocalAppThemeStyle.current == AppThemeStyle.MESA) MesaColors.Green else IndustrialColors.Orange,
     subtitle: String? = null,
     isMonoTitle: Boolean = true,
     trailing: @Composable RowScope.() -> Unit = {},

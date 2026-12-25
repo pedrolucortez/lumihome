@@ -196,6 +196,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     /* Appearance & Power */
+    fun setMesaWallpaper(wallpaper: com.personalcontrol.center.core.datastore.MesaWallpaper) =
+        viewModelScope.launch { preferencesDataStore.setMesaWallpaper(wallpaper) }
+    fun setMesaAccent(accent: com.personalcontrol.center.core.datastore.MesaAccent) =
+        viewModelScope.launch { preferencesDataStore.setMesaAccent(accent) }
     fun setThemeStyle(style: AppThemeStyle) = viewModelScope.launch { preferencesDataStore.setThemeStyle(style) }
     fun setIdleTimeout(timeout: com.personalcontrol.center.core.datastore.IdleTimeout) =
         viewModelScope.launch { preferencesDataStore.setIdleTimeout(timeout) }

@@ -48,6 +48,8 @@ class UserPreferencesDataStore @Inject constructor(
             themeStyle = prefs[Keys.APP_THEME_STYLE]
                 ?.let { saved -> AppThemeStyle.entries.firstOrNull { it.name == saved } }
                 ?: AppThemeStyle.INDUSTRIAL_OLED,
+            mesaWallpaper = prefs[Keys.MESA_WALLPAPER]?.let { saved -> MesaWallpaper.entries.firstOrNull { it.name == saved } } ?: MesaWallpaper.ORIGINAL,
+            mesaAccent = prefs[Keys.MESA_ACCENT]?.let { saved -> MesaAccent.entries.firstOrNull { it.name == saved } } ?: MesaAccent.GREEN,
             idleTimeout = prefs[Keys.IDLE_TIMEOUT]
                 ?.let { saved -> IdleTimeout.entries.firstOrNull { it.name == saved } }
                 ?: IdleTimeout.ONE_HOUR,
@@ -108,6 +110,14 @@ class UserPreferencesDataStore @Inject constructor(
 
     suspend fun setThemeStyle(style: AppThemeStyle) = context.userPrefsDataStore.edit {
         it[Keys.APP_THEME_STYLE] = style.name
+    }
+
+    suspend fun setMesaWallpaper(wallpaper: MesaWallpaper) = context.userPrefsDataStore.edit {
+        it[Keys.MESA_WALLPAPER] = wallpaper.name
+    }
+
+    suspend fun setMesaAccent(accent: MesaAccent) = context.userPrefsDataStore.edit {
+        it[Keys.MESA_ACCENT] = accent.name
     }
 
     suspend fun setIdleTimeout(timeout: IdleTimeout) = context.userPrefsDataStore.edit {
@@ -288,6 +298,8 @@ class UserPreferencesDataStore @Inject constructor(
         val END_OF_DAY_HOUR = intPreferencesKey("end_of_day_hour")
         val END_OF_DAY_MINUTE = intPreferencesKey("end_of_day_minute")
         val END_OF_DAY_DISMISSED = stringPreferencesKey("end_of_day_dismissed_date")
+        val MESA_WALLPAPER = stringPreferencesKey("mesa_wallpaper")
+        val MESA_ACCENT = stringPreferencesKey("mesa_accent")
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val IDLE_TIMEOUT = stringPreferencesKey("idle_timeout")
         val REST_DISPLAY_MODE = stringPreferencesKey("rest_display_mode")

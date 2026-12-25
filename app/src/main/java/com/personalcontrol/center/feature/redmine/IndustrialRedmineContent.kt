@@ -62,11 +62,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personalcontrol.center.core.design.MesaColors
+import com.personalcontrol.center.core.design.MesaFrame
+import com.personalcontrol.center.core.design.MesaDestination
 import com.personalcontrol.center.core.design.IndustrialColors
 import com.personalcontrol.center.core.design.IndustrialDetailHeader
 import com.personalcontrol.center.core.design.IndustrialPillButton
@@ -86,11 +90,13 @@ fun IndustrialRedmineContent(
     onOpenAllTasks: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDailyHours: () -> Unit,
+    mesa: Boolean = false,
 ) {
     state.selectedIssue?.let { issue ->
         RedmineReferenceDetail(state, issue, viewModel, onBack)
         return
     }
+    val colors = redmineColors(mesa)
     val context = LocalContext.current
     val shortSprint = remember(state.sprintName) { RedmineSprintResolver.shortSprintLabel(state.sprintName) }
     val daysLeft = remember(state.sprintDueDate) { RedmineSprintResolver.daysRemaining(state.sprintDueDate) }
@@ -104,11 +110,11 @@ fun IndustrialRedmineContent(
         if (daysLeft != null) append(" · ${if (daysLeft >= 0) "${daysLeft}D" else "VENC."}")
     }
 
-    IndustrialScreenFrame {
+    RedminePanelFrame(mesa) {
         IndustrialDetailHeader(
             onBack = onBack,
             leadingIcon = Icons.AutoMirrored.Rounded.Assignment,
-            leadingIconTint = IndustrialColors.Orange,
+            leadingIconTint = colors.Orange,
             title = headerTitle,
             trailing = {
                 if (state.selectedIssue != null) {
@@ -123,7 +129,7 @@ fun IndustrialRedmineContent(
                     label = loggedTodayText,
                     icon = Icons.Rounded.Schedule,
                     active = state.loggedTodayHours >= state.dailyHoursGoal,
-                    accentColor = if (state.loggedTodayHours >= state.dailyHoursGoal) IndustrialColors.Green else IndustrialColors.Gold,
+                    accentColor = if (state.loggedTodayHours >= state.dailyHoursGoal) colors.Green else colors.Gold,
                     onClick = onOpenDailyHours,
                 )
                 IndustrialPillButton(
@@ -140,15 +146,15 @@ fun IndustrialRedmineContent(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(IndustrialColors.PillBg)
-                        .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+                        .background(colors.PillBg)
+                        .border(BorderStroke(1.dp, colors.ScreenBorder), CircleShape)
                         .clickable(onClick = viewModel::refreshAll),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Atualizar",
-                        tint = IndustrialColors.TextMuted,
+                        tint = colors.TextMuted,
                         modifier = Modifier.size(13.dp),
                     )
                 }
@@ -156,15 +162,15 @@ fun IndustrialRedmineContent(
                     modifier = Modifier
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(IndustrialColors.PillBg)
-                        .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+                        .background(colors.PillBg)
+                        .border(BorderStroke(1.dp, colors.ScreenBorder), CircleShape)
                         .clickable(onClick = onOpenSettings),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = "Configurar",
-                        tint = IndustrialColors.TextMuted,
+                        tint = colors.TextMuted,
                         modifier = Modifier.size(13.dp),
                     )
                 }
@@ -178,8 +184,8 @@ fun IndustrialRedmineContent(
                 .padding(bottom = 6.dp)
                 .height(2.5.dp)
                 .clip(CircleShape),
-            color = IndustrialColors.Orange,
-            trackColor = IndustrialColors.Track,
+            color = colors.Orange,
+            trackColor = colors.Track,
             gapSize = 0.dp,
             drawStopIndicator = {},
         )
@@ -190,13 +196,13 @@ fun IndustrialRedmineContent(
                     .fillMaxWidth()
                     .padding(bottom = 6.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(IndustrialColors.SurfaceActive)
-                    .border(BorderStroke(1.dp, IndustrialColors.Orange), RoundedCornerShape(10.dp))
+                    .background(colors.SurfaceActive)
+                    .border(BorderStroke(1.dp, colors.Orange), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = state.feedbackMessage.orEmpty(),
-                    style = IndustrialTypography.bodySm.copy(color = IndustrialColors.TextPrimary),
+                    style = IndustrialTypography.bodySm.copy(color = colors.TextPrimary),
                 )
             }
         }
@@ -236,7 +242,7 @@ fun IndustrialRedmineContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("SITUAÇÃO", style = IndustrialTypography.monoSm.copy(color = IndustrialColors.TextMuted))
+                            Text("SITUAÇÃO", style = IndustrialTypography.monoSm.copy(color = colors.TextMuted))
                             state.availableStatuses.take(3).forEach { (statusId, statusName) ->
                                 IndustrialPillButton(
                                     label = statusName,
@@ -262,7 +268,7 @@ fun IndustrialRedmineContent(
                                     style = IndustrialTypography.monoSm.copy(
                                         fontSize = 17.sp,
                                         lineHeight = 21.sp,
-                                        color = IndustrialColors.Orange,
+                                        color = colors.Orange,
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -274,7 +280,7 @@ fun IndustrialRedmineContent(
                                 )
                                 Text(
                                     text = "${issue.versionName ?: "Sem sprint"} · ${issue.statusName}",
-                                    style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, color = IndustrialColors.TextMuted),
+                                    style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, color = colors.TextMuted),
                                 )
                             }
                             Spacer(modifier = Modifier.size(8.dp))
@@ -282,8 +288,8 @@ fun IndustrialRedmineContent(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(IndustrialColors.PillBg)
-                                        .border(BorderStroke(1.dp, IndustrialColors.Orange), RoundedCornerShape(999.dp))
+                                        .background(colors.PillBg)
+                                        .border(BorderStroke(1.dp, colors.Orange), RoundedCornerShape(999.dp))
                                         .clickable(onClick = viewModel::openDoneRatioDialog)
                                         .padding(horizontal = 11.dp, vertical = 5.dp),
                                 ) {
@@ -293,14 +299,14 @@ fun IndustrialRedmineContent(
                                             fontSize = 16.sp,
                                             lineHeight = 19.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = IndustrialColors.Orange,
+                                            color = colors.Orange,
                                         ),
                                     )
                                 }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(IndustrialColors.Orange)
+                                        .background(colors.Orange)
                                         .padding(horizontal = 13.dp, vertical = 5.dp),
                                 ) {
                                     Text(
@@ -309,7 +315,7 @@ fun IndustrialRedmineContent(
                                             fontSize = 16.sp,
                                             lineHeight = 19.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = IndustrialColors.BgPure,
+                                            color = colors.BgPure,
                                         ),
                                         maxLines = 1,
                                     )
@@ -322,7 +328,7 @@ fun IndustrialRedmineContent(
                             style = IndustrialTypography.monoSm.copy(
                                 fontSize = 16.sp,
                                 lineHeight = 19.sp,
-                                color = IndustrialColors.TextMuted,
+                                color = colors.TextMuted,
                                 letterSpacing = 0.7.sp,
                             ),
                         )
@@ -331,13 +337,13 @@ fun IndustrialRedmineContent(
                             style = IndustrialTypography.bodyMd.copy(
                                 fontSize = 18.sp,
                                 lineHeight = 25.sp,
-                                color = IndustrialColors.TextPrimary,
+                                color = colors.TextPrimary,
                             ),
                         )
                         if (issue.customFields.isNotEmpty()) {
                             Text(
                                 text = "CAMPOS PERSONALIZADOS",
-                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = IndustrialColors.Blue),
+                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = colors.Blue),
                             )
                             issue.customFields.forEach { cf ->
                                 Text(text = "${cf.name}: ${cf.value}", style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, lineHeight = 22.sp))
@@ -357,19 +363,19 @@ fun IndustrialRedmineContent(
                             field.name.contains("critério", ignoreCase = true) || field.name.contains("aceite", ignoreCase = true)
                         }
                         if (criteria.isNotEmpty() || descriptionCriteria.isNotEmpty()) {
-                            Text("CRITÉRIOS DE ACEITE", style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = IndustrialColors.Green))
+                            Text("CRITÉRIOS DE ACEITE", style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = colors.Green))
                             criteria.forEach { field ->
                                 Text("☐  ${field.name}: ${field.value}", style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, lineHeight = 22.sp))
                             }
                             descriptionCriteria.forEach { criterion ->
                                 val checked = criterion.startsWith("[x]", true) || criterion.startsWith("☑")
-                                Text("${if (checked) "☑" else "☐"}  ${criterion.removePrefix("- ").removePrefix("* ").removePrefix("[ ] ").removePrefix("[x] ").removePrefix("☐ ").removePrefix("☑ ")}", style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, lineHeight = 22.sp, color = if (checked) IndustrialColors.Green else IndustrialColors.TextPrimary))
+                                Text("${if (checked) "☑" else "☐"}  ${criterion.removePrefix("- ").removePrefix("* ").removePrefix("[ ] ").removePrefix("[x] ").removePrefix("☐ ").removePrefix("☑ ")}", style = IndustrialTypography.bodySm.copy(fontSize = 16.sp, lineHeight = 22.sp, color = if (checked) colors.Green else colors.TextPrimary))
                             }
                         }
                         if (issue.subtasks.isNotEmpty()) {
                             Text(
                                 text = "SUBTAREFAS (${issue.subtasks.size})",
-                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = IndustrialColors.Gold),
+                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = colors.Gold),
                             )
                             issue.subtasks.forEach { sub ->
                                 Text(
@@ -382,7 +388,7 @@ fun IndustrialRedmineContent(
                         if (issue.relations.isNotEmpty()) {
                             Text(
                                 text = "RELACIONADAS (${issue.relations.size})",
-                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = IndustrialColors.Green),
+                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = colors.Green),
                             )
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -401,7 +407,7 @@ fun IndustrialRedmineContent(
                         if (issue.attachments.isNotEmpty()) {
                             Text(
                                 text = "ANEXOS (${issue.attachments.size})",
-                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = IndustrialColors.Gold),
+                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = colors.Gold),
                             )
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -420,7 +426,7 @@ fun IndustrialRedmineContent(
                         if (issue.journals.isNotEmpty()) {
                             Text(
                                 text = "HISTÓRICO (${issue.journals.size})",
-                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = IndustrialColors.Orange),
+                                style = IndustrialTypography.monoSm.copy(fontSize = 16.sp, lineHeight = 19.sp, color = colors.Orange),
                             )
                             issue.journals.take(8).forEach { j ->
                                 Text(
@@ -432,7 +438,7 @@ fun IndustrialRedmineContent(
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
-                    HorizontalDivider(thickness = 1.dp, color = IndustrialColors.ScreenBorder)
+                    HorizontalDivider(thickness = 1.dp, color = colors.ScreenBorder)
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
@@ -445,7 +451,7 @@ fun IndustrialRedmineContent(
                             style = IndustrialTypography.monoSm.copy(
                                 fontSize = 17.sp,
                                 lineHeight = 20.sp,
-                                color = IndustrialColors.Gold,
+                                color = colors.Gold,
                             ),
                         )
                         Text(
@@ -453,7 +459,7 @@ fun IndustrialRedmineContent(
                             style = IndustrialTypography.monoSm.copy(
                                 fontSize = 17.sp,
                                 lineHeight = 20.sp,
-                                color = IndustrialColors.Blue,
+                                color = colors.Blue,
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -515,8 +521,8 @@ fun IndustrialRedmineContent(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(IndustrialColors.PillBg)
-                                    .border(BorderStroke(1.dp, IndustrialColors.ScreenBorder), CircleShape)
+                                    .background(colors.PillBg)
+                                    .border(BorderStroke(1.dp, colors.ScreenBorder), CircleShape)
                                     .clickable {
                                         runCatching {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(validUrl)))
@@ -527,7 +533,7 @@ fun IndustrialRedmineContent(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                     contentDescription = "Abrir no Redmine",
-                                    tint = IndustrialColors.TextMuted,
+                                    tint = colors.TextMuted,
                                     modifier = Modifier.size(19.dp),
                                 )
                             }
@@ -538,4 +544,27 @@ fun IndustrialRedmineContent(
         }
         }
     }
+}
+
+private data class RedminePanelColors(
+    val BgPure: Color, val Blue: Color, val Gold: Color, val Green: Color, val Orange: Color,
+    val PillBg: Color, val ScreenBorder: Color, val SurfaceActive: Color, val TextMuted: Color,
+    val TextPrimary: Color, val Track: Color,
+)
+
+@Composable
+private fun redmineColors(mesa: Boolean): RedminePanelColors = if (mesa) {
+    RedminePanelColors(MesaColors.Screen, MesaColors.Blue, MesaColors.Amber, MesaColors.Green,
+        MesaColors.Green, MesaColors.Tile, MesaColors.Border, MesaColors.Panel, MesaColors.Muted,
+        MesaColors.Text, MesaColors.Track)
+} else {
+    RedminePanelColors(IndustrialColors.BgPure, IndustrialColors.Blue, IndustrialColors.Gold, IndustrialColors.Green,
+        IndustrialColors.Orange, IndustrialColors.PillBg, IndustrialColors.ScreenBorder, IndustrialColors.SurfaceActive,
+        IndustrialColors.TextMuted, IndustrialColors.TextPrimary, IndustrialColors.Track)
+}
+
+@Composable
+private fun RedminePanelFrame(mesa: Boolean, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (mesa) MesaFrame(MesaDestination.REDMINE, content = content)
+    else IndustrialScreenFrame(content = content)
 }

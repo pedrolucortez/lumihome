@@ -7,6 +7,36 @@ import com.personalcontrol.center.core.common.TonePreset
 enum class AppThemeStyle(val label: String) {
     INDUSTRIAL_OLED("Industrial OLED"),
     STANDBY_CLASSIC("StandBy Clássico"),
+    MESA("Mesa"),
+}
+
+enum class MesaWallpaper(val label: String) {
+    ORIGINAL("Original"),
+    LIQUID_GLASS("Apple Liquid Glass"),
+    SILK_FOLD("Samsung Silk Fold"),
+    TESLA_HORIZON("Tesla Horizon"),
+    TITANIUM("Apple Titanium"),
+    SAMSUNG_PRISM("Samsung Prism"),
+    TOPO_CARBON("Tesla Topo Carbon"),
+    ALPINE_MIST("Apple Alpine Mist"),
+    SMOKED_GLASS("Smoked Glass Spheres"),
+    PLASMA_WAVE("OLED Plasma Wave"),
+    ECLIPSE_RING("Eclipse Ring"),
+    AURORA("Aurora noturna"),
+    TOPO_WAVES("Ondas topográficas"),
+    FJORD("Fiorde noturno"),
+    UKIYO("Neo Ukiyo-e noturno"),
+    COLOR("Bomba de cores"),
+    SUMI("Tinta sumi-e azul");
+}
+
+enum class MesaAccent(val label: String, val rgb: Long) {
+    GREEN("Verde", 0xFF4BE277),
+    BLUE("Azul", 0xFF7CD0FF),
+    ORANGE("Laranja", 0xFFFF994D),
+    PURPLE("Roxo", 0xFFBB86FC),
+    YELLOW("Amarelo", 0xFFFFD54F),
+    PINK("Rosa", 0xFFFF80AB),
 }
 
 enum class IdleTimeout(val label: String, val durationMs: Long) {
@@ -56,6 +86,8 @@ enum class UiScale(val label: String, val factor: Float) {
 
 data class UserPreferences(
     val themeStyle: AppThemeStyle = AppThemeStyle.INDUSTRIAL_OLED,
+    val mesaAccent: MesaAccent = MesaAccent.GREEN,
+    val mesaWallpaper: MesaWallpaper = MesaWallpaper.ORIGINAL,
     val standByModeEnabled: Boolean = true,
     val restBackground: RestBackground = RestBackground.DESK,
     val restDisplayMode: RestDisplayMode = RestDisplayMode.BACKGROUND,

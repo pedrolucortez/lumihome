@@ -4,11 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,15 +28,35 @@ import androidx.compose.ui.text.font.FontWeight
 import com.personalcontrol.center.core.design.UrbanistFamily
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.Reminder
+import com.personalcontrol.center.domain.model.withoutPasswordList
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+internal data class AgendaPalette(
+    val surface: Color = LumiSurface,
+    val card: Color = LumiCard,
+    val border: Color = LumiBorder,
+    val primary: Color = LumiPrimary,
+    val ink: Color = LumiInk,
+    val text: Color = LumiText,
+    val muted: Color = LumiMuted,
+)
+
 @Composable
-internal fun LumiCalendar(events: List<CalendarEvent>, reminders: List<Reminder>) {
+internal fun LumiCalendar(
+    events: List<CalendarEvent>,
+    reminders: List<Reminder>,
+    palette: AgendaPalette = AgendaPalette(),
+    onToggleReminder: ((Reminder) -> Unit)? = null,
+    onAddReminder: (() -> Unit)? = null,
+    onOpenCalendar: (() -> Unit)? = null,
+    onOpenReminders: (() -> Unit)? = null,
+) {
     val zone = ZoneId.systemDefault()
     val locale = Locale.forLanguageTag("pt-BR")
     val today = LocalDate.now(zone)
@@ -45,37 +69,40 @@ internal fun LumiCalendar(events: List<CalendarEvent>, reminders: List<Reminder>
     fun selectMonth(target: YearMonth) {
         selectedIso = target.atDay(selected.dayOfMonth.coerceAtMost(target.lengthOfMonth())).toString()
     }
-    fun eventsOn(day: LocalDate): List<CalendarEvent> {
-        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        return events.filter { it.startTimeMs < end && it.endTimeMs > start }.sortedBy { it.startTimeMs }
-    }
+    fun eventsOn(day: LocalDate): List<CalendarEvent> = events.filter { event ->
+        val eventZone = if (event.isAllDay) ZoneOffset.UTC else zone
+        val start = day.atStartOfDay(eventZone).toInstant().toEpochMilli()
+        val end = day.plusDays(1).atStartOfDay(eventZone).toInstant().toEpochMilli()
+        event.startTimeMs < end && event.endTimeMs > start
+    }.sortedBy { it.startTimeMs }
+
     val colors = listOf(Color(0xFF8AB4F8), Color(0xFF81C995), Color(0xFFFDD663), Color(0xFFCCA8E8))
     fun eventColor(event: CalendarEvent) = colors[(event.calendarName.hashCode() and Int.MAX_VALUE) % colors.size]
+
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val cellHeight = ((maxHeight - 83.dp) / weeks).coerceIn(16.dp, 46.dp)
-            Column(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(LumiSurface)
-                .border(1.dp, LumiBorder, RoundedCornerShape(18.dp)).padding(9.dp),
+            Column(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(palette.surface)
+                .border(1.dp, palette.border, RoundedCornerShape(18.dp)).padding(9.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    LumiLabel(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
-                        .replaceFirstChar { it.titlecase(locale) }, 16, bold = true, modifier = Modifier.weight(1f))
-                    LumiChip("Hoje") { selectedIso = today.toString() }
+                    AgendaLabel(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+                        .replaceFirstChar { it.titlecase(locale) }, 16, palette.text, true, Modifier.weight(1f))
+                    AgendaChip("Hoje", palette) { selectedIso = today.toString() }
                     listOf(false, true).forEach { next ->
-                        Box(Modifier.size(27.dp).clip(CircleShape).background(LumiCard).clickable {
+                        Box(Modifier.size(30.dp).clip(CircleShape).background(palette.card).clickable {
                             selectMonth(if (next) month.plusMonths(1) else month.minusMonths(1))
                         }, contentAlignment = Alignment.Center) {
                             Icon(if (next) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
-                                if (next) "Próximo mês" else "Mês anterior", Modifier.size(19.dp), tint = LumiText)
+                                if (next) "Próximo mês" else "Mês anterior", Modifier.size(19.dp), tint = palette.text)
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth()) {
                     listOf("D", "S", "T", "Q", "Q", "S", "S").forEach {
                         Box(Modifier.weight(1f).height(20.dp), contentAlignment = Alignment.Center) {
-                            LumiLabel(it, 11, LumiMuted)
+                            AgendaLabel(it, 11, palette.muted)
                         }
                     }
                 }
@@ -84,17 +111,17 @@ internal fun LumiCalendar(events: List<CalendarEvent>, reminders: List<Reminder>
                         repeat(7) { column ->
                             val day = gridStart.plusDays((week * 7 + column).toLong())
                             val dayEvents = eventsOn(day)
-                            Box(Modifier.weight(1f).height(cellHeight).border(0.5.dp, LumiBorder)
-                                .background(if (day == selected) LumiPrimary.copy(alpha = 0.14f) else Color.Transparent)
+                            Box(Modifier.weight(1f).height(cellHeight).border(0.5.dp, palette.border)
+                                .background(if (day == selected) palette.primary.copy(alpha = 0.14f) else Color.Transparent)
                                 .clickable { selectedIso = day.toString() }, contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(Modifier.size(23.dp).clip(CircleShape)
-                                        .background(if (day == today) LumiPrimary else Color.Transparent),
+                                        .background(if (day == today) palette.primary else Color.Transparent),
                                         contentAlignment = Alignment.Center) {
-                                        LumiLabel(day.dayOfMonth.toString(), 12, when {
-                                            day == today -> LumiInk
-                                            YearMonth.from(day) != month -> LumiMuted.copy(alpha = 0.45f)
-                                            else -> LumiText
+                                        AgendaLabel(day.dayOfMonth.toString(), 12, when {
+                                            day == today -> palette.ink
+                                            YearMonth.from(day) != month -> palette.muted.copy(alpha = 0.45f)
+                                            else -> palette.text
                                         }, day == selected || day == today)
                                     }
                                     if (cellHeight >= 28.dp) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -107,47 +134,68 @@ internal fun LumiCalendar(events: List<CalendarEvent>, reminders: List<Reminder>
                         }
                     }
                 }
+                if (onOpenCalendar != null) AgendaChip("Abrir calendário", palette, onOpenCalendar)
             }
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CompactAgendaPanel("Compromissos", Modifier.weight(1f)) {
+            AgendaPanel("Compromissos", Modifier.weight(1f), palette) {
+                AgendaLabel(selected.format(DateTimeFormatter.ofPattern("EEE, d 'de' MMM", locale)), 12, palette.muted)
                 val dayEvents = eventsOn(selected)
-                LumiLabel(selected.format(DateTimeFormatter.ofPattern("EEE, d 'de' MMM", locale)), 12, LumiMuted)
-                if (dayEvents.isEmpty()) LumiLabel("Nenhum compromisso neste dia.", 12, LumiMuted)
-                val limit = ((maxHeight.value - 64) / 34).toInt().coerceAtLeast(1)
-                dayEvents.take(limit).forEach { event ->
+                if (dayEvents.isEmpty()) AgendaLabel("Nenhum compromisso neste dia.", 12, palette.muted)
+                dayEvents.forEach { event ->
                     val time = if (event.isAllDay) "Dia todo" else DateTimeFormatter.ofPattern("HH:mm", locale)
                         .withZone(zone).format(Instant.ofEpochMilli(event.startTimeMs))
-                    AgendaLine("$time · ${event.title}", true)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(eventColor(event)))
+                        AgendaLabel("$time · ${event.title}", 13, palette.text, true)
+                    }
                 }
-                if (dayEvents.size > limit) LumiLabel("+ ${dayEvents.size - limit} compromissos", 11, LumiMuted)
             }
-            CompactAgendaPanel("Lembretes", Modifier.weight(1f)) {
-                val pending = reminders.filterNot { it.isCompleted }
-                val limit = ((maxHeight.value - 40) / 24).toInt().coerceAtLeast(1)
-                if (pending.isEmpty()) LumiLabel("Nenhum lembrete pendente.", 12, LumiMuted)
-                pending.take(limit).forEach { AgendaLine("• ${it.title}") }
-                if (pending.size > limit) LumiLabel("+ ${pending.size - limit} lembretes", 11, LumiMuted)
+            AgendaPanel("Lembretes", Modifier.weight(1f), palette, onAddReminder) {
+                val pending = reminders.withoutPasswordList().filterNot { it.isCompleted }
+                if (pending.isEmpty()) AgendaLabel("Nenhum lembrete pendente.", 12, palette.muted)
+                pending.forEach { reminder ->
+                    Row(Modifier.fillMaxWidth().then(if (onToggleReminder != null) Modifier.clickable { onToggleReminder(reminder) } else Modifier),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.RadioButtonUnchecked, null, Modifier.size(17.dp), tint = palette.muted)
+                        AgendaLabel(reminder.title, 13, palette.text)
+                    }
+                }
+                if (onOpenReminders != null) AgendaChip("Ver lembretes", palette, onOpenReminders)
             }
         }
     }
 }
 
 @Composable
-private fun AgendaLine(text: String, bold: Boolean = false) {
-    Text(text, fontFamily = UrbanistFamily, fontSize = 13.sp, color = LumiText,
+private fun AgendaLabel(text: String, size: Int, color: Color, bold: Boolean = false, modifier: Modifier = Modifier) {
+    Text(text, modifier, fontFamily = UrbanistFamily, fontSize = size.sp, color = color,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-private fun CompactAgendaPanel(title: String, modifier: Modifier, content: @Composable BoxWithConstraintsScope.() -> Unit) {
-    BoxWithConstraints(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(LumiSurface)
-        .border(1.dp, LumiBorder, RoundedCornerShape(18.dp)).padding(10.dp)) {
-        val constraints = this
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LumiLabel(title, 16, bold = true)
-            content(constraints)
+private fun AgendaChip(label: String, palette: AgendaPalette, onClick: () -> Unit) {
+    Box(Modifier.clip(CircleShape).background(palette.card).clickable(onClick = onClick)
+        .padding(horizontal = 9.dp, vertical = 5.dp)) {
+        AgendaLabel(label, 12, palette.text)
+    }
+}
+
+@Composable
+private fun AgendaPanel(title: String, modifier: Modifier, palette: AgendaPalette, onAdd: (() -> Unit)? = null,
+                        content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.surface)
+        .border(1.dp, palette.border, RoundedCornerShape(18.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            AgendaLabel(title, 16, palette.text, true, Modifier.weight(1f))
+            if (onAdd != null) Box(Modifier.size(28.dp).clip(CircleShape).background(palette.card)
+                .clickable(onClick = onAdd), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Add, "Novo lembrete", Modifier.size(17.dp), tint = palette.primary)
+            }
         }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
     }
 }

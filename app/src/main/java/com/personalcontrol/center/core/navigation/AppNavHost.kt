@@ -76,6 +76,31 @@ fun AppNavHost(
             }
         }
     }) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.personalcontrol.center.core.design.LocalMesaNavigate provides { destination ->
+            val target: AppDestination = when (destination) {
+                com.personalcontrol.center.core.design.MesaDestination.HOME -> AppDestination.Dashboard
+                com.personalcontrol.center.core.design.MesaDestination.REDMINE -> AppDestination.Redmine(null)
+                com.personalcontrol.center.core.design.MesaDestination.SETTINGS -> AppDestination.Settings
+                else -> AppDestination.MesaPage(destination.name)
+            }
+            if (destination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT) {
+                navController.navigate(target) { launchSingleTop = true }
+                drawerOpen = false
+                return@provides
+            }
+            navController.navigate(if (destination == com.personalcontrol.center.core.design.MesaDestination.REDMINE ||
+                destination == com.personalcontrol.center.core.design.MesaDestination.SETTINGS) AppDestination.Dashboard else target) {
+                popUpTo<AppDestination.LumiHome> { inclusive = false }
+                launchSingleTop = true
+            }
+            if (destination == com.personalcontrol.center.core.design.MesaDestination.REDMINE ||
+                destination == com.personalcontrol.center.core.design.MesaDestination.SETTINGS) {
+                navController.navigate(target) { launchSingleTop = true }
+            }
+            drawerOpen = false
+        }
+    ) {
     NavHost(
         navController = navController,
         startDestination = AppDestination.LumiHome,
@@ -111,7 +136,27 @@ fun AppNavHost(
                 onOpenSettings = { navController.navigate(AppDestination.Settings) { launchSingleTop = true } },
             )
         }
+        composable<AppDestination.MesaPage> { entry ->
+            val destination = runCatching {
+                com.personalcontrol.center.core.design.MesaDestination.valueOf(entry.toRoute<AppDestination.MesaPage>().destination)
+            }.getOrDefault(com.personalcontrol.center.core.design.MesaDestination.HOME)
+            DashboardScreen(
+                initialMesaDestination = destination,
+                onDismissSpotlightPage = {
+                    if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
+                },
+                onOpenCodex = { navController.navigate(AppDestination.Codex) { launchSingleTop = true } },
+                onOpenSpotify = { navController.navigate(AppDestination.Spotify) { launchSingleTop = true } },
+                onOpenMuse = { navController.navigate(AppDestination.Muse) { launchSingleTop = true } },
+                onOpenDot = { navController.navigate(AppDestination.Dot) { launchSingleTop = true } },
+                onOpenRedmine = { navController.navigate(AppDestination.Redmine(it)) { launchSingleTop = true } },
+                onOpenReminders = { navController.navigate(AppDestination.Reminders) { launchSingleTop = true } },
+                onOpenWidgets = { navController.navigate(AppDestination.Widgets) { launchSingleTop = true } },
+                onOpenSettings = { navController.navigate(AppDestination.Settings) { launchSingleTop = true } },
+            )
+        }
         composable<AppDestination.Widgets> {
+            com.personalcontrol.center.core.design.MesaAuxiliaryFrame {
             WidgetsOverviewScreen(
                 onOpenServiceDetails = { service ->
                     val target = when (service) {
@@ -128,21 +173,28 @@ fun AppNavHost(
                 onOpenSettings = { navController.navigate(AppDestination.Settings) { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
             )
+            }
         }
         composable<AppDestination.Codex> {
-            CodexDetailScreen(onBack = { navController.popBackStack() })
+            com.personalcontrol.center.core.design.MesaAuxiliaryFrame {
+                CodexDetailScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable<AppDestination.Spotify> {
             SpotifyDetailScreen(onBack = { navController.popBackStack() })
         }
         composable<AppDestination.Muse> {
+            com.personalcontrol.center.core.design.MesaAuxiliaryFrame {
             MuseAlertsScreen(
                 onOpenSettings = { navController.navigate(AppDestination.Settings) { launchSingleTop = true } },
                 onBack = { navController.popBackStack() },
             )
+            }
         }
         composable<AppDestination.Dot> {
-            DotRecordsScreen(onBack = { navController.popBackStack() })
+            com.personalcontrol.center.core.design.MesaAuxiliaryFrame {
+                DotRecordsScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable<AppDestination.Redmine> { backStackEntry ->
             val route = backStackEntry.toRoute<AppDestination.Redmine>()
@@ -161,6 +213,7 @@ fun AppNavHost(
         composable<AppDestination.Settings> {
             SettingsScreen(onBack = { navController.popBackStack() })
         }
+    }
     }
     LumiDrawer(
         open = drawerOpen,

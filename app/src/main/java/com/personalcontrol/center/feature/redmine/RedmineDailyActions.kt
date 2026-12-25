@@ -48,6 +48,10 @@ import com.personalcontrol.center.core.design.IndustrialPillButton
 import com.personalcontrol.center.core.design.IndustrialColors
 import com.personalcontrol.center.core.design.IndustrialTypography
 import com.personalcontrol.center.core.design.LocalAppThemeStyle
+import com.personalcontrol.center.core.design.MesaOptionalFrame
+import com.personalcontrol.center.core.design.MesaDestination
+import com.personalcontrol.center.core.design.MesaText
+import com.personalcontrol.center.core.design.MesaPill
 import com.personalcontrol.center.core.design.ScreenCompactHeader
 import com.personalcontrol.center.core.design.StandByColors
 import com.personalcontrol.center.core.design.StandByFilterPill
@@ -143,12 +147,24 @@ fun RedmineDailyHoursScreen(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
+            MesaOptionalFrame(MesaDestination.REDMINE) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (page == DailyHoursPage.SUMMARY) {
                     RedmineReferenceHeader(navigateBack)
+                } else if (LocalAppThemeStyle.current == AppThemeStyle.MESA) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MesaPill("Voltar", onClick = navigateBack)
+                        MesaText(when (page) {
+                            DailyHoursPage.TASKS -> "Escolher tarefa"
+                            DailyHoursPage.EXTRAS -> "Trabalhos extras"
+                            DailyHoursPage.ENTRY -> "Alocar horas"
+                            else -> "Horas de hoje"
+                        }, 19, bold = true)
+                    }
                 } else ScreenCompactHeader(
                     title = when (page) {
                         DailyHoursPage.SUMMARY -> "Horas de hoje"
@@ -305,6 +321,7 @@ fun RedmineDailyHoursScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
+            }
             }
         }
     }

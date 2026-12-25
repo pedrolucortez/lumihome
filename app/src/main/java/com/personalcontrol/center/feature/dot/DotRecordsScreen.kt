@@ -81,7 +81,7 @@ fun DotRecordsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playerState by viewModel.audioPlayer.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val accent = StandByColors.DotAccent
+    val accent = if (com.personalcontrol.center.core.design.LocalAppThemeStyle.current == com.personalcontrol.center.core.datastore.AppThemeStyle.MESA) com.personalcontrol.center.core.design.MesaColors.Green else StandByColors.DotAccent
 
     val jsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),

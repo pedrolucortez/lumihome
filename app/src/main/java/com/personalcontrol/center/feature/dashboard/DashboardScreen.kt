@@ -316,6 +316,8 @@ fun DashboardScreen(
     onOpenReminders: () -> Unit,
     onOpenWidgets: () -> Unit,
     onOpenSettings: () -> Unit,
+    initialMesaDestination: com.personalcontrol.center.core.design.MesaDestination = com.personalcontrol.center.core.design.MesaDestination.HOME,
+    onDismissSpotlightPage: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
     extrasViewModel: StandByExtrasViewModel = hiltViewModel(),
 ) {
@@ -324,11 +326,13 @@ fun DashboardScreen(
     val scratchpadText by extrasViewModel.scratchpad.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var activePage by rememberSaveable { mutableStateOf(StandByPage.DASHBOARD) }
+    var mesaDestination by rememberSaveable { mutableStateOf(if (initialMesaDestination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT) com.personalcontrol.center.core.design.MesaDestination.HOME else initialMesaDestination) }
     var showScratchpad by remember { mutableStateOf(false) }
     var showEndOfDay by remember { mutableStateOf(false) }
     var quickActionsRedmineIssue by remember { mutableStateOf<RedmineIssue?>(null) }
     var showClassicAgendaModal by remember { mutableStateOf(false) }
-    var showSpotlight by remember { mutableStateOf(false) }
+    var showSpotlight by remember { mutableStateOf(initialMesaDestination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT) }
+    var spotlightNavigatedInternally by remember { mutableStateOf(false) }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -383,7 +387,22 @@ fun DashboardScreen(
         state.activeRedmineTimerIssueId?.let { id -> state.snapshot.redmineIssues.firstOrNull { it.id == id } }
     }
 
-    AnimatedContent(
+    if (LocalAppThemeStyle.current == AppThemeStyle.MESA) {
+        MesaDashboardContent(
+            destination = mesaDestination,
+            state = state,
+            now = nowMs,
+            battery = batteryPctShared,
+            online = isOnline,
+            vm = viewModel,
+            onCalendar = { openCalendarApp(context) },
+            onRedmine = onOpenRedmine,
+            onReminders = onOpenReminders,
+            onSpotlight = { showSpotlight = true },
+            onEndOfDay = { showEndOfDay = true },
+            highlightEndOfDay = highlightEndOfDay,
+        )
+    } else AnimatedContent(
         targetState = activePage,
         transitionSpec = {
             val forward = targetState.ordinal >= initialState.ordinal
@@ -763,12 +782,27 @@ fun DashboardScreen(
             isIndustrial = isIndustrial,
             currentPage = activePage,
             canCreateRedmineTask = state.snapshot.redmineIssues.any { it.projectId > 0 },
-            onDismiss = { showSpotlight = false },
+            onDismiss = {
+                showSpotlight = false
+                if (initialMesaDestination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT && !spotlightNavigatedInternally) {
+                    onDismissSpotlightPage()
+                }
+            },
             onAction = { action ->
                 when (action) {
-                    SpotlightAction.DASHBOARD -> activePage = StandByPage.DASHBOARD
-                    SpotlightAction.PLAYER -> activePage = StandByPage.PLAYER
-                    SpotlightAction.FOCUS -> activePage = StandByPage.FOCUS
+                    SpotlightAction.DASHBOARD -> {
+                        spotlightNavigatedInternally = true
+                        activePage = StandByPage.DASHBOARD
+                        mesaDestination = com.personalcontrol.center.core.design.MesaDestination.HOME
+                    }
+                    SpotlightAction.PLAYER -> {
+                        spotlightNavigatedInternally = true
+                        activePage = StandByPage.PLAYER
+                        mesaDestination = com.personalcontrol.center.core.design.MesaDestination.PLAYER
+                    }
+                    SpotlightAction.FOCUS -> {
+                        activePage = StandByPage.FOCUS
+                    }
                     SpotlightAction.CODEX -> onOpenCodex()
                     SpotlightAction.SPOTIFY -> onOpenSpotify()
                     SpotlightAction.MUSE -> onOpenMuse()
@@ -1179,6 +1213,7 @@ private fun ClassicCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     contentPadding: Dp = 14.dp,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(13.dp)
@@ -1197,6 +1232,7 @@ private fun ClassicCard(
                 },
             )
             .padding(contentPadding),
+        verticalArrangement = verticalArrangement,
         content = content,
     )
 }
@@ -1783,15 +1819,17 @@ internal fun PanelSpotifyCard(
 }
 
 @Composable
-private fun ClassicCompactSpotifyCard(
+internal fun ClassicCompactSpotifyCard(
     playback: SpotifyPlayback?,
     nowMs: Long,
     onControl: (String) -> Unit,
     onOpenSpotifyApp: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenPlayer: (() -> Unit)? = null,
+    centerContent: Boolean = false,
 ) {
     if (playback == null) {
-        ClassicCard(modifier = modifier, onClick = onOpenSpotifyApp, contentPadding = 10.dp) {
+        ClassicCard(modifier = modifier, onClick = onOpenPlayer ?: onOpenSpotifyApp, onLongClick = if (onOpenPlayer != null) onOpenSpotifyApp else null, contentPadding = 10.dp) {
             SpotifyUnavailableBlocks(accent = ClassicPalette.Green)
         }
         return
@@ -1889,6 +1927,7 @@ private fun ClassicCompactSpotifyCard(
             onOpenSpotifyApp()
         },
         contentPadding = 8.dp,
+        verticalArrangement = if (centerContent) Arrangement.Center else Arrangement.Top,
     ) {
         Row(
             modifier = Modifier
@@ -1901,7 +1940,8 @@ private fun ClassicCompactSpotifyCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .border(BorderStroke(0.6.dp, ClassicPalette.TileBorder), RoundedCornerShape(9.dp)),
+                    .border(BorderStroke(0.6.dp, ClassicPalette.TileBorder), RoundedCornerShape(9.dp))
+                    .then(if (onOpenPlayer != null) Modifier.combinedClickable(onClick = onOpenPlayer, onLongClick = onOpenSpotifyApp) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {

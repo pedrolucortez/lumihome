@@ -65,6 +65,11 @@ import com.personalcontrol.center.core.design.IndustrialColors
 import com.personalcontrol.center.core.design.IndustrialDetailHeader
 import com.personalcontrol.center.core.design.IndustrialPillButton
 import com.personalcontrol.center.core.design.IndustrialScreenFrame
+import com.personalcontrol.center.core.design.MesaOrIndustrialFrame
+import com.personalcontrol.center.core.design.MesaDestination
+import com.personalcontrol.center.core.design.MesaColors
+import com.personalcontrol.center.core.design.LocalAppThemeStyle
+import com.personalcontrol.center.core.datastore.AppThemeStyle
 import com.personalcontrol.center.core.design.IndustrialTypography
 import com.personalcontrol.center.core.design.SpaceMonoFamily
 import com.personalcontrol.center.domain.model.Reminder
@@ -119,12 +124,12 @@ fun RemindersScreen(
     val pendingCount = state.reminders.size - completedCount
     val progress = if (state.reminders.isEmpty()) 0f else completedCount.toFloat() / state.reminders.size.toFloat()
 
-    IndustrialScreenFrame(contentPadding = 10.dp) {
+    MesaOrIndustrialFrame(MesaDestination.AGENDA, contentPadding = 10.dp) {
         IndustrialDetailHeader(
             onBack = onBack,
             title = "LEMBRETES",
             leadingIcon = Icons.Rounded.Checklist,
-            leadingIconTint = IndustrialColors.Gold,
+            leadingIconTint = if (LocalAppThemeStyle.current == AppThemeStyle.MESA) MesaColors.Green else IndustrialColors.Gold,
             subtitle = if (state.isAppleSynced) {
                 "APPLE · SYNC · $pendingCount pendentes"
             } else {
