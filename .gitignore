@@ -12,3 +12,4 @@
 *.keystore
 app/google-services.json
 .kotlin
+.env
