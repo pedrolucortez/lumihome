@@ -146,9 +146,6 @@ fun IdleStandbyOverlay(
     val nextEvent = remember(events, now / 60_000) {
         events.filter { it.endTimeMs > now }.minByOrNull { it.startTimeMs }
     }
-    val allDayToday = remember(events, now / 60_000) {
-        events.firstOrNull { it.isAllDay && now in it.startTimeMs until it.endTimeMs }
-    }
     val position = if (protectOled) {
         RestPositions[((now / 60_000L) % RestPositions.size).toInt()]
     } else 0f to 0f
@@ -229,7 +226,6 @@ fun IdleStandbyOverlay(
                     val clockSize = (minOf(maxHeight.value * 0.62f, maxWidth.value * 0.27f) / density.fontScale).sp
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy((-24).dp),
                     ) {
                         val time = TimeFormatters.formatClock(now)
                         Text(
@@ -242,11 +238,6 @@ fun IdleStandbyOverlay(
                             fontSize = clockSize, lineHeight = clockSize, fontWeight = FontWeight.Bold,
                             fontFamily = UrbanistFamily, color = RestWhite,
                             letterSpacing = (-clockSize.value * 0.025f).sp, maxLines = 1,
-                        )
-                        Text(
-                            if (allDayToday != null) "$date · ${allDayToday.title}" else date,
-                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                            fontFamily = UrbanistFamily, color = RestMuted,
                         )
                     }
                 }
