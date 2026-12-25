@@ -1,6 +1,6 @@
 # Lumi Home
 
-O Lumi Home é a tela inicial do aplicativo. Abra o menu pelo botão no canto superior esquerdo ou deslize da borda esquerda para a direita. Em **Trabalho → Painel** ficam as telas existentes do painel.
+O Lumi Home é a tela inicial do aplicativo. Abra o menu pelo botão no canto superior esquerdo ou deslize da borda esquerda para a direita. Ao tocar em **Trabalho**, o menu abre diretamente o painel existente.
 
 ## Conectar a casa
 
@@ -16,9 +16,10 @@ Prefira HTTPS. HTTP é aceito para endereços locais e transmite o token sem cri
 - Os cartões de ambientes associam entidades pelos nomes ou IDs contendo Sala, Quarto, Cozinha e Escritório.
 - As cenas rápidas procuram cenas ou scripts com os nomes exibidos nos botões.
 - Automações permitem ativar, desativar e executar regras existentes.
-- Câmeras consultam imagens pelo proxy autenticado do Home Assistant a cada 10 segundos enquanto a tela está aberta. Sem conexão, os cartões exibem prévias ilustrativas identificadas.
+- Câmeras Tapo podem ser configuradas individualmente por RTSP quando o modelo é compatível.
+- Câmeras do Home Assistant consultam imagens pelo proxy autenticado do Home Assistant a cada 10 segundos enquanto a tela está aberta. Sem conexão, os cartões exibem prévias ilustrativas identificadas.
 - LEDs podem ser controlados por entidades `light` do Home Assistant. Para um ESP32, integre o dispositivo ao Home Assistant, por exemplo via ESPHome.
 
-Agenda, lembretes, Redmine e Spotify reutilizam as integrações existentes do painel. A seleção de perfil e a marcação diária de hábitos são locais ao aparelho. A seção Saúde não possui integração de dados de saúde configurada.
+Agenda, lembretes, Redmine e Spotify reutilizam as integrações existentes do painel. A seleção de perfil e a marcação diária de hábitos são locais ao aparelho. A seção Saúde oferece os perfis Pedro e Paulo. Consulte o [guia Apple Saúde](../integrations/apple-health/README.md) para configurar a sincronização de Pedro. Paulo usa o Health Connect.
 
 As opções de descanso, tempo de espera, papel de parede, brilho, proteção OLED e animações ficam em **Config → Tela e modo descanso**.
