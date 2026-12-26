@@ -34,7 +34,7 @@ import java.util.Date
 import java.util.Locale
 
 private val panelShape = RoundedCornerShape(16.dp)
-private val panelGlass = Color(0xFF132522).copy(alpha = .76f)
+private val panelGlass = Color(0xCC101918)
 private val panelEdge = Color.White.copy(alpha = .22f)
 private val panelAmber = Color(0xFFFFAB19)
 internal fun Modifier.panelCard(color: Color = panelGlass) =
@@ -138,7 +138,7 @@ internal fun deviceIcon(entity: HomeEntity): ImageVector = when (entity.domain) 
 @Composable
 private fun RoomOverview(room: String, temperature: String?, devices: List<HomeEntity>, vm: LumiHomeViewModel,
                          modifier: Modifier, previous: () -> Unit, next: () -> Unit, open: () -> Unit) {
-    Box(modifier.panelCard(Color(0xFF416660).copy(alpha = .73f)).panelSwipe(previous, next)) {
+    Box(modifier.panelCard().panelSwipe(previous, next)) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 LumiLabel(room, 15, Color.White, true, Modifier.weight(1f).clickable(onClick = open))
