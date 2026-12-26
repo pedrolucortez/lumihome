@@ -24,7 +24,7 @@ internal fun HomeAssistantSettings(vm: LumiHomeViewModel) {
     var editingRoom by rememberSaveable { mutableStateOf<String?>(null) }
 
     ConnectionPanel(vm, connection)
-    if (!connection.configured) return
+    if (!connection.configured && connection.entities.none { it.attributes.containsKey("smartthings_id") }) return
 
     LumiPanel {
         LumiLabel("Dispositivos por ambiente", 16, bold = true)
@@ -33,7 +33,7 @@ internal fun HomeAssistantSettings(vm: LumiHomeViewModel) {
             val chosen = config.rooms[room]
             val count = chosen?.size ?: roomEntities(connection.entities, room, config).size
             MappingRow(room, (if (chosen == null) "Automático" else "Personalizado") + " · $count disp.",
-                connection.connected) { editingRoom = room }
+                connection.connected || connection.entities.any { it.attributes.containsKey("smartthings_id") }) { editingRoom = room }
         }
     }
 

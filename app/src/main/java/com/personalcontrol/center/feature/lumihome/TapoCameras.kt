@@ -119,7 +119,7 @@ private fun TapoLiveTile(camera: TapoCamera, index: Int, active: Boolean, onClic
 }
 
 @OptIn(UnstableApi::class)
-private fun tapoSource(camera: TapoCamera, path: String) = RtspMediaSource.Factory().setForceUseRtpTcp(true)
+internal fun tapoSource(camera: TapoCamera, path: String) = RtspMediaSource.Factory().setForceUseRtpTcp(true)
     .createMediaSource(MediaItem.fromUri(camera.streamUri(path)))
 
 @Composable

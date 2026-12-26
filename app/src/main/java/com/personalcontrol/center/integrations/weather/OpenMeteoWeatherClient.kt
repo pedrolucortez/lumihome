@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -36,7 +38,19 @@ data class WeatherSnapshot(
     val conditionLabel: String,
     val conditionKind: WeatherConditionKind,
     val updatedAtMs: Long,
+    val humidity: Int? = null,
+    val windKmh: Int? = null,
+    val uvIndex: Double? = null,
+    val sunrise: String? = null,
+    val sunset: String? = null,
+    val airQualityIndex: Int? = null,
+    val hourly: List<WeatherHour> = emptyList(),
+    val daily: List<WeatherDay> = emptyList(),
 )
+
+data class WeatherHour(val time: String, val tempC: Int?, val code: Int, val isDay: Boolean)
+data class WeatherDay(val date: String, val minC: Int?, val maxC: Int?, val code: Int)
+
 
 @Serializable
 private data class GeoIpDto(
@@ -49,10 +63,14 @@ private data class GeoIpDto(
 private data class OpenMeteoResponseDto(
     val current: OpenMeteoCurrentDto? = null,
     val daily: OpenMeteoDailyDto? = null,
+    val hourly: OpenMeteoHourlyDto? = null,
 )
 
 @Serializable
 private data class OpenMeteoCurrentDto(
+    val time: String? = null,
+    @SerialName("relative_humidity_2m") val humidity: Double? = null,
+    @SerialName("wind_speed_10m") val wind: Double? = null,
     @SerialName("temperature_2m") val temperature2m: Double? = null,
     @SerialName("apparent_temperature") val apparentTemperature: Double? = null,
     @SerialName("weather_code") val weatherCode: Int = 0,
@@ -61,9 +79,29 @@ private data class OpenMeteoCurrentDto(
 
 @Serializable
 private data class OpenMeteoDailyDto(
+    val time: List<String> = emptyList(),
+    @SerialName("weather_code") val codes: List<Int> = emptyList(),
+    @SerialName("uv_index_max") val uvMax: List<Double?> = emptyList(),
+    val sunrise: List<String> = emptyList(),
+    val sunset: List<String> = emptyList(),
     @SerialName("temperature_2m_max") val maxTemps: List<Double> = emptyList(),
     @SerialName("temperature_2m_min") val minTemps: List<Double> = emptyList(),
 )
+
+@Serializable
+private data class OpenMeteoHourlyDto(
+    val time: List<String> = emptyList(),
+    @SerialName("temperature_2m") val temps: List<Double?> = emptyList(),
+    @SerialName("weather_code") val codes: List<Int> = emptyList(),
+    @SerialName("is_day") val day: List<Int> = emptyList(),
+    @SerialName("uv_index") val uv: List<Double?> = emptyList(),
+)
+
+@Serializable
+private data class AirQualityResponse(val current: AirQualityCurrent? = null)
+
+@Serializable
+private data class AirQualityCurrent(@SerialName("us_aqi") val aqi: Double? = null)
 
 /**
  * Fetches free local weather without any API key using IP geolocation (geojs.io)
@@ -74,6 +112,7 @@ class OpenMeteoWeatherClient @Inject constructor(
     private val httpClient: HttpClient,
     private val logger: AppLogger,
 ) {
+    private val refreshMutex = Mutex()
     private val _state = MutableStateFlow<WeatherSnapshot?>(null)
     val state: StateFlow<WeatherSnapshot?> = _state.asStateFlow()
 
@@ -88,6 +127,8 @@ class OpenMeteoWeatherClient @Inject constructor(
         if (!force && _state.value != null && now - lastRefreshMs < REFRESH_INTERVAL_MS) {
             return@withContext
         }
+        if (!refreshMutex.tryLock()) return@withContext
+        try {
         runCatching {
             val geoFresh = cachedLat != null && cachedLon != null && now - cachedGeoAtMs < GEO_CACHE_MS
             if (!geoFresh) {
@@ -107,10 +148,11 @@ class OpenMeteoWeatherClient @Inject constructor(
             val response = httpClient.get(OPEN_METEO_URL) {
                 parameter("latitude", lat)
                 parameter("longitude", lon)
-                parameter("current", "temperature_2m,apparent_temperature,weather_code,is_day")
-                parameter("daily", "temperature_2m_max,temperature_2m_min")
+                parameter("current", "temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m")
+                parameter("hourly", "temperature_2m,weather_code,is_day,uv_index")
+                parameter("daily", "temperature_2m_max,temperature_2m_min,weather_code,uv_index_max,sunrise,sunset")
                 parameter("timezone", "auto")
-                parameter("forecast_days", 1)
+                parameter("forecast_days", 7)
             }.body<OpenMeteoResponseDto>()
 
             val current = response.current ?: error("Resposta Open-Meteo sem bloco current")
@@ -118,6 +160,29 @@ class OpenMeteoWeatherClient @Inject constructor(
             val feelsC = current.apparentTemperature?.roundToInt() ?: tempC
             val (label, kind) = mapWmoCode(current.weatherCode, isDay = current.isDay == 1)
 
+            val hours = response.hourly
+            val currentHour = current.time?.take(13)
+            val startIndex = hours?.time?.indexOfFirst { it.take(13) == currentHour }?.takeIf { it >= 0 } ?: 0
+            val hourly = hours?.time?.indices?.drop(startIndex)?.take(24)?.map { i ->
+                WeatherHour(hours.time[i], hours.temps.getOrNull(i)?.roundToInt(),
+                    hours.codes.getOrNull(i) ?: 0, hours.day.getOrNull(i) == 1)
+            }.orEmpty()
+            val daily = response.daily?.let { day ->
+                day.time.indices.map { i ->
+                    WeatherDay(day.time[i], day.minTemps.getOrNull(i)?.roundToInt(),
+                        day.maxTemps.getOrNull(i)?.roundToInt(), day.codes.getOrNull(i) ?: 0)
+                }
+            }.orEmpty()
+            // A previsão continua disponível se o serviço de qualidade do ar falhar.
+            val aqi = withTimeoutOrNull(4_000L) {
+                runCatching {
+                    httpClient.get(AIR_QUALITY_URL) {
+                        parameter("latitude", lat)
+                        parameter("longitude", lon)
+                        parameter("current", "us_aqi")
+                    }.body<AirQualityResponse>().current?.aqi?.roundToInt()
+                }.getOrNull()
+            }
             val snapshot = WeatherSnapshot(
                 city = cachedCity,
                 tempC = tempC,
@@ -127,16 +192,28 @@ class OpenMeteoWeatherClient @Inject constructor(
                 conditionLabel = label,
                 conditionKind = kind,
                 updatedAtMs = now,
+                humidity = current.humidity?.roundToInt(),
+                windKmh = current.wind?.roundToInt(),
+                uvIndex = hours?.uv?.getOrNull(startIndex) ?: response.daily?.uvMax?.firstOrNull(),
+                sunrise = response.daily?.sunrise?.firstOrNull()?.substringAfter("T"),
+                sunset = response.daily?.sunset?.firstOrNull()?.substringAfter("T"),
+                airQualityIndex = aqi,
+                hourly = hourly,
+                daily = daily,
             )
             lastRefreshMs = now
             _state.value = snapshot
         }.onFailure { err ->
             logger.warn("Clima", "Falha ao atualizar clima: ${err.message}")
         }
+        } finally {
+            refreshMutex.unlock()
+        }
     }
 
     companion object {
         private const val GEO_IP_URL = "https://get.geojs.io/v1/ip/geo.json"
+        private const val AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
         private const val OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
         private const val REFRESH_INTERVAL_MS = 30L * 60_000L
         private const val GEO_CACHE_MS = 24L * 60L * 60_000L

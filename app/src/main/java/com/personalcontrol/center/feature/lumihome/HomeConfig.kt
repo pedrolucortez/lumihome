@@ -8,7 +8,24 @@ import java.net.URI
 data class HomeConfig(
     val rooms: Map<String, List<String>> = emptyMap(),
     val chips: List<QuickChip> = defaultChips,
+    val panelWidgets: List<PanelWidget?>? = null,
+    val panelWallpaper: String = "original",
 )
+
+@Serializable
+data class PanelWidget(
+    val type: String,
+    val id: String,
+    val icon: String = "automatico",
+    val displayName: String? = null,
+)
+
+internal fun automaticPanelWidgets(entities: List<HomeEntity>, config: HomeConfig): List<PanelWidget?> {
+    val room = roomEntities(entities, "Cozinha", config)
+    val devices = entities.filter { it.domain in setOf("light", "switch", "fan", "lock") && it !in room }
+        .sortedWith(compareByDescending<HomeEntity> { it.available }.thenBy { it.name }).take(4)
+    return List(4) { devices.getOrNull(it)?.let { entity -> PanelWidget("entity", entity.id) } }
+}
 
 internal val roomDomains = setOf("light", "switch", "climate", "fan", "cover", "media_player")
 

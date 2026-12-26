@@ -98,7 +98,9 @@ fun PersonalControlTheme(
     val scaledDensity = remember(baseDensity, uiScale) {
         Density(baseDensity.density, baseDensity.fontScale * uiScale.factor)
     }
+    val reducedMotion = rememberSystemReducedMotion()
     CompositionLocalProvider(
+        LocalReducedMotion provides reducedMotion,
         LocalUnscaledDensity provides baseDensity,
         LocalDensity provides scaledDensity,
         LocalAppThemeStyle provides themeStyle,

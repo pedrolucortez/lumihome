@@ -596,6 +596,9 @@ private fun AppearancePanel(state: SettingsUiState, viewModel: SettingsViewModel
                 )
             }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text("Tela e modo descanso", style = StandByTypography.titleSmall, color = StandByColors.CodexAccent)
+        DisplaySettingsContent(prefs, viewModel)
     }
 }
 

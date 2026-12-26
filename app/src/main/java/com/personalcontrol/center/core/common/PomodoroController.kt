@@ -23,6 +23,7 @@ data class PomodoroState(
     val preset: PomodoroPreset = PomodoroPreset.FOCUS_25,
     val remainingSeconds: Int = 25 * 60,
     val isRunning: Boolean = false,
+    val durationSeconds: Int = preset.minutes * 60,
     val completedCount: Int = 0,
     val justFinished: Boolean = false,
     val linkedIssueId: Int? = null,
@@ -40,7 +41,7 @@ data class PomodoroState(
 
 @Singleton
 class PomodoroController @Inject constructor(
-    private val tones: NotificationTonePlayer,
+    private val alarm: TimerAlarmPlayer,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var tickJob: Job? = null
@@ -49,14 +50,38 @@ class PomodoroController @Inject constructor(
     val state: StateFlow<PomodoroState> = _state.asStateFlow()
 
     fun selectPreset(preset: PomodoroPreset) {
+        alarm.stop()
         tickJob?.cancel()
         tickJob = null
         _state.update {
             it.copy(
                 preset = preset,
                 remainingSeconds = preset.minutes * 60,
+                durationSeconds = preset.minutes * 60,
                 isRunning = false,
                 justFinished = false,
+                completedHoursToLog = null,
+            )
+        }
+    }
+
+    /** Define uma duração livre para o timer da Home. */
+    fun selectMinutes(minutes: Int) = selectDuration(minutes * 60)
+
+    fun selectDuration(seconds: Int) {
+        alarm.stop()
+        require(seconds in 1..10_800)
+        tickJob?.cancel()
+        tickJob = null
+        _state.update {
+            it.copy(
+                preset = if (seconds == 300) PomodoroPreset.BREAK_5 else PomodoroPreset.FOCUS_25,
+                durationSeconds = seconds,
+                remainingSeconds = seconds,
+                isRunning = false,
+                justFinished = false,
+                linkedIssueId = null,
+                linkedIssueSubject = null,
                 completedHoursToLog = null,
             )
         }
@@ -67,12 +92,14 @@ class PomodoroController @Inject constructor(
         issueSubject: String,
         preset: PomodoroPreset = PomodoroPreset.FOCUS_25,
     ) {
+        alarm.stop()
         tickJob?.cancel()
         tickJob = null
         _state.update {
             it.copy(
                 preset = preset,
                 remainingSeconds = preset.minutes * 60,
+                durationSeconds = preset.minutes * 60,
                 isRunning = false,
                 justFinished = false,
                 linkedIssueId = issueId,
@@ -94,6 +121,7 @@ class PomodoroController @Inject constructor(
     }
 
     fun toggleStartPause() {
+        alarm.stop()
         val current = _state.value
         if (current.isRunning) {
             tickJob?.cancel()
@@ -101,7 +129,7 @@ class PomodoroController @Inject constructor(
             _state.update { it.copy(isRunning = false) }
             return
         }
-        val startSeconds = if (current.remainingSeconds <= 0) current.preset.minutes * 60 else current.remainingSeconds
+        val startSeconds = if (current.remainingSeconds <= 0) current.durationSeconds else current.remainingSeconds
         _state.update {
             it.copy(
                 remainingSeconds = startSeconds,
@@ -137,7 +165,7 @@ class PomodoroController @Inject constructor(
                     }
                 }
                 if (finishedNow) {
-                    tones.play(SoundEvent.POMODORO_DONE)
+                    alarm.start()
                     break
                 }
             }
@@ -145,11 +173,12 @@ class PomodoroController @Inject constructor(
     }
 
     fun reset() {
+        alarm.stop()
         tickJob?.cancel()
         tickJob = null
         _state.update {
             it.copy(
-                remainingSeconds = it.preset.minutes * 60,
+                remainingSeconds = it.durationSeconds,
                 isRunning = false,
                 justFinished = false,
                 completedHoursToLog = null,
@@ -158,6 +187,7 @@ class PomodoroController @Inject constructor(
     }
 
     fun dismissFinished() {
+        alarm.stop()
         _state.update {
             it.copy(
                 justFinished = false,

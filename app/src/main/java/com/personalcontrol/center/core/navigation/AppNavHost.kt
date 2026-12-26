@@ -3,22 +3,36 @@ package com.personalcontrol.center.core.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
+import androidx.navigation.NavBackStackEntry
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.alpha
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.personalcontrol.center.core.design.LocalReducedMotion
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.personalcontrol.center.feature.lumihome.LumiWallpaper
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import com.personalcontrol.center.core.design.LocalAnimationsEnabled
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.personalcontrol.center.feature.lumihome.LumiHomeViewModel
+import com.personalcontrol.center.feature.lumihome.LumiCenterPanel
 import com.personalcontrol.center.feature.lumihome.LumiHomeScreen
 import com.personalcontrol.center.feature.lumihome.LumiModuleScreen
-import com.personalcontrol.center.feature.lumihome.LumiDrawer
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -40,43 +54,55 @@ fun AppNavHost(
     modifier: Modifier = Modifier,
 ) {
     val lumi: LumiHomeViewModel = hiltViewModel()
-    var drawerOpen by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val edge = with(density) { 48.dp.toPx() }
-    val swipe = with(density) { 72.dp.toPx() }
+    val animations = LocalAnimationsEnabled.current && !LocalReducedMotion.current
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val lastEntry = remember { arrayOfNulls<NavBackStackEntry>(1) }
+    val depthMotion = remember(currentEntry?.id) {
+        val from = lastEntry[0]
+        val to = currentEntry
+        from != null && to != null && isLumi(from) && isLumi(to) &&
+            (primaryIndex(from) == null || primaryIndex(to) == null)
+    }
+    SideEffect { lastEntry[0] = currentEntry }
+    val wallpaperAlpha by animateFloatAsState(
+        targetValue = if (currentEntry == null || currentEntry?.let(::isLumi) == true) 1f else 0f,
+        animationSpec = tween(if (animations) 420 else 150, easing = LumiSpringCurve),
+        label = "Lumi wallpaper visibility",
+    )
     fun goHome() {
         navController.navigate(AppDestination.LumiHome) {
-            popUpTo<AppDestination.LumiHome> { inclusive = false }
+            popUpTo<AppDestination.LumiPanel> { inclusive = false }
             launchSingleTop = true
         }
-        drawerOpen = false
+    }
+    fun goPanel() {
+        if (navController.currentDestination?.hasRoute<AppDestination.LumiPanel>() == true) return
+        if (!navController.popBackStack<AppDestination.LumiPanel>(inclusive = false)) {
+            navController.navigate(AppDestination.LumiPanel) { launchSingleTop = true }
+        }
     }
     fun goModule(module: String) {
+        if (module == "painel") {
+            goPanel()
+            return
+        }
+        val primary = module in setOf("timer", "musica")
+        val current = navController.currentBackStackEntry?.let {
+            runCatching { it.toRoute<AppDestination.LumiModule>().module }.getOrNull()
+        }
+        val houseSections = setOf("casa", "automacoes", "cameras", "rotinas")
         navController.navigate(AppDestination.LumiModule(module)) {
-            popUpTo<AppDestination.LumiHome> { inclusive = false }
+            if (primary) popUpTo<AppDestination.LumiPanel> { inclusive = false }
+            else if (current?.substringBefore(':') in houseSections && module.substringBefore(':') in houseSections) {
+                navController.currentDestination?.id?.let { id -> popUpTo(id) { inclusive = true } }
+            }
             launchSingleTop = true
         }
-        drawerOpen = false
     }
-    Box(Modifier.fillMaxSize().pointerInput(drawerOpen, edge, swipe) {
-        if (drawerOpen) return@pointerInput
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (down.position.x > edge) return@awaitEachGesture
-            val start = down.position
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                val delta = change.position - start
-                if (delta.x > swipe && kotlin.math.abs(delta.y) < delta.x * 0.6f) {
-                    drawerOpen = true
-                    break
-                }
-                if (!change.pressed) break
-            }
-        }
-    }) {
     androidx.compose.runtime.CompositionLocalProvider(
+        com.personalcontrol.center.core.design.LocalOpenLumiHome provides {
+            goPanel()
+        },
         com.personalcontrol.center.core.design.LocalMesaNavigate provides { destination ->
             val target: AppDestination = when (destination) {
                 com.personalcontrol.center.core.design.MesaDestination.HOME -> AppDestination.Dashboard
@@ -86,41 +112,55 @@ fun AppNavHost(
             }
             if (destination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT) {
                 navController.navigate(target) { launchSingleTop = true }
-                drawerOpen = false
-                return@provides
+                        return@provides
             }
             navController.navigate(if (destination == com.personalcontrol.center.core.design.MesaDestination.REDMINE ||
                 destination == com.personalcontrol.center.core.design.MesaDestination.SETTINGS) AppDestination.Dashboard else target) {
-                popUpTo<AppDestination.LumiHome> { inclusive = false }
+                popUpTo<AppDestination.LumiPanel> { inclusive = false }
                 launchSingleTop = true
             }
             if (destination == com.personalcontrol.center.core.design.MesaDestination.REDMINE ||
                 destination == com.personalcontrol.center.core.design.MesaDestination.SETTINGS) {
                 navController.navigate(target) { launchSingleTop = true }
             }
-            drawerOpen = false
-        }
+            }
     ) {
+    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().alpha(wallpaperAlpha).clip(RoundedCornerShape(22.dp))) {
+        LumiWallpaper(lumi)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .17f)))
+    }
     NavHost(
         navController = navController,
-        startDestination = AppDestination.LumiHome,
+        startDestination = AppDestination.LumiPanel,
         modifier = modifier,
+        enterTransition = { lumiEnter(initialState, targetState, animations) },
+        exitTransition = { lumiExit(initialState, targetState, animations) },
+        popEnterTransition = { lumiEnter(initialState, targetState, animations) },
+        popExitTransition = { lumiExit(initialState, targetState, animations) },
     ) {
+        composable<AppDestination.LumiPanel> {
+            LumiMotionLayer(depth = depthMotion, motion = animations) {
+                LumiCenterPanel(lumi, onModule = ::goModule, onHome = ::goHome)
+            }
+        }
         composable<AppDestination.LumiHome> {
-            LumiHomeScreen(lumi, onMenu = { drawerOpen = true }, onModule = ::goModule)
+            LumiMotionLayer(depth = depthMotion, motion = animations) {
+                LumiHomeScreen(lumi, onModule = ::goModule, onWork = {
+                    navController.navigate(AppDestination.Dashboard) { launchSingleTop = true }
+                })
+            }
         }
         composable<AppDestination.LumiModule> { entry ->
             val route = entry.toRoute<AppDestination.LumiModule>()
+            LumiMotionLayer(depth = depthMotion, motion = animations) {
             LumiModuleScreen(
-                module = route.module, viewModel = lumi, onMenu = { drawerOpen = true },
+                module = route.module, viewModel = lumi,
                 onHome = ::goHome, onModule = ::goModule,
+                onBack = { if (!navController.popBackStack()) goHome() },
                 onAppSettings = { navController.navigate(AppDestination.Settings) { launchSingleTop = true } },
-                onPanel = {
-                    navController.navigate(AppDestination.Dashboard) { launchSingleTop = true }
-                    drawerOpen = false
-                },
-                onRedmine = { navController.navigate(AppDestination.Redmine(null)) { launchSingleTop = true } },
             )
+            }
         }
         composable<AppDestination.Dashboard> {
             DashboardScreen(
@@ -215,15 +255,5 @@ fun AppNavHost(
         }
     }
     }
-    LumiDrawer(
-        open = drawerOpen,
-        onClose = { drawerOpen = false },
-        onHome = ::goHome,
-        onModule = ::goModule,
-        onPanel = {
-            navController.navigate(AppDestination.Dashboard) { launchSingleTop = true }
-            drawerOpen = false
-        },
-    )
     }
 }

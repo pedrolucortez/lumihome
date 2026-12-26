@@ -1,0 +1,189 @@
+package com.personalcontrol.center.feature.lumihome
+
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.personalcontrol.center.core.security.SecureCredentialStore
+import io.ktor.client.HttpClient
+import io.ktor.client.request.*
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class SmartThingsClimateState(
+    val configured: Boolean = false,
+    val loading: Boolean = false,
+    val entities: List<HomeEntity> = emptyList(),
+    val error: String? = null,
+)
+
+/** SmartThings cloud devices exposed as climate entities for the Lumi Home controls. */
+@Singleton
+class SmartThingsClimateRepository @Inject constructor(
+    private val http: HttpClient,
+    private val credentials: SecureCredentialStore,
+    private val json: Json,
+) {
+    private val tokenKey = stringPreferencesKey("lumi_smartthings_token")
+    private val mutable = MutableStateFlow(SmartThingsClimateState())
+    val state = mutable.asStateFlow()
+    private val version = MutableStateFlow(0)
+    private val mutex = Mutex()
+
+    val live: Flow<Unit> = flow {
+        version.collectLatest {
+            val token = credentials.getSecret(tokenKey)
+            if (token.isNullOrBlank()) {
+                mutable.value = SmartThingsClimateState()
+            } else {
+                while (currentCoroutineContext().isActive) {
+                    refresh(token)
+                    delay(30_000)
+                }
+            }
+        }
+    }
+
+    suspend fun configure(raw: String): Result<Unit> = runCatching {
+        val token = raw.trim().ifBlank { credentials.getSecret(tokenKey).orEmpty() }
+        require(token.isNotBlank()) { "Informe o token do SmartThings." }
+        val entities = loadDevices(token)
+        credentials.putSecret(tokenKey, token)
+        mutable.value = SmartThingsClimateState(configured = true, entities = entities)
+        version.update { it + 1 }
+    }
+
+    suspend fun disconnect() {
+        credentials.clearAll(tokenKey)
+        version.update { it + 1 }
+        mutable.value = SmartThingsClimateState()
+    }
+
+    suspend fun refresh(): Result<Unit> {
+        val token = credentials.getSecret(tokenKey)
+            ?: return Result.failure(IllegalStateException("Conecte o SmartThings."))
+        return refresh(token)
+    }
+
+    private suspend fun refresh(token: String): Result<Unit> = mutex.withLock {
+        mutable.update { it.copy(configured = true, loading = it.entities.isEmpty()) }
+        runCatching {
+            val entities = loadDevices(token)
+            mutable.value = SmartThingsClimateState(configured = true, entities = entities)
+        }.onFailure { error ->
+            currentCoroutineContext().ensureActive()
+            mutable.update { it.copy(loading = false, error = error.message ?: "Falha no SmartThings.") }
+        }
+    }
+
+    private suspend fun get(path: String, token: String): JsonObject {
+        val response = http.get(BASE + path) { bearerAuth(token) }
+        checkStatus(response.status.value)
+        return json.parseToJsonElement(response.bodyAsText()).jsonObject
+    }
+
+    private fun checkStatus(status: Int) {
+        when (status) {
+            in 200..299 -> Unit
+            401 -> error("Token SmartThings expirado ou inválido.")
+            403 -> error("O token não tem permissão para estes dispositivos.")
+            else -> error("SmartThings: HTTP $status.")
+        }
+    }
+
+    private suspend fun loadDevices(token: String): List<HomeEntity> {
+        val devices = mutableListOf<JsonObject>()
+        var page = "/devices"
+        val visited = mutableSetOf<String>()
+        while (visited.add(page)) {
+            val result = get(page, token)
+            result["items"]?.jsonArray?.mapNotNullTo(devices) { it as? JsonObject }
+            val next = result["_links"]?.jsonObject?.get("next")?.jsonObject?.get("href")?.jsonPrimitive?.contentOrNull
+            if (next.isNullOrBlank()) break
+            val uri = java.net.URI(next)
+            if (uri.host != null && uri.host != "api.smartthings.com") break
+            val path = uri.rawPath.orEmpty().removePrefix("/v1")
+            if (!path.startsWith("/devices")) break
+            page = path + (uri.rawQuery?.let { "?$it" } ?: "")
+        }
+        return coroutineScope {
+            val permits = kotlinx.coroutines.sync.Semaphore(4)
+            devices.filter { device ->
+                val caps = device["components"]?.jsonArray.orEmpty().flatMap { component ->
+                    component.jsonObject["capabilities"]?.jsonArray.orEmpty().mapNotNull {
+                        it.jsonObject["id"]?.jsonPrimitive?.contentOrNull
+                    }
+                }
+                caps.any { it in setOf("airConditionerMode", "airConditionerFanMode", "thermostatCoolingSetpoint") }
+            }.map { device ->
+                async {
+                    permits.acquire()
+                    try {
+                        val id = device["deviceId"]?.jsonPrimitive?.contentOrNull ?: return@async null
+                        if (!id.matches(Regex("[a-zA-Z0-9-]+"))) return@async null
+                        val status = runCatching { get("/devices/$id/status", token) }.getOrNull()
+                        val main = status?.get("components")?.jsonObject?.get("main")?.jsonObject
+                        fun value(cap: String, attr: String): JsonPrimitive? =
+                            (main?.get(cap) as? JsonObject)?.get(attr)?.let { it as? JsonObject }
+                                ?.get("value") as? JsonPrimitive
+                        val power = value("switch", "switch")?.contentOrNull
+                        val mode = value("airConditionerMode", "airConditionerMode")?.contentOrNull
+                        val setpoint = value("thermostatCoolingSetpoint", "coolingSetpoint")?.floatOrNull
+                            ?: value("thermostatSetpoint", "thermostatSetpoint")?.floatOrNull
+                        val name = device["label"]?.jsonPrimitive?.contentOrNull
+                            ?: device["name"]?.jsonPrimitive?.contentOrNull ?: id
+                        HomeEntity("climate.smartthings_" + id.lowercase().replace('-', '_'),
+                            if (status == null) "unavailable" else if (power == "off" || mode == "off") "off" else mode ?: "cool",
+                            buildJsonObject {
+                                put("friendly_name", name)
+                                put("smartthings_id", id)
+                                if (setpoint != null) put("temperature", setpoint)
+                                value("temperatureMeasurement", "temperature")?.floatOrNull?.let { put("current_temperature", it) }
+                            })
+                    } finally { permits.release() }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    suspend fun command(entity: HomeEntity, service: String, extra: JsonObject): Result<Unit> = runCatching {
+        val token = credentials.getSecret(tokenKey) ?: error("Conecte o SmartThings.")
+        val id = entity.attributes["smartthings_id"]?.jsonPrimitive?.contentOrNull ?: error("Aparelho não encontrado.")
+        require(id.matches(Regex("[a-zA-Z0-9-]+")))
+        val commands = buildJsonArray {
+            fun addCommand(capability: String, command: String, args: JsonArray = JsonArray(emptyList())) {
+                add(buildJsonObject {
+                    put("component", "main")
+                    put("capability", capability)
+                    put("command", command)
+                    put("arguments", args)
+                })
+            }
+            when (service) {
+                "turn_on" -> addCommand("switch", "on")
+                "turn_off" -> addCommand("switch", "off")
+                "set_temperature" -> {
+                    val temp = extra["temperature"]?.jsonPrimitive?.floatOrNull ?: error("Temperatura inválida.")
+                    require(temp in 10f..35f)
+                    addCommand("thermostatCoolingSetpoint", "setCoolingSetpoint", buildJsonArray { add(JsonPrimitive(temp)) })
+                }
+                else -> error("Comando SmartThings não suportado.")
+            }
+        }
+        val response = http.post(BASE + "/devices/$id/commands") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("commands", commands) }.toString())
+        }
+        checkStatus(response.status.value)
+        delay(800)
+        refresh(token).getOrThrow()
+    }
+
+    companion object { private const val BASE = "https://api.smartthings.com/v1" }
+}

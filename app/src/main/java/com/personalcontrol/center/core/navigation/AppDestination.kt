@@ -3,6 +3,7 @@ package com.personalcontrol.center.core.navigation
 import kotlinx.serialization.Serializable
 
 sealed interface AppDestination {
+    @Serializable data object LumiPanel : AppDestination
     @Serializable data object LumiHome : AppDestination
     @Serializable data class LumiModule(val module: String) : AppDestination
     @Serializable data object Dashboard : AppDestination

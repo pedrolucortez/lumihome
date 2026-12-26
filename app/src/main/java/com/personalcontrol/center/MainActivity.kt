@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +45,8 @@ import com.personalcontrol.center.core.common.IdleModeController
 import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
+import com.personalcontrol.center.core.design.LocalRestWallpaper
+import com.personalcontrol.center.core.design.rememberRestWallpaper
 import com.personalcontrol.center.core.design.IdleStandbyOverlay
 import com.personalcontrol.center.core.design.OledBurnInContainer
 import com.personalcontrol.center.core.design.PersonalControlTheme
@@ -229,6 +232,8 @@ class MainActivity : ComponentActivity() {
             )
             val animatingWake = isIdleLocked || panelScale != 1f || panelAlpha != 1f
 
+            val restWallpaper = rememberRestWallpaper(prefs)
+            CompositionLocalProvider(LocalRestWallpaper provides restWallpaper) {
             PersonalControlTheme(
                 themeStyle = prefs.themeStyle,
                 mesaAccent = prefs.mesaAccent,
@@ -269,10 +274,7 @@ class MainActivity : ComponentActivity() {
 
                     IdleStandbyOverlay(
                         visible = isIdleLocked,
-                        background = prefs.restBackground,
-                        randomEnabled = prefs.restRandomEnabled,
-                        changeInterval = prefs.restChangeInterval,
-                        randomBackgrounds = prefs.restRandomBackgrounds,
+                        background = restWallpaper,
                         displayMode = prefs.restDisplayMode,
                         onDisplayModeChange = { mode ->
                             lifecycleScope.launch { preferencesDataStore.setRestDisplayMode(mode) }
@@ -309,6 +311,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+            }
             }
         }
     }

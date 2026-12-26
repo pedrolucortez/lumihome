@@ -4,6 +4,13 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalcontrol.center.data.repository.DashboardRepository
+import com.personalcontrol.center.data.repository.ReminderRepository
+import com.personalcontrol.center.domain.model.Reminder
+import com.personalcontrol.center.domain.model.ReminderPriority
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import com.personalcontrol.center.domain.model.DashboardSnapshot
 import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
@@ -12,6 +19,8 @@ import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
 import com.personalcontrol.center.core.security.KeystoreCryptoManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +30,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -34,18 +44,29 @@ data class LumiRoutine(val id: String, val name: String, val time: String = "")
 @HiltViewModel
 class LumiHomeViewModel @Inject constructor(
     private val home: LumiHomeRepository,
+    val googlePhotos: GooglePhotosRepository,
+    private val smartThings: SmartThingsClimateRepository,
     dashboard: DashboardRepository,
-    weatherClient: OpenMeteoWeatherClient,
+    private val reminders: ReminderRepository,
+    private val weatherClient: OpenMeteoWeatherClient,
     private val spotify: SpotifyApiClient,
     private val localSpotify: SpotifyLocalMediaBridge,
     private val crypto: KeystoreCryptoManager,
+    val pomodoro: com.personalcontrol.center.core.common.PomodoroController,
     @ApplicationContext context: Context,
 ) : ViewModel() {
-    val connection = home.state
+    internal val tools = LumiToolsController(context)
+    val smartThingsState = smartThings.state
+    val connection = combine(home.state, smartThings.state) { homeState, smart ->
+        homeState.copy(entities = homeState.entities + smart.entities)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeConnection())
     val config = home.config
-    val live = home.live
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val live = merge(home.live, smartThings.live)
     /** Última foto de cada câmera, para o cartão não abrir vazio. */
     val cameraShots = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+    private val cameraShotLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private val cameraShotTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val snapshot = dashboard.observeDashboard().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardSnapshot())
     val weather = weatherClient.state
     private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
@@ -128,11 +149,42 @@ class LumiHomeViewModel @Inject constructor(
     }
 
     fun clearMessage() { _message.value = null }
+    fun createReminder(title: String, date: LocalDate, time: LocalTime?) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                reminders.save(Reminder(
+                    title = clean,
+                    dueDateMs = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                    dueTimeLabel = time?.format(DateTimeFormatter.ofPattern("HH:mm")),
+                    priority = ReminderPriority.MEDIUM,
+                ))
+                notify("Lembrete criado: $clean")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notify("Não foi possível criar o lembrete.")
+            }
+        }
+    }
+
     fun notify(text: String) { _message.value = text }
+    fun refreshWeather() = viewModelScope.launch { weatherClient.refresh(force = true) }
     fun refresh() = viewModelScope.launch { home.refresh() }
     suspend fun savedUrl() = home.savedUrl()
 
     fun updateConfig(change: (HomeConfig) -> HomeConfig) = home.updateConfig(change)
+
+    fun connectSmartThings(token: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
+        val result = smartThings.configure(token)
+        onResult(result.isSuccess)
+        result.onSuccess { notify("SmartThings conectado") }
+            .onFailure { notify(it.message ?: "Falha no SmartThings") }
+    }
+
+    fun refreshSmartThings() = viewModelScope.launch { smartThings.refresh() }
+    fun disconnectSmartThings() = viewModelScope.launch { smartThings.disconnect() }
 
     fun configure(url: String, token: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
         val result = home.configure(url, token)
@@ -144,7 +196,11 @@ class LumiHomeViewModel @Inject constructor(
     fun disconnect() = viewModelScope.launch { home.disconnect(); notify("Conexão removida") }
 
     fun command(domain: String, service: String, id: String, extra: JsonObject = buildJsonObject {}) = viewModelScope.launch {
-        home.service(domain, service, listOf(id), extra).onFailure { notify(it.message ?: "Falha no comando") }
+        val smartEntity = smartThings.state.value.entities.firstOrNull { it.id == id }
+        val result = if (smartEntity != null) smartThings.command(smartEntity, service, extra)
+            else if (id.startsWith("climate.smartthings_")) Result.failure(IllegalStateException("SmartThings desconectado."))
+            else home.service(domain, service, listOf(id), extra)
+        result.onFailure { notify(it.message ?: "Falha no comando") }
     }
 
     /** Liga ou desliga vários dispositivos com um único comando. */
@@ -214,8 +270,18 @@ class LumiHomeViewModel @Inject constructor(
 
     /** Foto atual da câmera, já reduzida e decodificada fora da thread da interface. */
     suspend fun cameraShot(id: String): androidx.compose.ui.graphics.ImageBitmap? {
-        val bytes = home.cameraImage(id) ?: return null
-        return withContext(Dispatchers.Default) { decodeShot(bytes) }?.also { cameraShots[id] = it }
+        val lock = cameraShotLocks.getOrPut(id) { kotlinx.coroutines.sync.Mutex() }
+        return lock.withLock {
+            val last = cameraShotTimes[id]
+            if (last != null && android.os.SystemClock.elapsedRealtime() - last < 2_000L) {
+                return@withLock cameraShots[id]
+            }
+            val bytes = home.cameraImage(id) ?: return@withLock null
+            withContext(Dispatchers.Default) { decodeShot(bytes) }?.also {
+                cameraShots[id] = it
+                cameraShotTimes[id] = android.os.SystemClock.elapsedRealtime()
+            }
+        }
     }
     suspend fun cameraStream(id: String) = home.cameraStream(id)
 

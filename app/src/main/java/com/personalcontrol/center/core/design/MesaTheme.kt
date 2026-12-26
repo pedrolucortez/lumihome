@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +55,7 @@ object MesaColors {
 }
 
 enum class MesaDestination { HOME, SPOTLIGHT, PLAYER, AGENDA, REDMINE, SETTINGS, AUXILIARY }
+val LocalOpenLumiHome = staticCompositionLocalOf<() -> Unit> { {} }
 val LocalMesaNavigate = staticCompositionLocalOf<(MesaDestination) -> Unit> { {} }
 
 @Composable
@@ -67,6 +69,7 @@ fun MesaFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val navigate = LocalMesaNavigate.current
+    val openLumiHome = LocalOpenLumiHome.current
     val wallpaper = LocalMesaWallpaper.current
     var frameSize by remember { mutableStateOf(IntSize.Zero) }
     val glassImage = if (selected == MesaDestination.HOME) ImageBitmap.imageResource(wallpaper.glassResource) else null
@@ -98,7 +101,8 @@ fun MesaFrame(
                 Triple(MesaDestination.REDMINE, Icons.Rounded.ShowChart, "Redmine"),
             )
             links.forEach { (destination, icon, label) ->
-                MesaRailItem(destination == selected, icon, label) {
+                MesaRailItem(destination == selected, icon, label,
+                    onLongClick = if (destination == MesaDestination.HOME) openLumiHome else null) {
                     onDestinationSelected?.invoke(destination)
                     if (destination == MesaDestination.SPOTLIGHT && onSpotlight != null) onSpotlight()
                     else navigate(destination)
@@ -107,7 +111,7 @@ fun MesaFrame(
             }
             Spacer(Modifier.weight(1f))
             if (onEndOfDay != null) {
-                MesaRailItem(false, Icons.Rounded.Checklist, "Fechar meu dia", onEndOfDay)
+                MesaRailItem(false, Icons.Rounded.Checklist, "Fechar meu dia", onClick = onEndOfDay)
                 Spacer(Modifier.height(8.dp))
             }
             MesaRailItem(selected == MesaDestination.SETTINGS, Icons.Rounded.Settings, "Configurações") {
@@ -122,9 +126,12 @@ fun MesaFrame(
 }
 
 @Composable
-private fun MesaRailItem(selected: Boolean, icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun MesaRailItem(selected: Boolean, icon: ImageVector, label: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
-        .background(if (selected) MesaColors.Green else Color.Transparent).clickable(onClick = onClick),
+        .background(if (selected) MesaColors.Green else Color.Transparent)
+        .then(if (onLongClick != null) Modifier.combinedClickable(
+            onClickLabel = label, onLongClickLabel = "Abrir Lumi Home", onClick = onClick, onLongClick = onLongClick,
+        ) else Modifier.clickable(onClick = onClick)),
         contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(22.dp), tint = if (selected) MesaColors.OnGreen else MesaColors.Muted)
     }

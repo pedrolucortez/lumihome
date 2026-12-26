@@ -102,9 +102,6 @@ private val RestPositions = listOf(
 fun IdleStandbyOverlay(
     visible: Boolean,
     background: RestBackground,
-    randomEnabled: Boolean = false,
-    changeInterval: RestChangeInterval = RestChangeInterval.FIVE_MINUTES,
-    randomBackgrounds: Set<RestBackground> = RestBackground.entries.toSet(),
     displayMode: RestDisplayMode,
     onDisplayModeChange: (RestDisplayMode) -> Unit,
     protectOled: Boolean,
@@ -119,19 +116,7 @@ fun IdleStandbyOverlay(
     modifier: Modifier = Modifier,
 ) {
     val clockMode = displayMode == RestDisplayMode.CLOCK
-    var shuffledBackground by remember { mutableStateOf<RestBackground?>(null) }
-    LaunchedEffect(visible, clockMode, randomEnabled, changeInterval, randomBackgrounds) {
-        if (!visible || clockMode || !randomEnabled) return@LaunchedEffect
-        val candidates = randomBackgrounds.ifEmpty { RestBackground.entries.toSet() }
-        fun nextBackground(): RestBackground =
-            candidates.filterNot { it == shuffledBackground }.ifEmpty { candidates.toList() }.random()
-        shuffledBackground = nextBackground()
-        while (true) {
-            delay(changeInterval.millis)
-            shuffledBackground = nextBackground()
-        }
-    }
-    val displayedBackground = if (randomEnabled) shuffledBackground?.takeIf { it in randomBackgrounds } ?: background else background
+    val displayedBackground = background
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var overlayHeight by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()

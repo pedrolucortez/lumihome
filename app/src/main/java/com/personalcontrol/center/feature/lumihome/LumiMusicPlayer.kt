@@ -1,5 +1,17 @@
 package com.personalcontrol.center.feature.lumihome
 
+import android.content.Context
+import android.media.AudioManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,105 +19,201 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.personalcontrol.center.R
 import com.personalcontrol.center.domain.model.SpotifyPlayback
-import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
+import com.personalcontrol.center.core.design.UrbanistFamily
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 
-private val PlayerGreen = Color(0xFF1ED760)
+private val musicGlass = Color(0xFF132421).copy(alpha = .8f)
+private val musicPill = RoundedCornerShape(50)
 
 @Composable
-fun LumiMusicPlayer(playback: SpotifyPlayback?, players: List<HomeEntity>, vm: LumiHomeViewModel) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(playback?.trackId, playback?.isPlaying) {
-        now = System.currentTimeMillis()
-        while (playback?.isPlaying == true) { delay(1_000); now = System.currentTimeMillis() }
+internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule: (String) -> Unit) {
+    LiveHome(vm)
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val weather by vm.weather.collectAsStateWithLifecycle()
+    val players = remember(connection.entities) { connection.entities.filter { it.domain == "media_player" }.sortedBy { it.name } }
+    var selected by remember { mutableStateOf<String?>(null) }
+    val player = players.firstOrNull { it.id == selected }
+    val playback = snapshot.spotify
+    var sourceMenu by remember { mutableStateOf(false) }
+    var volumeMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val maxVolume = remember(audio) { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var volume by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
+    val playing = if (player != null) player.state == "playing" else playback?.isPlaying == true
+    val title = player?.attributes?.get("media_title")?.jsonPrimitive?.contentOrNull ?: if (player == null) playback?.trackName else null
+    val artist = player?.attributes?.get("media_artist")?.jsonPrimitive?.contentOrNull ?: if (player == null) playback?.artistName else null
+    fun control(action: String) {
+        if (player == null) vm.spotifyControl(action)
+        else if (player.available) {
+            val service = when (action) {
+                "faixa anterior" -> "media_previous_track"
+                "próxima faixa" -> "media_next_track"
+                "pausar" -> "media_pause"
+                else -> "media_play"
+            }
+            vm.command("media_player", service, player.id)
+        }
     }
-    val duration = playback?.durationMs?.coerceAtLeast(0) ?: 0
-    val progress = if (playback != null) {
-        (playback.progressMs + if (playback.isPlaying) (now - playback.syncedAt).coerceAtLeast(0) else 0)
-            .coerceIn(0, duration)
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart))
+                HomeTabs("musica", onPanel = { onModule("painel") }, onTimer = { onModule("timer") }, onMusic = {}, onHome = onHome)
+                SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
+            }
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.CenterStart).size(36.dp).clickable { vm.openSpotifyApp() },
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MusicNote, "Abrir Spotify", Modifier.size(20.dp), tint = Color.White)
+                }
+                Box {
+                    Box(Modifier.clip(musicPill).background(musicGlass).border(1.dp, Color.White.copy(alpha = .2f), musicPill)
+                        .clickable { sourceMenu = true }.padding(horizontal = 12.dp, vertical = 5.dp)) {
+                        LumiLabel(player?.name ?: playback?.deviceName?.let { "Spotify · $it" } ?: "Spotify", 11, Color.White)
+                    }
+                    DropdownMenu(sourceMenu, { sourceMenu = false }) {
+                        DropdownMenuItem(text = { Text("Spotify") }, onClick = { selected = null; sourceMenu = false })
+                        players.forEach { item ->
+                            DropdownMenuItem(text = { Text(item.name) }, onClick = { selected = item.id; sourceMenu = false })
+                        }
+                    }
+                }
+                Box(Modifier.align(Alignment.CenterEnd)) {
+                    Box(Modifier.size(36.dp).clickable { volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat(); volumeMenu = true },
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.VolumeUp, "Volume do aparelho", Modifier.size(20.dp), tint = Color.White)
+                    }
+                    DropdownMenu(volumeMenu, { volumeMenu = false }) {
+                        Column(Modifier.width(200.dp).padding(horizontal = 12.dp)) {
+                            LumiLabel("Volume do aparelho", 12)
+                            Slider(volume, { volume = it }, onValueChangeFinished = {
+                                audio.setStreamVolume(AudioManager.STREAM_MUSIC, volume.toInt(), 0)
+                            }, valueRange = 0f..maxVolume.toFloat())
+                        }
+                    }
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val artSize = (maxHeight * .55f).coerceIn(64.dp, 180.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.size(artSize).clip(RoundedCornerShape(10.dp)).background(musicGlass),
+                        contentAlignment = Alignment.Center) {
+                        val art = playback?.albumArtUrl?.takeIf { player == null }
+                        if (!art.isNullOrBlank()) AsyncImage(art, "Capa do álbum", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Icon(Icons.Rounded.MusicNote, null, Modifier.size(34.dp), tint = Color.White)
+                    }
+                    Text(title ?: "Sem reprodução", color = Color.White, fontFamily = UrbanistFamily,
+                        fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!artist.isNullOrBlank()) Text(artist, color = Color.White.copy(alpha = .8f), fontFamily = UrbanistFamily,
+                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 320.dp).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                MusicProgress(if (player == null) playback else null, vm)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MusicControl(Icons.Rounded.SkipPrevious, "Faixa anterior") { control("faixa anterior") }
+                    MusicControl(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        if (playing) "Pausar" else "Tocar", primary = true) { control(if (playing) "pausar" else "tocar") }
+                    MusicControl(Icons.Rounded.SkipNext, "Próxima faixa") { control("próxima faixa") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicProgress(playback: SpotifyPlayback?, vm: LumiHomeViewModel) {
+    var now by remember(playback?.syncedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(playback?.trackId, playback?.isPlaying, playback?.syncedAt) {
+        val track = playback ?: return@LaunchedEffect
+        while (track.isPlaying && now - track.syncedAt + track.progressMs < track.durationMs) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val duration = playback?.durationMs?.coerceAtLeast(0) ?: 0L
+    val elapsed = if (playback != null) {
+        (playback.progressMs + if (playback.isPlaying) (now - playback.syncedAt).coerceAtLeast(0) else 0L).coerceIn(0L, duration)
     } else 0L
     var seek by remember(playback?.trackId) { mutableStateOf<Float?>(null) }
-    val fraction = seek ?: if (duration > 0) progress.toFloat() / duration else 0f
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-        .background(Brush.verticalGradient(listOf(Color(0xFF214630), Color(0xFF101814))))
-        .border(1.dp, LumiBorder, RoundedCornerShape(20.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= 340.dp
-            val art: @Composable () -> Unit = {
-                Box(Modifier.size(68.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF263A2E)),
-                    contentAlignment = Alignment.Center) {
-                    val url = playback?.albumArtUrl
-                    if (!url.isNullOrBlank()) AsyncImage(url, "Capa do álbum", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Icon(Icons.Rounded.MusicNote, null, Modifier.size(30.dp), tint = PlayerGreen)
-                }
-            }
-            val controls: @Composable () -> Unit = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CompactPlayerButton(Icons.Rounded.SkipPrevious, "Faixa anterior") { vm.spotify(SpotifyControlAction.PREVIOUS) }
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(PlayerGreen).clickable {
-                        vm.spotify(if (playback?.isPlaying == true) SpotifyControlAction.PAUSE else SpotifyControlAction.PLAY)
-                    }, contentAlignment = Alignment.Center) {
-                        Icon(if (playback?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            if (playback?.isPlaying == true) "Pausar" else "Tocar", Modifier.size(24.dp), tint = Color.Black)
-                    }
-                    CompactPlayerButton(Icons.Rounded.SkipNext, "Próxima faixa") { vm.spotify(SpotifyControlAction.NEXT) }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                art()
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    LumiLabel("Spotify", 11, PlayerGreen, true)
-                    LumiLabel(playback?.trackName ?: "Sem reprodução", 17, Color.White, true)
-                    if (!playback?.artistName.isNullOrBlank()) LumiLabel(playback?.artistName.orEmpty(), 13, LumiMuted)
-                }
-                if (wide) controls()
-            }
-            if (!wide) Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) { controls() }
+    val fraction = seek ?: if (duration > 0) elapsed.toFloat() / duration else 0f
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        LumiLabel(musicTime((fraction * duration).toLong()), 10, Color.White)
+        MusicSeekBar(fraction.coerceIn(0f, 1f), duration > 0, { seek = it }) {
+            seek?.let { if (duration > 0) vm.seekSpotify((it * duration).toLong()) }
+            seek = null
         }
-        Slider(value = fraction.coerceIn(0f, 1f), onValueChange = { seek = it },
-            onValueChangeFinished = {
-                seek?.let { if (duration > 0) vm.seekSpotify((it * duration).toLong()) }
-                seek = null
-            }, enabled = duration > 0, modifier = Modifier.fillMaxWidth().height(24.dp),
-            colors = SliderDefaults.colors(thumbColor = PlayerGreen, activeTrackColor = PlayerGreen,
-                inactiveTrackColor = Color(0xFF46534A)))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            LumiLabel(compactTime((fraction * duration).toLong()), 10, LumiMuted)
-            LumiLabel(compactTime(duration), 10, LumiMuted)
-        }
+        LumiLabel(if (duration > 0) "-" + musicTime(duration - elapsed) else "0:00", 10, Color.White)
     }
 }
 
 @Composable
-private fun CompactPlayerButton(icon: ImageVector, description: String, onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, description, Modifier.size(21.dp), tint = Color.White)
+private fun MusicSeekBar(value: Float, enabled: Boolean, onChange: (Float) -> Unit, onFinish: () -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    val finish by rememberUpdatedState(onFinish)
+    val current by rememberUpdatedState(value)
+    Canvas(Modifier.fillMaxWidth().height(28.dp).pointerInput(enabled) {
+        if (enabled) awaitEachGesture {
+            val down = awaitFirstDown()
+            fun fraction(x: Float) = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+            change(fraction(down.position.x))
+            down.consume()
+            do {
+                val event = awaitPointerEvent()
+                val point = event.changes.firstOrNull { it.id == down.id } ?: break
+                change(fraction(point.position.x))
+                point.consume()
+                if (!point.pressed) break
+            } while (true)
+            finish()
+        }
+    }.semantics {
+        progressBarRangeInfo = ProgressBarRangeInfo(current, 0f..1f)
+        if (enabled) setProgress { target -> change(target.coerceIn(0f, 1f)); finish(); true }
+    }) {
+        val y = size.height / 2f
+        drawLine(Color.White.copy(alpha = .3f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
+        drawLine(Color.White, Offset(0f, y), Offset(size.width * value, y), 2.dp.toPx())
     }
 }
 
-private fun compactTime(ms: Long): String {
-    val seconds = ms.coerceAtLeast(0) / 1_000
+@Composable
+private fun MusicControl(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, primary: Boolean = false, action: () -> Unit) {
+    Box(Modifier.size(if (primary) 42.dp else 36.dp).clip(CircleShape)
+        .background(if (primary) Color.White else musicGlass).clickable(onClick = action), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(if (primary) 24.dp else 20.dp), tint = if (primary) Color(0xFF132421) else Color.White)
+    }
+}
+
+private fun musicTime(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0) / 1000
     return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 }

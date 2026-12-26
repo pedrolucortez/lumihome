@@ -1,0 +1,189 @@
+package com.personalcontrol.center.feature.lumihome
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private val widgetIcons = linkedMapOf(
+    "automatico" to Icons.Rounded.AutoAwesome,
+    "luz" to Icons.Rounded.Lightbulb,
+    "energia" to Icons.Rounded.Power,
+    "ventilador" to Icons.Rounded.Air,
+    "temperatura" to Icons.Rounded.Thermostat,
+    "persiana" to Icons.Rounded.Blinds,
+    "cadeado" to Icons.Rounded.Lock,
+    "música" to Icons.Rounded.MusicNote,
+    "casa" to Icons.Rounded.Home,
+    "sol" to Icons.Rounded.WbSunny,
+    "rotina" to Icons.Rounded.CheckCircle,
+    "horário" to Icons.Rounded.Schedule,
+    "automação" to Icons.Rounded.Bolt,
+    "cena" to Icons.Rounded.Movie,
+)
+private val widgetDomains = setOf("light", "switch", "fan", "climate", "cover", "lock",
+    "media_player", "scene", "script", "automation")
+
+private data class WidgetChoice(val widget: PanelWidget, val name: String, val detail: String)
+
+private fun chosenIcon(widget: PanelWidget, fallback: ImageVector): ImageVector =
+    if (widget.icon == "automatico") fallback else widgetIcons[widget.icon] ?: fallback
+
+@Composable
+internal fun PanelWidgetSlot(widget: PanelWidget?, entities: List<HomeEntity>, vm: LumiHomeViewModel,
+                             modifier: Modifier, openSettings: () -> Unit) {
+    val device = if (widget?.type == "entity") entities.firstOrNull { it.id == widget.id } else null
+    if (device != null && widget != null) {
+        PanelDevice(device, vm, modifier, chosenIcon(widget, deviceIcon(device)),
+            widget.displayName?.takeIf { it.isNotBlank() } ?: device.name)
+        return
+    }
+    if (widget?.type == "routine") {
+        val routines by vm.routines.collectAsStateWithLifecycle()
+        val done by vm.routineDone.collectAsStateWithLifecycle()
+        val profile = widget.id.substringBefore(':')
+        val id = widget.id.substringAfter(':')
+        val routine = routines[profile]?.firstOrNull { it.id == id }
+        if (routine != null) {
+            val completed = widget.id in done
+            Box(modifier.panelCard(if (completed) Color.White.copy(alpha = .86f) else Color(0xFF203630))
+                .clickable { vm.toggleRoutine(profile, id) }, contentAlignment = Alignment.Center) {
+                val ink = if (completed) Color(0xFF182321) else Color.White
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(chosenIcon(widget, Icons.Rounded.CheckCircle), null, Modifier.size(23.dp), tint = ink)
+                    LumiLabel(widget.displayName?.takeIf { it.isNotBlank() } ?: routine.name, 13, ink, true)
+                }
+            }
+            return
+        }
+    }
+    Box(modifier.panelCard().clickable(onClick = openSettings), contentAlignment = Alignment.Center) {
+        LumiLabel(if (widget == null) "Configurar widget" else "Item indisponível", 13, Color.White)
+    }
+}
+
+@Composable
+internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
+    val config by vm.config.collectAsStateWithLifecycle()
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val routines by vm.routines.collectAsStateWithLifecycle()
+    var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    val slots = config.panelWidgets ?: automaticPanelWidgets(connection.entities, config)
+    val choices = remember(connection.entities, routines) {
+        connection.entities.filter { it.domain in widgetDomains }.sortedBy { it.name }.map {
+            WidgetChoice(PanelWidget("entity", it.id), it.name, it.domain + " · " + it.id)
+        } + routines.toSortedMap().flatMap { (profile, list) ->
+            list.map { WidgetChoice(PanelWidget("routine", "$profile:${it.id}"), it.name, "Rotina · $profile") }
+        }
+    }
+    fun saveSlot(index: Int, widget: PanelWidget?) {
+        vm.updateConfig { current ->
+            val updated = (current.panelWidgets ?: automaticPanelWidgets(connection.entities, current)).toMutableList()
+            while (updated.size < 4) updated.add(null)
+            updated[index] = widget
+            current.copy(panelWidgets = updated.take(4))
+        }
+    }
+    LumiPanel {
+        LumiLabel("Widgets inferiores do Painel", 18, bold = true)
+        LumiLabel("Escolha o conteúdo e o ícone de cada um dos quatro cartões.", 13, LumiMuted)
+        repeat(4) { index ->
+            val widget = slots.getOrNull(index)
+            val name = widget?.displayName?.takeIf { it.isNotBlank() }
+                ?: choices.firstOrNull { it.widget.type == widget?.type && it.widget.id == widget?.id }?.name
+                ?: widget?.id ?: "Vazio"
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(LumiCard)
+                .clickable { editing = index }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(widget?.let { chosenIcon(it, Icons.Rounded.Dashboard) } ?: Icons.Rounded.Add,
+                    null, Modifier.size(22.dp), tint = Color.White)
+                LumiLabel("Widget ${index + 1} · $name", 14, Color.White, modifier = Modifier.weight(1f))
+                LumiLabel("Editar", 12, LumiMuted)
+            }
+        }
+        LumiChip("Restaurar automático") { vm.updateConfig { it.copy(panelWidgets = null) } }
+        if (!connection.connected) LumiLabel("Conecte o Home Assistant em Casa para selecionar dispositivos.", 12, LumiMuted)
+    }
+    editing?.let { index ->
+        val initial = slots.getOrNull(index)
+        var selected by remember(index) { mutableStateOf(initial) }
+        var icon by remember(index) { mutableStateOf(initial?.icon ?: "automatico") }
+        var query by remember(index) { mutableStateOf("") }
+        val originalName = choices.firstOrNull { it.widget.type == initial?.type && it.widget.id == initial?.id }?.name
+        var displayName by remember(index) { mutableStateOf(initial?.displayName ?: originalName.orEmpty()) }
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text("Widget ${index + 1}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(displayName, { displayName = it }, label = { Text("Nome no painel") },
+                        placeholder = { Text("Nome original") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        enabled = selected != null)
+                    Text("Deixe em branco para usar o nome original.", color = Color.LightGray)
+                    Text("Ícone")
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        widgetIcons.forEach { (key, vector) ->
+                            Column(Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (icon == key) Color(0xFF416660) else LumiCard)
+                                .clickable { icon = key }.padding(7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(vector, key, Modifier.size(20.dp), tint = Color.White)
+                                Text(key, color = Color.White)
+                            }
+                        }
+                    }
+                    OutlinedTextField(query, { query = it }, label = { Text("Buscar dispositivo ou rotina") }, singleLine = true)
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 210.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item {
+                            Text("Vazio", Modifier.fillMaxWidth().clickable { selected = null; displayName = "" }.padding(8.dp),
+                                color = if (selected == null) Color(0xFF80CBC4) else Color.White)
+                        }
+                        items(choices.filter { it.name.contains(query, true) || it.detail.contains(query, true) }) { choice ->
+                            val active = selected?.type == choice.widget.type && selected?.id == choice.widget.id
+                            Column(Modifier.fillMaxWidth().clickable {
+                                if (!active) {
+                                    selected = choice.widget
+                                    displayName = choice.name
+                                }
+                            }.padding(8.dp)) {
+                                Text(choice.name, color = if (active) Color(0xFF80CBC4) else Color.White)
+                                Text(choice.detail, color = Color.LightGray)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                LumiChip("Salvar") {
+                    val sourceName = choices.firstOrNull {
+                        it.widget.type == selected?.type && it.widget.id == selected?.id
+                    }?.name
+                    val alias = displayName.trim().takeIf { it.isNotEmpty() && it != sourceName }
+                    saveSlot(index, selected?.copy(icon = icon, displayName = alias))
+                    editing = null
+                }
+            },
+            dismissButton = { LumiChip("Cancelar") { editing = null } })
+    }
+}

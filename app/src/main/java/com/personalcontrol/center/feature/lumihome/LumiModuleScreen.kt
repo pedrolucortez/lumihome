@@ -6,6 +6,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,14 +42,32 @@ import java.util.Locale
 private val houseDomains = setOf("light", "switch", "climate", "fan", "cover", "media_player")
 
 @Composable
-fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () -> Unit, onHome: () -> Unit,
-                    onModule: (String) -> Unit, onPanel: () -> Unit, onRedmine: () -> Unit, onAppSettings: () -> Unit) {
-    LiveHome(viewModel)
-    val connection by viewModel.connection.collectAsStateWithLifecycle()
-    val homeConfig by viewModel.config.collectAsStateWithLifecycle()
-    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
-    val message by viewModel.message.collectAsStateWithLifecycle()
+fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () -> Unit,
+                    onModule: (String) -> Unit, onAppSettings: () -> Unit, onBack: () -> Unit) {
+    if (module in setOf("cronometro", "calculadora")) {
+        LumiToolScreen(module, viewModel, onHome, onModule, onBack)
+        return
+    }
+    if (module == "timer") {
+        LumiTimerScreen(viewModel, onHome, onModule)
+        return
+    }
+    if (module == "clima") {
+        LumiWeatherScreen(viewModel, onHome, onModule, onBack)
+        return
+    }
+    if (module == "musica") {
+        LumiMusicScreen(viewModel, onHome, onModule)
+        return
+    }
     val section = module.substringBefore(':')
+    val liveSections = setOf("casa", "automacoes", "cameras", "voz")
+    if (section in liveSections) LiveHome(viewModel)
+    val connection by if (section in liveSections) viewModel.connection.collectAsStateWithLifecycle()
+        else remember { mutableStateOf(HomeConnection()) }
+    val homeConfig by if (section == "casa") viewModel.config.collectAsStateWithLifecycle()
+        else remember { mutableStateOf(HomeConfig()) }
+    val message by viewModel.message.collectAsStateWithLifecycle()
     val title = when (section) {
         "casa" -> module.substringAfter(':', "Casa Inteligente")
         "automacoes" -> "Automações"
@@ -57,22 +76,40 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
         "trabalho" -> "Trabalho"
         "redmine" -> "Trabalho & Redmine"
         "musica" -> "Música e Ambiente"
-        "saude" -> "Saúde & Atividades"
+        "clima" -> "Clima"
+        "fotos" -> "Fotos"
+        "timer" -> "Timer"
         "rotinas" -> "Rotinas & Hábitos"
-        "config" -> "Configurações"
+        "config" -> "Configurações do Lumi Home"
         "voz" -> "Assistente Lumi"
         else -> "Lumi Home"
     }
-    Box(Modifier.fillMaxSize().background(LumiBg)) {
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         Column(Modifier.fillMaxSize().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                LumiMenuButton(onMenu)
-                Column(Modifier.weight(1f)) {
-                    LumiLabel(title, 23, bold = true)
-                    LumiLabel("Lumi Home", 12, LumiMuted)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val selected = when (section) {
+                    "timer", "musica" -> section
+                    "casa", "automacoes", "cameras", "rotinas" -> ""
+                    else -> ""
                 }
-                LumiChip("Início", icon = Icons.Rounded.Home, onClick = onHome)
+                BackAction(Modifier.align(Alignment.CenterStart), onBack)
+                HomeTabs(selected, onPanel = { onModule("painel") }, onTimer = { onModule("timer") },
+                    onMusic = { onModule("musica") }, onHome = onHome)
+                if (section != "config") SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LumiLabel(title, 21, Color.White, true)
+                if (section in setOf("casa", "automacoes", "cameras", "rotinas")) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("casa" to "Dispositivos", "automacoes" to "Automações", "cameras" to "Câmeras",
+                            "rotinas" to "Rotinas").forEach { (id, label) ->
+                            LumiChip(label, section == id) { onModule(id) }
+                        }
+                    }
+                }
             }
             Column(
                 Modifier.fillMaxWidth().weight(1f).then(
@@ -127,35 +164,44 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onMenu: () ->
                     }
                 }
                 "agenda" -> {
+                    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
                     LumiCalendar(snapshot.calendarEvents, snapshot.reminders)
                 }
-                "trabalho", "redmine" -> {
-                    LumiPanel {
-                        LumiLabel("Trabalho", 17, bold = true)
-                        LumiChip("Painel", true, Icons.Rounded.Dashboard, onPanel)
-                        LumiChip("Abrir Redmine", icon = Icons.Rounded.Assignment, onClick = onRedmine)
-                    }
-                    LumiPanel {
-                        LumiLabel("Minhas tarefas Redmine", 16, bold = true)
-                        snapshot.redmineIssues.take(12).forEach { LumiLabel("#" + it.id + " " + it.subject, 14) }
-                        if (snapshot.redmineIssues.isEmpty()) LumiLabel("Nenhuma tarefa sincronizada.", 13, LumiMuted)
-                    }
+                "fotos" -> {
+                    GooglePhotosSettings(viewModel.googlePhotos)
                 }
-                "musica" -> LumiMusicPlayer(snapshot.spotify, connection.entities.filter { it.domain == "media_player" }, viewModel)
                 "rotinas" -> HabitPanel(viewModel)
-                "saude" -> {
-                    LumiHealth()
-                }
                 "config" -> {
                     val settings: com.personalcontrol.center.feature.settings.SettingsViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()
                     val settingsState by settings.uiState.collectAsStateWithLifecycle()
-                    LumiPanel {
-                        LumiLabel("Tela e modo descanso", 17, bold = true)
-                        com.personalcontrol.center.feature.settings.DisplaySettingsContent(settingsState.preferences, settings)
+                    var tab by remember(module) { mutableStateOf(if (module == "config:painel") "Painel" else "Tela") }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Tela", "Painel", "Casa", "Fotos", "Aplicativo").forEach { label ->
+                            LumiChip(label, tab == label) { tab = label }
+                        }
                     }
-                    HomeAssistantSettings(viewModel)
-                    LumiChip("Configurações do painel", icon = Icons.Rounded.Settings, onClick = onAppSettings)
+                    when (tab) {
+                        "Tela" -> LumiPanel {
+                            LumiLabel("Tela e modo descanso", 17, bold = true)
+                            com.personalcontrol.center.feature.settings.DisplaySettingsContent(settingsState.preferences, settings)
+                        }
+                        "Painel" -> {
+                            LiveHome(viewModel)
+                            PanelWallpaperSettings(viewModel)
+                            PanelWidgetSettings(viewModel)
+                        }
+                        "Casa" -> {
+                            LiveHome(viewModel)
+                            SmartThingsSettings(viewModel)
+                            HomeAssistantSettings(viewModel)
+                        }
+                        "Fotos" -> GooglePhotosSettings(viewModel.googlePhotos)
+                        "Aplicativo" -> LumiPanel {
+                            LumiLabel("Configurações gerais", 17, bold = true)
+                            LumiChip("Abrir configurações do aplicativo", icon = Icons.Rounded.Settings, onClick = onAppSettings)
+                        }
+                    }
                 }
                 "voz" -> VoicePanel(viewModel, onModule, onHome)
             }
@@ -319,7 +365,7 @@ private fun VoicePanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome
             transcript = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
             val text = normalized(transcript)
             when (text) {
-                "abrir painel", "painel" -> onModule("trabalho")
+                "abrir painel", "painel" -> vm.notify("Abra o painel pelo widget Trabalho na Home.")
                 "abrir casa", "casa" -> onModule("casa")
                 "inicio", "abrir inicio" -> onHome()
                 else -> vm.voiceCommand(transcript)?.let(vm::notify)
