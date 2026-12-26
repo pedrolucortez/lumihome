@@ -270,6 +270,9 @@ class MainActivity : ComponentActivity() {
                     IdleStandbyOverlay(
                         visible = isIdleLocked,
                         background = prefs.restBackground,
+                        randomEnabled = prefs.restRandomEnabled,
+                        changeInterval = prefs.restChangeInterval,
+                        randomBackgrounds = prefs.restRandomBackgrounds,
                         displayMode = prefs.restDisplayMode,
                         onDisplayModeChange = { mode ->
                             lifecycleScope.launch { preferencesDataStore.setRestDisplayMode(mode) }

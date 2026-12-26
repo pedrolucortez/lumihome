@@ -205,6 +205,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setIdleTimeout(timeout) }
     fun setRestDisplayMode(mode: com.personalcontrol.center.core.datastore.RestDisplayMode) =
         viewModelScope.launch { preferencesDataStore.setRestDisplayMode(mode) }
+    fun setRestRandomEnabled(enabled: Boolean) =
+        viewModelScope.launch { preferencesDataStore.setRestRandomEnabled(enabled) }
+    fun setRestChangeInterval(interval: com.personalcontrol.center.core.datastore.RestChangeInterval) =
+        viewModelScope.launch { preferencesDataStore.setRestChangeInterval(interval) }
+    fun setRestRandomBackgrounds(backgrounds: Set<com.personalcontrol.center.core.datastore.RestBackground>) =
+        viewModelScope.launch { preferencesDataStore.setRestRandomBackgrounds(backgrounds) }
     fun setRestBackground(background: com.personalcontrol.center.core.datastore.RestBackground) =
         viewModelScope.launch { preferencesDataStore.setRestBackground(background) }
     fun setStandByMode(enabled: Boolean) = viewModelScope.launch { preferencesDataStore.setStandByMode(enabled) }

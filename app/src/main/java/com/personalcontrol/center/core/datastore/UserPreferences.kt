@@ -64,6 +64,30 @@ enum class RestBackground(val label: String) {
     TARSILA("Estilo Tarsila"),
     VAN_GOGH("Estilo Van Gogh"),
     MONET("Estilo Monet"),
+    NORDESTE("Nordeste em guache"),
+    ARARAS("Araras do Brasil"),
+    BRAZIL_DOG("Cão brasileiro"),
+    CLAY_FILTER("Filtro de barro"),
+    BRAZIL_SHAPES("Formas brasileiras"),
+    JUNE_FESTIVAL("Festa junina"),
+    CERRADO("Cerrado ao sol"),
+    COASTAL_TOWN("Cidade litorânea"),
+    KLIMT("O beijo · Klimt"),
+    PICASSO("Cubismo · Picasso"),
+    VENUS("Nascimento de Vênus"),
+    VERMEER("Moça com brinco de pérola"),
+    LEMONS("Limões ao sol"),
+    MEDITERRANEAN("Terraço mediterrâneo"),
+    STONE_ARCHES("Arcos à beira-mar"),
+}
+
+enum class RestChangeInterval(val label: String, val millis: Long) {
+    ONE_MINUTE("1 min", 60_000L),
+    FIVE_MINUTES("5 min", 300_000L),
+    TEN_MINUTES("10 min", 600_000L),
+    THIRTY_MINUTES("30 min", 1_800_000L),
+    ONE_HOUR("1 h", 3_600_000L),
+    TWO_HOURS("2 h", 7_200_000L),
 }
 
 enum class BrightnessMode(val label: String) {
@@ -90,6 +114,9 @@ data class UserPreferences(
     val mesaWallpaper: MesaWallpaper = MesaWallpaper.ORIGINAL,
     val standByModeEnabled: Boolean = true,
     val restBackground: RestBackground = RestBackground.DESK,
+    val restRandomEnabled: Boolean = false,
+    val restChangeInterval: RestChangeInterval = RestChangeInterval.FIVE_MINUTES,
+    val restRandomBackgrounds: Set<RestBackground> = RestBackground.entries.toSet(),
     val restDisplayMode: RestDisplayMode = RestDisplayMode.BACKGROUND,
     val idleTimeout: IdleTimeout = IdleTimeout.ONE_HOUR,
     val ecoModeEnabled: Boolean = false,

@@ -13,8 +13,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.personalcontrol.center.core.datastore.IdleTimeout
 import com.personalcontrol.center.core.datastore.RestDisplayMode
+import com.personalcontrol.center.core.datastore.RestChangeInterval
 import com.personalcontrol.center.core.datastore.RestBackground
-import com.personalcontrol.center.core.design.drawableRes
+import com.personalcontrol.center.core.design.thumbnailRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -645,21 +646,51 @@ fun DisplaySettingsContent(prefs: UserPreferences, viewModel: SettingsViewModel)
             "O modo escolhido é ativado após ${prefs.idleTimeout.label} sem interação.",
             style = StandByTypography.labelSmall, color = StandByColors.TextTertiary,
         )
-        Text("Fundo do modo descanso", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
-        Text("Escolha a imagem exibida durante o descanso.", style = StandByTypography.labelSmall, color = StandByColors.TextTertiary)
+        Text("Fundos do modo descanso", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+        ToggleRow("Troca aleatória de fundos", prefs.restRandomEnabled, viewModel::setRestRandomEnabled)
+        if (prefs.restRandomEnabled) {
+            Text("Intervalo entre fundos", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+            RestChangeInterval.entries.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { interval ->
+                        StandByFilterPill(
+                            label = interval.label,
+                            selected = prefs.restChangeInterval == interval,
+                            accentColor = StandByColors.DotAccent,
+                            onClick = { viewModel.setRestChangeInterval(interval) },
+                        )
+                    }
+                }
+            }
+            Text("Selecione os fundos que participam do sorteio.", style = StandByTypography.labelSmall, color = StandByColors.TextTertiary)
+            StandByFilterPill(
+                label = "Selecionar todos",
+                selected = prefs.restRandomBackgrounds.size == RestBackground.entries.size,
+                accentColor = StandByColors.DotAccent,
+                onClick = { viewModel.setRestRandomBackgrounds(RestBackground.entries.toSet()) },
+            )
+        } else {
+            Text("Escolha a imagem exibida durante o descanso.", style = StandByTypography.labelSmall, color = StandByColors.TextTertiary)
+        }
         RestBackground.entries.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { background ->
-                    val selected = prefs.restBackground == background
+                    val selected = if (prefs.restRandomEnabled) background in prefs.restRandomBackgrounds else prefs.restBackground == background
                     val shape = RoundedCornerShape(9.dp)
                     Column(
                         modifier = Modifier.weight(1f).clip(shape)
                             .border(1.dp, if (selected) StandByColors.DotAccent else StandByColors.BorderSubtle, shape)
-                            .clickable { viewModel.setRestBackground(background) }.padding(4.dp),
+                            .clickable {
+                                if (prefs.restRandomEnabled) {
+                                    val current = prefs.restRandomBackgrounds
+                                    val updated = if (background in current) current - background else current + background
+                                    if (updated.isNotEmpty()) viewModel.setRestRandomBackgrounds(updated)
+                                } else viewModel.setRestBackground(background)
+                            }.padding(4.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Image(
-                            painterResource(background.drawableRes), contentDescription = null,
+                            painterResource(background.thumbnailRes), contentDescription = null,
                             modifier = Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(5.dp)),
                             contentScale = ContentScale.Crop,
                         )

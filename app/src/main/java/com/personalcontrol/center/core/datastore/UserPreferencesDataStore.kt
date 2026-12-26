@@ -53,6 +53,13 @@ class UserPreferencesDataStore @Inject constructor(
             idleTimeout = prefs[Keys.IDLE_TIMEOUT]
                 ?.let { saved -> IdleTimeout.entries.firstOrNull { it.name == saved } }
                 ?: IdleTimeout.ONE_HOUR,
+            restRandomEnabled = prefs[Keys.REST_RANDOM_ENABLED] ?: false,
+            restChangeInterval = prefs[Keys.REST_CHANGE_INTERVAL]
+                ?.let { saved -> RestChangeInterval.entries.firstOrNull { it.name == saved } }
+                ?: RestChangeInterval.FIVE_MINUTES,
+            restRandomBackgrounds = prefs[Keys.REST_RANDOM_BACKGROUNDS]
+                ?.mapNotNull { name -> RestBackground.entries.firstOrNull { it.name == name } }
+                ?.toSet()?.takeIf { it.isNotEmpty() } ?: RestBackground.entries.toSet(),
             restDisplayMode = prefs[Keys.REST_DISPLAY_MODE]
                 ?.let { saved -> RestDisplayMode.entries.firstOrNull { it.name == saved } }
                 ?: RestDisplayMode.BACKGROUND,
@@ -126,6 +133,18 @@ class UserPreferencesDataStore @Inject constructor(
 
     suspend fun setRestDisplayMode(mode: RestDisplayMode) = context.userPrefsDataStore.edit {
         it[Keys.REST_DISPLAY_MODE] = mode.name
+    }
+
+    suspend fun setRestRandomEnabled(enabled: Boolean) = context.userPrefsDataStore.edit {
+        it[Keys.REST_RANDOM_ENABLED] = enabled
+    }
+
+    suspend fun setRestChangeInterval(interval: RestChangeInterval) = context.userPrefsDataStore.edit {
+        it[Keys.REST_CHANGE_INTERVAL] = interval.name
+    }
+
+    suspend fun setRestRandomBackgrounds(backgrounds: Set<RestBackground>) = context.userPrefsDataStore.edit {
+        if (backgrounds.isNotEmpty()) it[Keys.REST_RANDOM_BACKGROUNDS] = backgrounds.map { bg -> bg.name }.toSet()
     }
 
     suspend fun setRestBackground(background: RestBackground) = context.userPrefsDataStore.edit {
@@ -303,6 +322,9 @@ class UserPreferencesDataStore @Inject constructor(
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val IDLE_TIMEOUT = stringPreferencesKey("idle_timeout")
         val REST_DISPLAY_MODE = stringPreferencesKey("rest_display_mode")
+        val REST_RANDOM_ENABLED = booleanPreferencesKey("rest_random_enabled")
+        val REST_CHANGE_INTERVAL = stringPreferencesKey("rest_change_interval")
+        val REST_RANDOM_BACKGROUNDS = stringSetPreferencesKey("rest_random_backgrounds")
         val REST_BACKGROUND = stringPreferencesKey("rest_background")
         val STANDBY_MODE = booleanPreferencesKey("standby_mode_enabled")
         val ECO_MODE = booleanPreferencesKey("eco_mode_enabled")
