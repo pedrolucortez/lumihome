@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.PlatformTextStyle
@@ -53,17 +55,25 @@ internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = M
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier, onOpen: () -> Unit) {
+internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier) {
     val state by tools.stopwatch.collectAsStateWithLifecycle()
+    val haptics = LocalHapticFeedback.current
     Box(modifier.clip(toolShape).background(toolSurface).border(1.dp, toolEdge, toolShape)
-        .combinedClickable(onClick = onOpen, onLongClick = { if (!tools.stopwatch.value.running) tools.resetStopwatch() })
-        .padding(10.dp)) {
+        .combinedClickable(
+            onClickLabel = if (state.running) "Pausar cronômetro" else "Iniciar cronômetro",
+            onLongClickLabel = "Zerar cronômetro",
+            onClick = { tools.toggleStopwatch() },
+            onLongClick = {
+                if (!tools.stopwatch.value.running) {
+                    tools.resetStopwatch()
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            },
+        ).padding(10.dp)) {
         LumiLabel("Cronômetro", 13, Color.White, true)
         StopwatchDisplay(tools, Modifier.align(Alignment.Center))
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(Color.White.copy(alpha = .07f)).border(1.dp, toolEdge, RoundedCornerShape(20.dp))
-            .combinedClickable(onClick = { tools.toggleStopwatch() },
-                onLongClick = { if (!tools.stopwatch.value.running) tools.resetStopwatch() })
             .padding(7.dp), contentAlignment = Alignment.Center) {
             LumiLabel(if (state.running) "Ⅱ  Pausar" else "▷  Iniciar", 12, Color.White.copy(alpha = .72f), true)
         }
@@ -71,22 +81,17 @@ internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier, onOpe
 }
 
 @Composable
-internal fun CalculatorTile(tools: LumiToolsController, modifier: Modifier, onOpen: () -> Unit) {
-    val state by tools.calculator.collectAsStateWithLifecycle()
-    Box(modifier.clip(toolShape).background(toolSurface).border(1.dp, toolEdge, toolShape).clickable(onClick = onOpen)
-        .padding(10.dp)) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(Icons.Rounded.Calculate, null, Modifier.size(30.dp), tint = toolAccent)
-            LumiLabel("Calculadora", 13, Color.White)
-            if (state.history.isNotEmpty()) LumiLabel(formatCalculator(state.entry), 12, Color.White.copy(alpha = .7f))
-        }
+internal fun CalculatorTile(modifier: Modifier, onOpen: () -> Unit) {
+    Box(modifier.clip(toolShape).background(toolSurface).border(1.dp, toolEdge, toolShape)
+        .clickable(onClick = onOpen).padding(10.dp)) {
+        LumiLabel("Calculadora", 13, Color.White, true)
+        Icon(Icons.Rounded.Calculate, null, Modifier.align(Alignment.Center).size(30.dp), tint = toolAccent)
     }
 }
 
 @Composable
 internal fun LumiToolScreen(
-    module: String, vm: LumiHomeViewModel, onHome: () -> Unit, onModule: (String) -> Unit, onBack: () -> Unit,
+    vm: LumiHomeViewModel, onHome: () -> Unit, onModule: (String) -> Unit, onBack: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -96,24 +101,7 @@ internal fun LumiToolScreen(
                     onMusic = { onModule("musica") }, onHome = onHome)
                 SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
             }
-            if (module == "calculadora") CalculatorScreen(vm.tools, Modifier.fillMaxWidth().weight(1f))
-            else StopwatchScreen(vm.tools, Modifier.fillMaxWidth().weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun StopwatchScreen(tools: LumiToolsController, modifier: Modifier) {
-    val state by tools.stopwatch.collectAsStateWithLifecycle()
-    Box(modifier.clip(toolShape).background(toolSurface).border(1.dp, toolEdge, toolShape).padding(14.dp)) {
-        LumiLabel("Cronômetro", 18, Color.White, true)
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            StopwatchDisplay(tools)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LumiChip(if (state.running) "Pausar" else "Iniciar", true) { tools.toggleStopwatch() }
-                LumiChip("Zerar") { tools.resetStopwatch() }
-            }
+            CalculatorScreen(vm.tools, Modifier.fillMaxWidth().weight(1f))
         }
     }
 }

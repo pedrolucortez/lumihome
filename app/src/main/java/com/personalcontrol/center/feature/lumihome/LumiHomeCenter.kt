@@ -89,8 +89,8 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                         }
                         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             WeatherTile(weather, Modifier.weight(2f).fillMaxHeight()) { onModule("clima") }
-                            StopwatchTile(viewModel.tools, Modifier.weight(1f).fillMaxHeight()) { onModule("cronometro") }
-                            CalculatorTile(viewModel.tools, Modifier.weight(1f).fillMaxHeight()) { onModule("calculadora") }
+                            StopwatchTile(viewModel.tools, Modifier.weight(1f).fillMaxHeight())
+                            CalculatorTile(Modifier.weight(1f).fillMaxHeight()) { onModule("calculadora") }
                         }
                     }
                 } else {
@@ -105,8 +105,8 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                         LumiAgendaPreview(snapshot, Modifier.fillMaxWidth().height(200.dp), viewModel::createReminder) { onModule("agenda") }
                         WeatherTile(weather, Modifier.fillMaxWidth().height(120.dp)) { onModule("clima") }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StopwatchTile(viewModel.tools, Modifier.weight(1f).height(112.dp)) { onModule("cronometro") }
-                            CalculatorTile(viewModel.tools, Modifier.weight(1f).height(112.dp)) { onModule("calculadora") }
+                            StopwatchTile(viewModel.tools, Modifier.weight(1f).height(112.dp))
+                            CalculatorTile(Modifier.weight(1f).height(112.dp)) { onModule("calculadora") }
                         }
                     }
                 }

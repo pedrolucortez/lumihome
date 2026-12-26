@@ -44,8 +44,8 @@ private val houseDomains = setOf("light", "switch", "climate", "fan", "cover", "
 @Composable
 fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () -> Unit,
                     onModule: (String) -> Unit, onAppSettings: () -> Unit, onBack: () -> Unit) {
-    if (module in setOf("cronometro", "calculadora")) {
-        LumiToolScreen(module, viewModel, onHome, onModule, onBack)
+    if (module == "calculadora") {
+        LumiToolScreen(viewModel, onHome, onModule, onBack)
         return
     }
     if (module == "timer") {
