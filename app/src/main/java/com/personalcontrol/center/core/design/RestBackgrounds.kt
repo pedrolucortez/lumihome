@@ -30,6 +30,18 @@ val RestBackground.drawableRes: Int
         RestBackground.LEMONS -> R.drawable.rest_lemons
         RestBackground.MEDITERRANEAN -> R.drawable.rest_mediterranean
         RestBackground.STONE_ARCHES -> R.drawable.rest_stone_arches
+        RestBackground.YOSEMITE -> R.drawable.rest_yosemite
+        RestBackground.MUSEUM_BATTLE -> R.drawable.rest_museum_battle
+        RestBackground.MUSEUM_SHEEP -> R.drawable.rest_museum_sheep
+        RestBackground.MUSEUM_RIVER -> R.drawable.rest_museum_river
+        RestBackground.MUSEUM_MOUNTAINS -> R.drawable.rest_museum_mountains
+        RestBackground.EUROPEANA_FLOWERS -> R.drawable.rest_europeana_flowers
+        RestBackground.GARGANTUA -> R.drawable.rest_gargantua
+        RestBackground.JAMES_LEAVES -> R.drawable.rest_james_leaves
+        RestBackground.GOLDEN_BRIDGE -> R.drawable.rest_golden_bridge
+        RestBackground.FUJI -> R.drawable.rest_fuji
+        RestBackground.NASA_NEBULA -> R.drawable.rest_nasa_nebula
+        RestBackground.OCEAN_LIGHT -> R.drawable.rest_ocean_light
     }
 
 val RestBackground.thumbnailRes: Int
@@ -59,4 +71,16 @@ val RestBackground.thumbnailRes: Int
         RestBackground.LEMONS -> R.drawable.thumb_rest_lemons
         RestBackground.MEDITERRANEAN -> R.drawable.thumb_rest_mediterranean
         RestBackground.STONE_ARCHES -> R.drawable.thumb_rest_stone_arches
+        RestBackground.YOSEMITE -> R.drawable.thumb_rest_yosemite
+        RestBackground.MUSEUM_BATTLE -> R.drawable.thumb_rest_museum_battle
+        RestBackground.MUSEUM_SHEEP -> R.drawable.thumb_rest_museum_sheep
+        RestBackground.MUSEUM_RIVER -> R.drawable.thumb_rest_museum_river
+        RestBackground.MUSEUM_MOUNTAINS -> R.drawable.thumb_rest_museum_mountains
+        RestBackground.EUROPEANA_FLOWERS -> R.drawable.thumb_rest_europeana_flowers
+        RestBackground.GARGANTUA -> R.drawable.thumb_rest_gargantua
+        RestBackground.JAMES_LEAVES -> R.drawable.thumb_rest_james_leaves
+        RestBackground.GOLDEN_BRIDGE -> R.drawable.thumb_rest_golden_bridge
+        RestBackground.FUJI -> R.drawable.thumb_rest_fuji
+        RestBackground.NASA_NEBULA -> R.drawable.thumb_rest_nasa_nebula
+        RestBackground.OCEAN_LIGHT -> R.drawable.thumb_rest_ocean_light
     }
