@@ -48,18 +48,18 @@ internal fun dialTarget(offset: Offset, limits: ClosedFloatingPointRange<Float>)
 
 /** Temperatura ajustada no ar, no centro de um arco em meia-lua que vai do mínimo ao máximo do aparelho. */
 @Composable
-internal fun ClimateDial(device: HomeEntity, ambient: Float?, vm: LumiHomeViewModel, modifier: Modifier) {
+internal fun ClimateDial(device: HomeEntity, ambient: Float?, vm: LumiHomeViewModel, modifier: Modifier, estimated: Boolean = false) {
     val targets by vm.climateTargets.collectAsStateWithLifecycle()
     val target = targets[device.id] ?: device.temperature
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        DialFace(device, target.takeIf { device.climateOn }, ambient, (maxHeight - 28.dp).coerceIn(48.dp, 84.dp)) {
+        DialFace(device, target.takeIf { device.climateOn }, ambient, estimated, (maxHeight - 28.dp).coerceIn(48.dp, 84.dp)) {
             if (it != target) vm.setTemperature(device, it)
         }
     }
 }
 
 @Composable
-private fun DialFace(device: HomeEntity, target: Float?, ambient: Float?, radius: Dp, onTarget: (Float) -> Unit) {
+private fun DialFace(device: HomeEntity, target: Float?, ambient: Float?, estimated: Boolean, radius: Dp, onTarget: (Float) -> Unit) {
     val ink = LocalCardStyle.current.ink
     val limits = device.targetLimits
     val span = limits.endInclusive - limits.start
@@ -128,7 +128,10 @@ private fun DialFace(device: HomeEntity, target: Float?, ambient: Float?, radius
         }
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             LumiLabel(degrees(limits.start), 11, ink.copy(alpha = .75f))
-            LumiLabel("Ambiente: ${degrees(ambient)}", 12, ink.copy(alpha = .9f), true)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                LumiLabel("Ambiente: ${degrees(ambient)}", 12, ink.copy(alpha = .9f), true)
+                if (estimated) LumiLabel("Estimado", 10, ink.copy(alpha = .75f))
+            }
             LumiLabel(degrees(limits.endInclusive), 11, ink.copy(alpha = .75f))
         }
     }

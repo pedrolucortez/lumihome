@@ -23,6 +23,7 @@ data class PomodoroState(
     val preset: PomodoroPreset = PomodoroPreset.FOCUS_25,
     val remainingSeconds: Int = 25 * 60,
     val isRunning: Boolean = false,
+    val endsAtMs: Long? = null,
     val durationSeconds: Int = preset.minutes * 60,
     val completedCount: Int = 0,
     val justFinished: Boolean = false,
@@ -33,7 +34,8 @@ data class PomodoroState(
     fun formatRemaining(): String {
         val m = (remainingSeconds / 60).coerceAtLeast(0)
         val s = (remainingSeconds % 60).coerceAtLeast(0)
-        return "%02d:%02d".format(m, s)
+        val h = m / 60
+        return if (h > 0) "%02d:%02d:%02d".format(h, m % 60, s) else "%02d:%02d".format(m, s)
     }
 
     fun suggestedLogHours(): Double = if (preset == PomodoroPreset.FOCUS_50) 1.0 else 0.5
@@ -59,6 +61,7 @@ class PomodoroController @Inject constructor(
                 remainingSeconds = preset.minutes * 60,
                 durationSeconds = preset.minutes * 60,
                 isRunning = false,
+                endsAtMs = null,
                 justFinished = false,
                 completedHoursToLog = null,
             )
@@ -70,7 +73,7 @@ class PomodoroController @Inject constructor(
 
     fun selectDuration(seconds: Int) {
         alarm.stop()
-        require(seconds in 1..10_800)
+        require(seconds in 1..86_399)
         tickJob?.cancel()
         tickJob = null
         _state.update {
@@ -79,6 +82,7 @@ class PomodoroController @Inject constructor(
                 durationSeconds = seconds,
                 remainingSeconds = seconds,
                 isRunning = false,
+                endsAtMs = null,
                 justFinished = false,
                 linkedIssueId = null,
                 linkedIssueSubject = null,
@@ -101,6 +105,7 @@ class PomodoroController @Inject constructor(
                 remainingSeconds = preset.minutes * 60,
                 durationSeconds = preset.minutes * 60,
                 isRunning = false,
+                endsAtMs = null,
                 justFinished = false,
                 linkedIssueId = issueId,
                 linkedIssueSubject = issueSubject,
@@ -126,12 +131,14 @@ class PomodoroController @Inject constructor(
         if (current.isRunning) {
             tickJob?.cancel()
             tickJob = null
-            _state.update { it.copy(isRunning = false) }
+            _state.update { it.copy(isRunning = false, endsAtMs = null) }
             return
         }
         val startSeconds = if (current.remainingSeconds <= 0) current.durationSeconds else current.remainingSeconds
+        val deadline = System.currentTimeMillis() + startSeconds * 1_000L
         _state.update {
             it.copy(
+                endsAtMs = deadline,
                 remainingSeconds = startSeconds,
                 isRunning = true,
                 justFinished = false,
@@ -145,12 +152,13 @@ class PomodoroController @Inject constructor(
                 var finishedNow = false
                 _state.update { s ->
                     if (!s.isRunning) return@update s
-                    val next = s.remainingSeconds - 1
+                    val next = (((s.endsAtMs ?: deadline) - System.currentTimeMillis() + 999L) / 1_000L).coerceAtLeast(0L).toInt()
                     if (next <= 0) {
                         finishedNow = true
                         val isFocus = s.preset != PomodoroPreset.BREAK_5
                         s.copy(
                             remainingSeconds = 0,
+                            endsAtMs = null,
                             isRunning = false,
                             completedCount = s.completedCount + if (isFocus) 1 else 0,
                             justFinished = true,
@@ -180,6 +188,7 @@ class PomodoroController @Inject constructor(
             it.copy(
                 remainingSeconds = it.durationSeconds,
                 isRunning = false,
+                endsAtMs = null,
                 justFinished = false,
                 completedHoursToLog = null,
             )

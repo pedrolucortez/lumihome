@@ -31,12 +31,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.Text
 import kotlinx.coroutines.delay
+import com.personalcontrol.center.core.design.LocalAnimationsEnabled
+import com.personalcontrol.center.core.design.LocalReducedMotion
 
 private val toolShape = RoundedCornerShape(16.dp)
 private val toolEdge = Color.White.copy(alpha = .16f)
 
 @Composable
-internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = Modifier) {
+internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = Modifier, color: Color = LumiText) {
     val state by tools.stopwatch.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
     LaunchedEffect(state.startedAt) {
@@ -46,9 +48,11 @@ internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = M
             now = android.os.SystemClock.elapsedRealtime()
         }
     }
-    Text(formatStopwatch(state.elapsed(now)), modifier, color = LumiText,
-        fontFamily = FontFamily.Monospace, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-        maxLines = 1)
+    val motion = LocalAnimationsEnabled.current && !LocalReducedMotion.current
+    Box(modifier) {
+        CountdownDigits(formatStopwatch(state.elapsed(now)), motion, color, FontFamily.Monospace,
+            fontSize = 26.sp, digitWidth = 16.dp, digitHeight = 34.dp)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -56,7 +60,10 @@ internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = M
 internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier) {
     val state by tools.stopwatch.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    Box(modifier.clip(toolShape).background(LumiSurface).border(1.dp, toolEdge, toolShape)
+    val runningOrange = Color(0xFFFFAB19)
+    val runningInk = Color(0xFF231600)
+    val ink = if (state.running) runningInk else LumiText
+    Box(modifier.clip(toolShape).background(if (state.running) runningOrange else LumiSurface).border(1.dp, toolEdge, toolShape)
         .combinedClickable(
             onClickLabel = if (state.running) "Pausar cronômetro" else "Iniciar cronômetro",
             onLongClickLabel = "Zerar cronômetro",
@@ -68,12 +75,12 @@ internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier) {
                 }
             },
         ).padding(10.dp)) {
-        LumiLabel("Cronômetro", 13, LumiText, true)
-        StopwatchDisplay(tools, Modifier.align(Alignment.Center))
+        LumiLabel("Cronômetro", 13, ink, true)
+        StopwatchDisplay(tools, Modifier.align(Alignment.Center), ink)
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(LumiText.copy(alpha = .07f)).border(1.dp, toolEdge, RoundedCornerShape(20.dp))
+            .background(ink.copy(alpha = .07f)).border(1.dp, ink.copy(alpha = .16f), RoundedCornerShape(20.dp))
             .padding(7.dp), contentAlignment = Alignment.Center) {
-            LumiLabel(if (state.running) "Ⅱ  Pausar" else "▷  Iniciar", 12, LumiText.copy(alpha = .72f), true)
+            LumiLabel(if (state.running) "Ⅱ  Pausar" else "▷  Iniciar", 12, ink.copy(alpha = .85f), true)
         }
     }
 }

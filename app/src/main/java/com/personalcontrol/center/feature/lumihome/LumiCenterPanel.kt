@@ -56,7 +56,7 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
     val sensor = remember(connection.entities, room) {
         connection.entities.firstOrNull {
             it.domain == "sensor" && normalized(it.name + " " + it.id).contains(normalized(room)) &&
-                it.attributes["device_class"]?.jsonPrimitive?.content == "temperature" && it.available
+                it.attributes["device_class"]?.jsonPrimitive?.content == "temperature" && it.available && it.state.toFloatOrNull() != null
         }
     }
     val widgets = remember(connection.entities, config) {
@@ -81,7 +81,7 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                     Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth().weight(2.05f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             StyledCard(config, "ambiente") {
-                                RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, roomDevices, vm, Modifier.weight(2f).fillMaxHeight(),
+                                RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, weather?.tempC, roomDevices, vm, Modifier.weight(2f).fillMaxHeight(),
                                     previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
                                     next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
                             }
@@ -114,7 +114,7 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         StyledCard(config, "ambiente") {
-                            RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, roomDevices, vm, Modifier.fillMaxWidth().height(190.dp),
+                            RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, weather?.tempC, roomDevices, vm, Modifier.fillMaxWidth().height(190.dp),
                                 previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
                                 next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
                         }
@@ -157,7 +157,7 @@ internal fun deviceIcon(entity: HomeEntity): ImageVector = when (entity.domain) 
 }
 
 @Composable
-private fun RoomOverview(room: String, page: Int, pages: Int, temperature: String?, devices: List<HomeEntity>, vm: LumiHomeViewModel,
+private fun RoomOverview(room: String, page: Int, pages: Int, temperature: String?, outsideTemperature: Int?, devices: List<HomeEntity>, vm: LumiHomeViewModel,
                          modifier: Modifier, previous: () -> Unit, next: () -> Unit, open: () -> Unit) {
     val style = LocalCardStyle.current
     val ink = style.ink
@@ -165,6 +165,7 @@ private fun RoomOverview(room: String, page: Int, pages: Int, temperature: Strin
         list.firstOrNull { it.available && it.ambient != null } ?: list.firstOrNull { it.available }
     }
     val measured = temperature?.toFloatOrNull()
+    val estimated = if (room in setOf("Cozinha", "Sala") && measured == null && climate?.ambient == null) outsideTemperature else null
     Box(modifier.panelCard(style.background).panelSwipe(previous, next)) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -174,12 +175,16 @@ private fun RoomOverview(room: String, page: Int, pages: Int, temperature: Strin
                 }
                 // O arco usa também a altura do título, que fica livre no centro.
                 if (climate != null) key(climate.id) {
-                    ClimateDial(climate, measured?.toInt()?.toFloat() ?: climate.ambient, vm,
+                    ClimateDial(climate, measured ?: climate.ambient ?: estimated?.toFloat(), vm, estimated = estimated != null, modifier =
                         Modifier.align(Alignment.Center).fillMaxHeight())
                 } else Column(Modifier.align(Alignment.Center).clickable(onClick = open),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    LumiLabel(degrees(measured?.toInt()?.toFloat()), 40, ink, true)
-                    LumiLabel(if (measured != null) "Sensor ambiente" else "Sensor indisponível", 11, ink.copy(alpha = .8f))
+                    LumiLabel(degrees(measured ?: estimated?.toFloat()), 40, ink, true)
+                    LumiLabel(when {
+                        measured != null -> "Sensor ambiente"
+                        estimated != null -> "Estimado"
+                        else -> "Sensor indisponível"
+                    }, 11, ink.copy(alpha = .8f))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
