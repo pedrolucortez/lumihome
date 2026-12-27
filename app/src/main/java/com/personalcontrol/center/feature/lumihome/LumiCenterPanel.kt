@@ -73,7 +73,7 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
             val landscape = maxWidth >= 600.dp && maxHeight >= 260.dp
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart))
+                    WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = true)
                     HomeTabs("painel", onPanel = {}, onTimer = { onModule("timer") }, onMusic = { onModule("musica") }, onHome = onHome)
                     SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
                 }

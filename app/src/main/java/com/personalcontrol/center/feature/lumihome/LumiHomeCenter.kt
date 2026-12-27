@@ -57,20 +57,18 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (wide) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart))
+                        WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = false)
                         HomeTabs("inicio", { onModule("painel") }, { onModule("timer") }, { onModule("musica") })
                         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            HomeClockPill()
                             SettingsAction { onModule("config") }
                         }
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        WeatherPill(weather, { onModule("clima") })
+                        WeatherPill(weather, { onModule("clima") }, showRange = false)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            HomeClockPill()
                             SettingsAction { onModule("config") }
                         }
                     }
@@ -124,7 +122,7 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
 }
 
 @Composable
-private fun HomeClockPill() {
+internal fun HomeClockPill() {
     val now = currentTime()
     val time = remember(now) { SimpleDateFormat("HH:mm", localeBr).format(Date(now)) }
     Row(Modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
@@ -192,13 +190,19 @@ internal fun weatherIcon(weather: WeatherSnapshot?): ImageVector = when (weather
 }
 
 @Composable
-internal fun WeatherPill(weather: WeatherSnapshot?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun WeatherPill(weather: WeatherSnapshot?, onClick: () -> Unit, modifier: Modifier = Modifier, showRange: Boolean = false) {
     Row(modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
         .clickable(onClick = onClick).height(36.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(weatherIcon(weather), "Clima", Modifier.size(18.dp), tint = LocalCardStyle.current.accent)
         LumiLabel(weather?.let { "${it.tempC}°" } ?: "Clima", 14, LumiText, true)
-        if (weather != null) LumiLabel("· Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, LumiText)
+        if (showRange) {
+            if (weather != null) LumiLabel("· Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, LumiText)
+        } else {
+            val now = currentTime()
+            val time = remember(now) { SimpleDateFormat("HH:mm", localeBr).format(Date(now)) }
+            LumiLabel("· $time", 11, LumiText)
+        }
     }
 }
 

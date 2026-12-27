@@ -82,7 +82,7 @@ internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         Column(Modifier.fillMaxSize().padding(12.dp)) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart))
+                WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = false)
                 HomeTabs("musica", onPanel = { onModule("painel") }, onTimer = { onModule("timer") }, onMusic = {}, onHome = onHome)
                 SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
             }
