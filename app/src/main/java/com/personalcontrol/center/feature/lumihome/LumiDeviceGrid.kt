@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,20 +50,21 @@ internal fun LumiDeviceGrid(
                 }
                 val shape = RoundedCornerShape(18.dp)
                 val lightSurface = active && entity.available
-                val ink = if (lightSurface) Color(0xFF15201E) else Color.White
+                val style = LocalCardStyle.current
+                val ink = if (lightSurface) style.activeInk else style.ink
                 Box(Modifier.fillMaxWidth().height(112.dp).clip(shape)
-                    .background(if (lightSurface) Color.White.copy(alpha = .88f) else Color(0xFF101918).copy(alpha = .72f))
+                    .background(if (lightSurface) style.activeBackground else style.background)
                     .border(1.dp, Color.White.copy(alpha = .25f), shape)
                     .clickable { selectedId = entity.id }.padding(12.dp)) {
                     Icon(icon, null, Modifier.size(22.dp).align(Alignment.TopStart),
-                        tint = if (lightSurface) Color(0xFFB56800) else Color.White)
+                        tint = if (!lightSurface) ink else if (style.light) Color(0xFFFFAB19) else Color(0xFFB56800))
                     Column(Modifier.align(Alignment.BottomStart).padding(end = 34.dp)) {
                         LumiLabel(entity.name, 15, ink, bold = true)
                         LumiLabel(if (!entity.available) "Indisponível" else if (active) "Ligado" else "Desligado",
                             11, ink.copy(alpha = .78f))
                     }
                     Box(Modifier.align(Alignment.BottomEnd).size(34.dp).clip(CircleShape)
-                        .background(if (lightSurface) Color.Black.copy(alpha = .10f) else Color.White.copy(alpha = .10f))
+                        .background(ink.copy(alpha = .10f))
                         .clickable(enabled = entity.available) {
                             when (entity.domain) {
                                 "cover" -> vm.command("cover", if (active) "close_cover" else "open_cover", entity.id)
@@ -81,7 +81,7 @@ internal fun LumiDeviceGrid(
     }
     val selected = entities.firstOrNull { it.id == selectedId }
     if (selected != null) {
-        AlertDialog(onDismissRequest = { selectedId = null },
+        LumiAlertDialog(onDismissRequest = { selectedId = null },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { details(selected) } },
             confirmButton = { LumiChip("Fechar", true) { selectedId = null } })
     }

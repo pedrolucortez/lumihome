@@ -46,7 +46,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 
-private val musicGlass = Color(0xFF132421).copy(alpha = .8f)
 private val musicPill = RoundedCornerShape(50)
 
 @Composable
@@ -93,9 +92,9 @@ internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
                     Icon(Icons.Rounded.MusicNote, "Abrir Spotify", Modifier.size(20.dp), tint = Color.White)
                 }
                 Box {
-                    Box(Modifier.clip(musicPill).background(musicGlass).border(1.dp, Color.White.copy(alpha = .2f), musicPill)
+                    Box(Modifier.clip(musicPill).background(LumiSurface).border(1.dp, Color.White.copy(alpha = .2f), musicPill)
                         .clickable { sourceMenu = true }.padding(horizontal = 12.dp, vertical = 5.dp)) {
-                        LumiLabel(player?.name ?: playback?.deviceName?.let { "Spotify · $it" } ?: "Spotify", 11, Color.White)
+                        LumiLabel(player?.name ?: playback?.deviceName?.let { "Spotify · $it" } ?: "Spotify", 11, LumiText)
                     }
                     DropdownMenu(sourceMenu, { sourceMenu = false }) {
                         DropdownMenuItem(text = { Text("Spotify") }, onClick = { selected = null; sourceMenu = false })
@@ -111,7 +110,7 @@ internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
                     }
                     DropdownMenu(volumeMenu, { volumeMenu = false }) {
                         Column(Modifier.width(200.dp).padding(horizontal = 12.dp)) {
-                            LumiLabel("Volume do aparelho", 12)
+                            LumiLabel("Volume do aparelho", 12, Color.White)
                             Slider(volume, { volume = it }, onValueChangeFinished = {
                                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, volume.toInt(), 0)
                             }, valueRange = 0f..maxVolume.toFloat())
@@ -122,11 +121,11 @@ internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val artSize = (maxHeight * .55f).coerceIn(64.dp, 180.dp)
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(artSize).clip(RoundedCornerShape(10.dp)).background(musicGlass),
+                    Box(Modifier.size(artSize).clip(RoundedCornerShape(10.dp)).background(LumiSurface),
                         contentAlignment = Alignment.Center) {
                         val art = playback?.albumArtUrl?.takeIf { player == null }
                         if (!art.isNullOrBlank()) AsyncImage(art, "Capa do álbum", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        else Icon(Icons.Rounded.MusicNote, null, Modifier.size(34.dp), tint = Color.White)
+                        else Icon(Icons.Rounded.MusicNote, null, Modifier.size(34.dp), tint = LumiText)
                     }
                     Text(title ?: "Sem reprodução", color = Color.White, fontFamily = UrbanistFamily,
                         fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -208,8 +207,8 @@ private fun MusicSeekBar(value: Float, enabled: Boolean, onChange: (Float) -> Un
 @Composable
 private fun MusicControl(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, primary: Boolean = false, action: () -> Unit) {
     Box(Modifier.size(if (primary) 42.dp else 36.dp).clip(CircleShape)
-        .background(if (primary) Color.White else musicGlass).clickable(onClick = action), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(if (primary) 24.dp else 20.dp), tint = if (primary) Color(0xFF132421) else Color.White)
+        .background(if (primary) LumiText else LumiSurface).clickable(onClick = action), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(if (primary) 24.dp else 20.dp), tint = if (primary) LocalCardStyle.current.activeInk else LumiText)
     }
 }
 

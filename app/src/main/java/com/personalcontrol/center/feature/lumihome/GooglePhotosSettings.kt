@@ -43,9 +43,9 @@ internal fun GooglePhotosSettings(repo: GooglePhotosRepository) {
         if (!state.connected && state.code == null) {
             LumiLabel("No Google Cloud, ative a Photos Ambient API e crie um cliente OAuth do tipo TVs and Limited Input devices.", 13, LumiMuted)
             LumiChip("Abrir Google Cloud") { open("https://console.cloud.google.com/apis/credentials") }
-            OutlinedTextField(id, { id = it }, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(colors = lumiFieldColors(), value = id, onValueChange = { id = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text("ID do cliente OAuth") }, singleLine = true)
-            OutlinedTextField(secret, { secret = it }, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(colors = lumiFieldColors(), value = secret, onValueChange = { secret = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text("Chave do cliente OAuth") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation())
             LumiChip("Conectar Google Fotos", true) {
@@ -55,7 +55,7 @@ internal fun GooglePhotosSettings(repo: GooglePhotosRepository) {
         }
         if (state.code != null) {
             LumiLabel("Em outro dispositivo, abra o link e informe o código.", 14)
-            SelectionContainer { LumiLabel(state.code.orEmpty(), 28, Color.White, true) }
+            SelectionContainer { LumiLabel(state.code.orEmpty(), 28, bold = true) }
             state.verificationUrl?.let { url -> LumiChip("Abrir autorização", true) { open(url) } }
             LumiLabel("Aguardando autorização do Google…", 13, LumiMuted)
             LumiChip("Cancelar") { repo.cancelAuthorization() }
@@ -70,7 +70,7 @@ internal fun GooglePhotosSettings(repo: GooglePhotosRepository) {
             LumiChip("Desconectar") { repo.disconnect() }
         }
         if (state.busy) LumiLabel("Conectando…", 13, LumiMuted)
-        state.error?.let { LumiLabel(it, 13, Color(0xFFFFB49E)) }
-        if (openError) LumiLabel("Não foi possível abrir o navegador.", 13, Color(0xFFFFB49E))
+        state.error?.let { LumiLabel(it, 13, LumiError) }
+        if (openError) LumiLabel("Não foi possível abrir o navegador.", 13, LumiError)
     }
 }

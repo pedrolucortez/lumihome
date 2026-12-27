@@ -42,14 +42,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal val LumiBg = Color.Black
-internal val LumiSurface = Color(0xFF181B25)
-internal val LumiCard = Color(0xFF1C1F29)
-internal val LumiBorder = Color(0xFF32343F)
-internal val LumiPrimary = Color(0xFFADC6FF)
-internal val LumiInk = Color(0xFF002E6A)
-internal val LumiText = Color(0xFFE0E2EF)
-internal val LumiMuted = Color(0xFFC9C4D8)
 
 internal val rooms = listOf("Sala", "Quarto", "Cozinha", "Escritório")
 internal val roomImages = listOf(R.drawable.lumi_room_1, R.drawable.lumi_room_2, R.drawable.lumi_room_3, R.drawable.lumi_room_4)

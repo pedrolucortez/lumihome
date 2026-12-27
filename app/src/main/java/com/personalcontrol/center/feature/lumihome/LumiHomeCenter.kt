@@ -40,7 +40,6 @@ import java.util.Locale
 
 private val glass = Color(0xFF101918)
 private val edge = Color.White.copy(alpha = .25f)
-private val amber = Color(0xFFFFAB19)
 private val localeBr = Locale.forLanguageTag("pt-BR")
 private val cardShape = RoundedCornerShape(18.dp)
 private val pill = RoundedCornerShape(50)
@@ -48,6 +47,7 @@ private val pill = RoundedCornerShape(50)
 @Composable
 fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onWork: () -> Unit) {
     LiveHome(viewModel)
+    val config by viewModel.config.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -82,13 +82,15 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                     Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline,
-                                Modifier.weight(1f).fillMaxHeight(), onWork, amber)
+                                Modifier.weight(1f).fillMaxHeight(), onWork, accent = true)
                             ImageTile(R.drawable.lumi_home_casa, "Casa", Icons.Rounded.Home,
                                 Modifier.weight(1f).fillMaxHeight(), { onModule("casa") })
                             LumiAgendaPreview(snapshot, Modifier.weight(2f).fillMaxHeight(), viewModel::createReminder) { onModule("agenda") }
                         }
                         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            WeatherTile(weather, Modifier.weight(2f).fillMaxHeight()) { onModule("clima") }
+                            StyledCard(config, "clima") {
+                                WeatherTile(weather, "clima" !in config.panelCardOverrides, Modifier.weight(2f).fillMaxHeight()) { onModule("clima") }
+                            }
                             StopwatchTile(viewModel.tools, Modifier.weight(1f).fillMaxHeight())
                             CalculatorTile(Modifier.weight(1f).fillMaxHeight()) { onModule("calculadora") }
                         }
@@ -98,12 +100,14 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline,
-                                Modifier.weight(1f).height(112.dp), onWork, amber)
+                                Modifier.weight(1f).height(112.dp), onWork, accent = true)
                             ImageTile(R.drawable.lumi_home_casa, "Casa", Icons.Rounded.Home,
                                 Modifier.weight(1f).height(112.dp), { onModule("casa") })
                         }
                         LumiAgendaPreview(snapshot, Modifier.fillMaxWidth().height(200.dp), viewModel::createReminder) { onModule("agenda") }
-                        WeatherTile(weather, Modifier.fillMaxWidth().height(120.dp)) { onModule("clima") }
+                        StyledCard(config, "clima") {
+                            WeatherTile(weather, "clima" !in config.panelCardOverrides, Modifier.fillMaxWidth().height(120.dp)) { onModule("clima") }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             StopwatchTile(viewModel.tools, Modifier.weight(1f).height(112.dp))
                             CalculatorTile(Modifier.weight(1f).height(112.dp)) { onModule("calculadora") }
@@ -114,8 +118,7 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
             }
         }
         message?.let {
-            Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(cardShape).background(glass)
-                .clickable { viewModel.clearMessage() }.padding(12.dp)) { LumiLabel(it) }
+            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { viewModel.clearMessage() }
         }
     }
 }
@@ -124,18 +127,19 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
 private fun HomeClockPill() {
     val now = currentTime()
     val time = remember(now) { SimpleDateFormat("HH:mm", localeBr).format(Date(now)) }
-    Row(Modifier.clip(pill).background(glass.copy(alpha = .75f)).border(1.dp, edge, pill)
+    Row(Modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
         .height(36.dp).padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(Icons.Rounded.Schedule, "Hora local", Modifier.size(15.dp), tint = Color.White)
-        LumiLabel(time, 13, Color.White, true)
+        Icon(Icons.Rounded.Schedule, "Hora local", Modifier.size(15.dp), tint = LumiText)
+        LumiLabel(time, 13, LumiText, true)
     }
 }
 
 @Composable
 internal fun HomeTabs(selected: String, onPanel: () -> Unit, onTimer: () -> Unit, onMusic: () -> Unit, onHome: () -> Unit = {}) {
     val animations = LocalAnimationsEnabled.current
-    Row(Modifier.height(40.dp).clip(pill).background(glass.copy(alpha = .75f))
+    val style = LocalCardStyle.current
+    Row(Modifier.height(40.dp).clip(pill).background(LumiSurface)
         .border(1.dp, edge, pill).padding(3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf(
@@ -144,11 +148,11 @@ internal fun HomeTabs(selected: String, onPanel: () -> Unit, onTimer: () -> Unit
         ).forEach { (id, label, action) ->
             val selectedTab = selected == id
             val background by animateColorAsState(
-                if (selectedTab) Color.White else Color.Transparent,
+                if (selectedTab) style.ink else style.ink.copy(alpha = 0f),
                 tween(if (animations) 160 else 0), label = "Fundo da aba",
             )
             val foreground by animateColorAsState(
-                if (selectedTab) glass else Color.White,
+                if (selectedTab) style.activeInk else style.ink,
                 tween(if (animations) 160 else 0), label = "Texto da aba",
             )
             Box(Modifier.width(68.dp).fillMaxHeight().clip(pill).background(background)
@@ -162,19 +166,19 @@ internal fun HomeTabs(selected: String, onPanel: () -> Unit, onTimer: () -> Unit
 
 @Composable
 internal fun BackAction(modifier: Modifier = Modifier, onBack: () -> Unit) {
-    Row(modifier.clip(pill).background(glass.copy(alpha = .75f)).border(1.dp, edge, pill)
+    Row(modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
         .clickable(onClick = onBack).height(36.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(Icons.Rounded.ArrowBack, "Voltar", Modifier.size(18.dp), tint = Color.White)
-        LumiLabel("Voltar", 13, Color.White, true)
+        Icon(Icons.Rounded.ArrowBack, "Voltar", Modifier.size(18.dp), tint = LumiText)
+        LumiLabel("Voltar", 13, LumiText, true)
     }
 }
 
 @Composable
 internal fun SettingsAction(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.size(36.dp).clip(CircleShape).background(glass.copy(alpha = .75f)).border(1.dp, edge, CircleShape)
+    Box(modifier.size(36.dp).clip(CircleShape).background(LumiSurface).border(1.dp, edge, CircleShape)
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Settings, "Configurações", Modifier.size(20.dp), tint = Color.White)
+        Icon(Icons.Rounded.Settings, "Configurações", Modifier.size(20.dp), tint = LumiText)
     }
 }
 
@@ -189,42 +193,47 @@ internal fun weatherIcon(weather: WeatherSnapshot?): ImageVector = when (weather
 
 @Composable
 internal fun WeatherPill(weather: WeatherSnapshot?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.clip(pill).background(glass.copy(alpha = .65f)).border(1.dp, edge, pill)
+    Row(modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
         .clickable(onClick = onClick).height(36.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(weatherIcon(weather), "Clima", Modifier.size(18.dp), tint = amber)
-        LumiLabel(weather?.let { "${it.tempC}°" } ?: "Clima", 14, Color.White, true)
-        if (weather != null) LumiLabel("· Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, Color.White)
+        Icon(weatherIcon(weather), "Clima", Modifier.size(18.dp), tint = LocalCardStyle.current.accent)
+        LumiLabel(weather?.let { "${it.tempC}°" } ?: "Clima", 14, LumiText, true)
+        if (weather != null) LumiLabel("· Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, LumiText)
     }
 }
 
 @Composable
-private fun ImageTile(res: Int, label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit, tint: Color = Color.White) {
+private fun ImageTile(res: Int, label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit, accent: Boolean = false) {
+    // A foto cobre o card, então a cor escolhida vai no fundo do nome.
+    val style = LocalCardStyle.current
     Box(modifier.clip(cardShape).background(glass).border(1.dp, edge, cardShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
         Image(painterResource(res), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .48f)))
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Icon(icon, null, Modifier.size(30.dp), tint = tint)
-            LumiLabel(label, 12, Color.White)
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .3f)))
+        Column(Modifier.clip(RoundedCornerShape(14.dp)).background(style.background).padding(horizontal = 14.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(icon, null, Modifier.size(26.dp), tint = if (accent) style.accent else style.ink)
+            LumiLabel(label, 13, style.ink, true)
         }
     }
 }
 
 @Composable
-private fun WeatherTile(weather: WeatherSnapshot?, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.clip(cardShape).background(glass).border(1.dp, edge, cardShape).clickable(onClick = onClick)) {
-        WeatherWidgetBackdrop(weather)
+private fun WeatherTile(weather: WeatherSnapshot?, picture: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val style = LocalCardStyle.current
+    val ink = if (picture) Color.White else style.ink
+    Box(modifier.clip(cardShape).background(style.background).border(1.dp, edge, cardShape).clickable(onClick = onClick)) {
+        if (picture) WeatherWidgetBackdrop(weather)
         Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
-                LumiLabel(weather?.city ?: "Local", 12, Color.White)
-                LumiLabel(weather?.let { "${it.tempC}°" } ?: "—", 40, Color.White, true)
+                LumiLabel(weather?.city ?: "Local", 12, ink)
+                LumiLabel(weather?.let { "${it.tempC}°" } ?: "—", 40, ink, true)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Icon(weatherIcon(weather), null, Modifier.size(30.dp), tint = amber)
-                LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 12, Color.White)
-                if (weather != null) LumiLabel("Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, Color.White)
+                Icon(weatherIcon(weather), null, Modifier.size(30.dp), tint = if (picture) Color(0xFFFFAB19) else style.accent)
+                LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 12, ink)
+                if (weather != null) LumiLabel("Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, ink)
             }
         }
     }

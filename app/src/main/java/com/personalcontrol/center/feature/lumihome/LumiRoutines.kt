@@ -9,7 +9,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -44,7 +43,7 @@ internal fun LumiRoutines(vm: LumiHomeViewModel) {
             val completed = "$profile:${routine.id}" in done
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LumiCard).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Box(Modifier.size(30.dp).clip(CircleShape).background(if (completed) LumiPrimary else LumiSurface)
+                Box(Modifier.size(30.dp).clip(CircleShape).background(if (completed) LumiPrimary else LumiCard)
                     .clickable { vm.toggleRoutine(profile, routine.id) }, contentAlignment = Alignment.Center) {
                     if (completed) Icon(Icons.Rounded.Check, "Concluída", Modifier.size(18.dp), tint = LumiInk)
                 }
@@ -52,7 +51,7 @@ internal fun LumiRoutines(vm: LumiHomeViewModel) {
                     LumiLabel(routine.name, 15, bold = true)
                     if (routine.time.isNotBlank()) LumiLabel(routine.time, 12, LumiMuted)
                 }
-                Box(Modifier.size(30.dp).clip(CircleShape).background(LumiSurface)
+                Box(Modifier.size(30.dp).clip(CircleShape).background(LumiCard)
                     .clickable { editing = routine; editorOpen = true }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Edit, "Editar rotina", Modifier.size(16.dp), tint = LumiMuted)
                 }
@@ -65,7 +64,7 @@ internal fun LumiRoutines(vm: LumiHomeViewModel) {
         var time by remember(current) { mutableStateOf(current?.time.orEmpty()) }
         var error by remember(current) { mutableStateOf<String?>(null) }
         var confirmDelete by remember(current) { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { editorOpen = false },
+        LumiAlertDialog(onDismissRequest = { editorOpen = false },
             title = { Text(if (current == null) "Criar rotina · $profile" else "Editar rotina · $profile") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -85,7 +84,7 @@ internal fun LumiRoutines(vm: LumiHomeViewModel) {
                     LumiChip("Cancelar") { editorOpen = false }
                 }
             })
-        if (confirmDelete && current != null) AlertDialog(
+        if (confirmDelete && current != null) LumiAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Excluir rotina?") },
             text = { Text(current.name) },

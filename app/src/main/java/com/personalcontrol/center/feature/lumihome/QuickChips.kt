@@ -123,7 +123,7 @@ private fun ChipEditor(chip: QuickChip, exists: Boolean, connection: HomeConnect
     val entities = remember(connection.entities.size, query) {
         entitiesForChip(connection.entities, query, chip.actions.keys)
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    DialogStyle { Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LazyColumn(Modifier.fillMaxSize().background(LumiBg).imePadding().padding(horizontal = 16.dp),
             contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item {
@@ -197,7 +197,7 @@ private fun ChipEditor(chip: QuickChip, exists: Boolean, connection: HomeConnect
                 }
             }
         }
-    }
+    } }
 }
 
 internal fun entitiesForChip(all: List<HomeEntity>, query: String, chosen: Set<String>): List<HomeEntity> {

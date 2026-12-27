@@ -1,0 +1,230 @@
+package com.personalcontrol.center.feature.lumihome
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personalcontrol.center.core.datastore.BrightnessMode
+import com.personalcontrol.center.core.datastore.IdleTimeout
+import com.personalcontrol.center.core.datastore.RestBackground
+import com.personalcontrol.center.core.datastore.RestChangeInterval
+import com.personalcontrol.center.core.datastore.RestDisplayMode
+import com.personalcontrol.center.core.datastore.UserPreferences
+import com.personalcontrol.center.core.design.thumbnailRes
+import com.personalcontrol.center.feature.settings.SettingsViewModel
+
+/** Seções das configurações. O [id] pode ser aberto direto pela rota "config:id". */
+internal enum class SettingsSection(
+    val id: String, val group: String, val title: String, val detail: String, val icon: ImageVector,
+) {
+    CARDS("cards", "Painel", "Cor dos cards", "Cor e opacidade dos cards e botões em todas as telas.", Icons.Rounded.Palette),
+    WIDGETS("widgets", "Painel", "Widgets", "O que aparece nos quatro cards de baixo do Painel.", Icons.Rounded.Dashboard),
+    WALLPAPER("fundo", "Painel", "Papel de parede", "Fundo de todas as telas do Lumi Home.", Icons.Rounded.Wallpaper),
+    SCREEN("tela", "Aparelho", "Tela e brilho", "Brilho, energia e animações.", Icons.Rounded.BrightnessMedium),
+    REST("descanso", "Aparelho", "Modo descanso", "Quando a tela descansa e o que ela mostra.", Icons.Rounded.Bedtime),
+    CONNECTIONS("conexoes", "Casa", "Conexões", "Home Assistant e Samsung SmartThings.", Icons.Rounded.Link),
+    ROOMS("ambientes", "Casa", "Ambientes", "Dispositivos que pertencem a cada ambiente.", Icons.Rounded.MeetingRoom),
+    PHOTOS("fotos", "Mais", "Google Fotos", "Álbuns exibidos no Lumi Home.", Icons.Rounded.PhotoLibrary),
+    APP("aplicativo", "Mais", "Aplicativo", "Trabalho, integrações, sons e sincronização.", Icons.Rounded.Settings);
+
+    companion object {
+        fun from(id: String) = entries.firstOrNull { it.id == id } ?: CARDS
+    }
+}
+
+@Composable
+internal fun LumiSettings(initial: String, vm: LumiHomeViewModel, onAppSettings: () -> Unit, modifier: Modifier) {
+    var section by rememberSaveable(initial) { mutableStateOf(SettingsSection.from(initial)) }
+    BoxWithConstraints(modifier) {
+        if (maxWidth >= 560.dp) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.width(188.dp).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(LumiSurface)
+                .border(1.dp, LumiBorder, RoundedCornerShape(20.dp)).verticalScroll(rememberScrollState()).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSection.entries.groupBy { it.group }.forEach { (group, items) ->
+                    LumiLabel(group, 11, LumiMuted, modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp))
+                    items.forEach { SectionRow(it, it == section) { section = it } }
+                }
+            }
+            SectionContent(section, vm, onAppSettings, Modifier.weight(1f).fillMaxHeight())
+        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsSection.entries.forEach { LumiChip(it.title, it == section, it.icon) { section = it } }
+            }
+            SectionContent(section, vm, onAppSettings, Modifier.fillMaxWidth().weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SectionRow(section: SettingsSection, selected: Boolean, onClick: () -> Unit) {
+    val ink = if (selected) LumiInk else LumiText
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(if (selected) LumiPrimary else Color.Transparent)
+        .selectable(selected, role = Role.Tab, onClick = onClick).heightIn(min = 44.dp).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Icon(section.icon, null, Modifier.size(18.dp), tint = if (selected) LumiInk else LumiPrimary)
+        LumiLabel(section.title, 13, ink, true)
+    }
+}
+
+@Composable
+private fun SectionContent(section: SettingsSection, vm: LumiHomeViewModel, onAppSettings: () -> Unit, modifier: Modifier) {
+    // Cada seção começa do topo.
+    key(section) {
+        Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(LumiSurface)
+                .padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LumiLabel(section.title, 16, bold = true)
+                LumiLabel(section.detail, 12, LumiMuted, modifier = Modifier.weight(1f, fill = false))
+            }
+            when (section) {
+                SettingsSection.CARDS -> PanelCardSettings(vm)
+                SettingsSection.WIDGETS -> { LiveHome(vm); PanelWidgetSettings(vm) }
+                SettingsSection.WALLPAPER -> PanelWallpaperSettings(vm)
+                SettingsSection.SCREEN -> ScreenSettings()
+                SettingsSection.REST -> RestSettings()
+                SettingsSection.CONNECTIONS -> { LiveHome(vm); HomeConnectionSettings(vm); SmartThingsSettings(vm) }
+                SettingsSection.ROOMS -> { LiveHome(vm); RoomDeviceSettings(vm) }
+                SettingsSection.PHOTOS -> GooglePhotosSettings(vm.googlePhotos)
+                SettingsSection.APP -> LumiPanel {
+                    LumiLabel("As opções do painel de trabalho ficam em uma tela separada.", 13, LumiMuted)
+                    LumiChip("Abrir configurações do aplicativo", true, Icons.Rounded.Settings, onAppSettings)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberPreferences(settings: SettingsViewModel): UserPreferences {
+    val state by settings.uiState.collectAsStateWithLifecycle()
+    return state.preferences
+}
+
+@Composable
+private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .toggleable(checked, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            LumiLabel(title, 14, bold = true)
+            LumiLabel(detail, 12, LumiMuted)
+        }
+        Switch(checked, null, colors = SwitchDefaults.colors(checkedTrackColor = LumiPrimary, checkedThumbColor = LumiInk,
+            uncheckedTrackColor = LumiCard, uncheckedThumbColor = LumiMuted, uncheckedBorderColor = LumiBorder))
+    }
+}
+
+@Composable
+private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { option -> LumiChip(label(option), option == selected) { onSelect(option) } }
+    }
+}
+
+@Composable
+private fun ScreenSettings(settings: SettingsViewModel = hiltViewModel()) {
+    val prefs = rememberPreferences(settings)
+    LumiPanel {
+        LumiLabel("Brilho", 16, bold = true)
+        LumiLabel("Vale só para o aplicativo, sem mudar o brilho do aparelho.", 12, LumiMuted)
+        ChoiceRow(BrightnessMode.entries, prefs.brightnessMode, { it.label }) { settings.setBrightnessMode(it) }
+        if (prefs.brightnessMode == BrightnessMode.MANUAL) Slider(prefs.manualBrightness, { settings.setManualBrightness(it) },
+            valueRange = .05f..1f, colors = SliderDefaults.colors(thumbColor = LumiPrimary,
+                activeTrackColor = LumiPrimary, inactiveTrackColor = LumiBorder))
+        SwitchRow("Escurecer à noite", "Reduz o brilho das 22h às 7h.", prefs.autoNightDimEnabled) { settings.setAutoNightDim(it) }
+    }
+    LumiPanel {
+        LumiLabel("Energia e movimento", 16, bold = true)
+        SwitchRow("Manter a tela ligada", "O aparelho não bloqueia enquanto o Lumi Home está aberto.",
+            prefs.standByModeEnabled) { settings.setStandByMode(it) }
+        SwitchRow("Modo econômico", "Reduz sincronizações e animações.", prefs.ecoModeEnabled) { settings.setEcoMode(it) }
+        SwitchRow("Proteger tela OLED", "Ajuda a evitar marcas permanentes na tela.",
+            prefs.oledBurnInProtection) { settings.setOledProtection(it) }
+        SwitchRow("Animações suaves", "Transições entre telas e controles.", prefs.animationsEnabled) { settings.setAnimationsEnabled(it) }
+    }
+}
+
+@Composable
+private fun RestSettings(settings: SettingsViewModel = hiltViewModel()) {
+    val prefs = rememberPreferences(settings)
+    LumiPanel {
+        LumiLabel("Entrar em descanso após", 16, bold = true)
+        ChoiceRow(IdleTimeout.entries, prefs.idleTimeout, { it.label }) { settings.setIdleTimeout(it) }
+        LumiLabel("Mostrar", 16, bold = true)
+        ChoiceRow(RestDisplayMode.entries, prefs.restDisplayMode, { it.label }) { settings.setRestDisplayMode(it) }
+        LumiChip("Testar agora", icon = Icons.Rounded.PlayArrow) { settings.triggerIdleStandbyTest() }
+    }
+    LumiPanel {
+        val random = prefs.restRandomEnabled
+        LumiLabel("Fundos", 16, bold = true)
+        SwitchRow("Trocar fundos automaticamente", "Sorteia entre os fundos marcados abaixo.", random) { settings.setRestRandomEnabled(it) }
+        if (random) {
+            LumiLabel("Trocar a cada", 13, LumiMuted)
+            ChoiceRow(RestChangeInterval.entries, prefs.restChangeInterval, { it.label }) { settings.setRestChangeInterval(it) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LumiLabel("${prefs.restRandomBackgrounds.size} de ${RestBackground.entries.size} no sorteio", 13, LumiMuted,
+                    modifier = Modifier.weight(1f))
+                if (prefs.restRandomBackgrounds.size < RestBackground.entries.size)
+                    LumiChip("Marcar todos") { settings.setRestRandomBackgrounds(RestBackground.entries.toSet()) }
+            }
+        }
+        RestBackground.entries.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { background ->
+                    val chosen = prefs.restRandomBackgrounds
+                    val active = if (random) background in chosen else background == prefs.restBackground
+                    RestBackgroundTile(background, active, Modifier.weight(1f)) {
+                        if (!random) settings.setRestBackground(background)
+                        else (if (active) chosen - background else chosen + background)
+                            .takeIf { it.isNotEmpty() }?.let { settings.setRestRandomBackgrounds(it) }
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestBackgroundTile(background: RestBackground, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.clip(shape).background(LumiCard)
+        .border(if (active) 2.dp else 1.dp, if (active) LumiPrimary else LumiBorder, shape)
+        .clickable(onClick = onClick).padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
+            Image(painterResource(background.thumbnailRes), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (active) Icon(Icons.Rounded.CheckCircle, "Selecionado", Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp),
+                tint = Color.White)
+        }
+        LumiLabel(background.label, 11, LumiText, active, Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+    }
+}

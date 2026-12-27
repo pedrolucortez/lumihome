@@ -34,10 +34,9 @@ import java.util.Date
 import java.util.Locale
 
 private val panelShape = RoundedCornerShape(16.dp)
-private val panelGlass = Color(0xCC101918)
 private val panelEdge = Color.White.copy(alpha = .22f)
 private val panelAmber = Color(0xFFFFAB19)
-internal fun Modifier.panelCard(color: Color = panelGlass) =
+internal fun Modifier.panelCard(color: Color) =
     clip(panelShape).background(color).border(1.dp, panelEdge, panelShape)
 
 @Composable
@@ -47,6 +46,7 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
     val config by vm.config.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
     val orderedRooms = remember { listOf("Cozinha", "Sala", "Quarto", "Escritório") }
     var roomIndex by remember { mutableIntStateOf(0) }
     val room = orderedRooms[roomIndex]
@@ -80,48 +80,69 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                 if (landscape) {
                     Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth().weight(2.05f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            RoomOverview(room, sensor?.state, roomDevices, vm, Modifier.weight(2f).fillMaxHeight(),
-                                previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
-                                next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
+                            StyledCard(config, "ambiente") {
+                                RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, roomDevices, vm, Modifier.weight(2f).fillMaxHeight(),
+                                    previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
+                                    next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
+                            }
                             Column(Modifier.weight(2f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ClockCard(Modifier.weight(1f).fillMaxHeight())
-                                    PanelWeather(weather, Modifier.weight(1f).fillMaxHeight()) { onModule("clima") }
+                                    StyledCard(config, "relogio") { ClockCard(Modifier.weight(1f).fillMaxHeight()) }
+                                    StyledCard(config, "clima") {
+                                        PanelWeather(weather, "clima" !in config.panelCardOverrides,
+                                            Modifier.weight(1f).fillMaxHeight()) { onModule("clima") }
+                                    }
                                 }
                                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PanelCameraCarousel(cameras, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("cameras") }
-                                    PanelMusic(snapshot.spotify, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("musica") }
+                                    StyledCard(config, "musica") {
+                                        PanelMusic(snapshot.spotify, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("musica") }
+                                    }
                                 }
                             }
                         }
                         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             repeat(4) { index ->
-                                PanelWidgetSlot(widgets.getOrNull(index), connection.entities, vm,
-                                    Modifier.weight(1f).fillMaxHeight()) { onModule("config:painel") }
+                                StyledCard(config, "widget${index + 1}") {
+                                    PanelWidgetSlot(widgets.getOrNull(index), connection.entities, vm,
+                                        Modifier.weight(1f).fillMaxHeight()) { onModule("config:widgets") }
+                                }
                             }
                         }
                     }
                 } else {
                     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RoomOverview(room, sensor?.state, roomDevices, vm, Modifier.fillMaxWidth().height(190.dp),
-                            previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
-                            next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
+                        StyledCard(config, "ambiente") {
+                            RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, roomDevices, vm, Modifier.fillMaxWidth().height(190.dp),
+                                previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
+                                next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
+                        }
                         Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ClockCard(Modifier.weight(1f).fillMaxHeight())
-                            PanelWeather(weather, Modifier.weight(1f).fillMaxHeight()) { onModule("clima") }
+                            StyledCard(config, "relogio") { ClockCard(Modifier.weight(1f).fillMaxHeight()) }
+                            StyledCard(config, "clima") {
+                                        PanelWeather(weather, "clima" !in config.panelCardOverrides,
+                                            Modifier.weight(1f).fillMaxHeight()) { onModule("clima") }
+                                    }
                         }
                         Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PanelCameraCarousel(cameras, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("cameras") }
-                            PanelMusic(snapshot.spotify, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("musica") }
+                            StyledCard(config, "musica") {
+                                        PanelMusic(snapshot.spotify, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("musica") }
+                                    }
                         }
                         repeat(4) { index ->
-                            PanelWidgetSlot(widgets.getOrNull(index), connection.entities, vm,
-                                Modifier.fillMaxWidth().height(90.dp)) { onModule("config:painel") }
+                            StyledCard(config, "widget${index + 1}") {
+                                PanelWidgetSlot(widgets.getOrNull(index), connection.entities, vm,
+                                    Modifier.fillMaxWidth().height(90.dp)) { onModule("config:widgets") }
+                            }
                         }
                     }
                 }
             }
+        }
+        message?.let {
+            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { vm.clearMessage() }
         }
     }
 }
@@ -136,26 +157,45 @@ internal fun deviceIcon(entity: HomeEntity): ImageVector = when (entity.domain) 
 }
 
 @Composable
-private fun RoomOverview(room: String, temperature: String?, devices: List<HomeEntity>, vm: LumiHomeViewModel,
+private fun RoomOverview(room: String, page: Int, pages: Int, temperature: String?, devices: List<HomeEntity>, vm: LumiHomeViewModel,
                          modifier: Modifier, previous: () -> Unit, next: () -> Unit, open: () -> Unit) {
-    Box(modifier.panelCard().panelSwipe(previous, next)) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
+    val climate = devices.filter { it.domain == "climate" }.let { list ->
+        list.firstOrNull { it.available && it.ambient != null } ?: list.firstOrNull { it.available }
+    }
+    val measured = temperature?.toFloatOrNull()
+    Box(modifier.panelCard(style.background).panelSwipe(previous, next)) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                LumiLabel(room, 15, Color.White, true, Modifier.weight(1f).clickable(onClick = open))
-                RoundAction(Icons.Rounded.ChevronLeft, "Ambiente anterior", previous)
-                LumiLabel("  •  ", 12, Color.White)
-                RoundAction(Icons.Rounded.ChevronRight, "Próximo ambiente", next)
+                LumiLabel(room, 15, ink, true, Modifier.weight(1f).clickable(onClick = open))
+                PageDots(page, pages, ink)
             }
-            Column(Modifier.align(Alignment.CenterHorizontally).clickable(onClick = open),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                LumiLabel(temperature?.toFloatOrNull()?.toInt()?.let { "$it°" } ?: "—°", 40, Color.White, true)
-                LumiLabel(if (temperature == null) "Sensor indisponível" else "Sensor ambiente", 11, Color.White.copy(alpha = .8f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                Column(Modifier.clickable(onClick = open), horizontalAlignment = Alignment.CenterHorizontally) {
+                    LumiLabel(degrees(measured?.toInt()?.toFloat() ?: climate?.ambient), 40, ink, true)
+                    LumiLabel(when {
+                        measured != null -> "Sensor ambiente"
+                        climate?.ambient != null -> "Ambiente · pelo ar"
+                        else -> "Sensor indisponível"
+                    }, 11, ink.copy(alpha = .8f))
+                }
+                if (climate != null) Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (climate.climateOn) ClimateStepper(climate, vm, ink, style.insetBackground)
+                        ClimatePower(climate, vm)
+                    }
+                    LumiLabel(if (climate.climateOn) "Ajuste do ar" else "Ar desligado", 11, ink.copy(alpha = .8f))
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                devices.take(3).forEach { device ->
+                // O ar mostrado acima fica sempre entre os três, para ligar e desligar.
+                devices.sortedByDescending { it.id == climate?.id }.take(3).forEach { device ->
                     Box(Modifier.weight(1f)) { CompactDevice(device, vm) }
                 }
-                if (devices.isEmpty()) LumiLabel("Nenhum dispositivo neste ambiente", 12, Color.White)
+                if (devices.isEmpty()) LumiLabel("Nenhum dispositivo neste ambiente", 12, ink)
             }
         }
     }
@@ -163,18 +203,20 @@ private fun RoomOverview(room: String, temperature: String?, devices: List<HomeE
 
 @Composable
 private fun RoundAction(icon: ImageVector, label: String, action: () -> Unit) {
-    Box(Modifier.size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = .24f))
+    val style = LocalCardStyle.current
+    Box(Modifier.size(26.dp).clip(CircleShape).background(style.insetBackground)
         .clickable(onClick = action), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(17.dp), tint = Color.White)
+        Icon(icon, label, Modifier.size(17.dp), tint = style.ink)
     }
 }
 
 @Composable
 private fun CompactDevice(device: HomeEntity, vm: LumiHomeViewModel) {
     val active = device.on || (device.domain == "climate" && device.available && device.state != "off")
-    val ink = if (active) Color(0xFF182321) else Color.White
+    val style = LocalCardStyle.current
+    val ink = if (active) style.activeInk else style.ink
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
-        .background(if (active) Color.White.copy(alpha = .85f) else panelGlass)
+        .background(if (active) style.activeBackground else if (style.light) style.insetBackground else style.background)
         .clickable(enabled = device.available) { vm.toggle(device) }.padding(7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(deviceIcon(device), null, Modifier.size(16.dp), tint = if (active) panelAmber else ink)
@@ -190,9 +232,10 @@ internal fun PanelDevice(
     device: HomeEntity, vm: LumiHomeViewModel, modifier: Modifier,
     icon: ImageVector = deviceIcon(device), displayName: String = device.name,
 ) {
-    val active = device.on
-    val ink = if (active) Color(0xFF182321) else Color.White
-    Box(modifier.panelCard(if (active) Color.White.copy(alpha = .86f) else panelGlass)
+    val active = device.on || device.climateOn
+    val style = LocalCardStyle.current
+    val ink = if (active) style.activeInk else style.ink
+    Box(modifier.panelCard(if (active) style.activeBackground else style.background)
         .clickable(enabled = device.available) {
             if (device.domain == "lock") vm.command("lock", if (device.state == "locked") "unlock" else "lock", device.id)
             else if (device.domain == "cover" || device.domain == "media_player")
@@ -202,7 +245,18 @@ internal fun PanelDevice(
             else if (device.domain == "automation") vm.command("automation", "trigger", device.id)
             else vm.toggle(device)
         }, contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (device.domain == "climate") Column(Modifier.padding(horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(icon, null, Modifier.size(15.dp), tint = if (active) panelAmber else ink)
+                androidx.compose.material3.Text(displayName, color = ink, fontSize = 12.sp, maxLines = 1,
+                    fontFamily = com.personalcontrol.center.core.design.UrbanistFamily,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            if (active) ClimateStepper(device, vm, ink, ink.copy(alpha = .12f))
+            else LumiLabel(if (device.available) "Desligado" else "Indisponível", 16, ink, true)
+            device.ambient?.let { LumiLabel("Ambiente ${degrees(it)}", 11, ink.copy(alpha = .8f)) }
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Icon(icon, null, Modifier.size(23.dp), tint = if (active) panelAmber else ink)
             LumiLabel(displayName, 13, ink, true)
 
@@ -223,27 +277,30 @@ private fun ClockCard(modifier: Modifier) {
     }
     val time = remember(instant) { timeFormat.format(Date(instant)) }
     val date = remember(instant) { dateFormat.format(Date(instant)) }
-    Box(modifier.panelCard().padding(10.dp)) {
-        LumiLabel("Hora local", 11, Color.White, modifier = Modifier.align(Alignment.TopStart))
-        LumiLabel(time, 34, Color.White, true, Modifier.align(Alignment.Center))
-        LumiLabel(date.replaceFirstChar { it.uppercase() }, 10, Color.White.copy(alpha = .75f), modifier = Modifier.align(Alignment.BottomStart))
-        Icon(Icons.Rounded.Schedule, null, Modifier.align(Alignment.TopEnd).size(16.dp), tint = Color.White)
+    val style = LocalCardStyle.current
+    val ink = style.ink
+    Box(modifier.panelCard(style.background).padding(10.dp)) {
+        LumiLabel("Hora local", 11, ink, modifier = Modifier.align(Alignment.TopStart))
+        LumiLabel(time, 34, ink, true, Modifier.align(Alignment.Center))
+        LumiLabel(date.replaceFirstChar { it.uppercase() }, 10, ink.copy(alpha = .75f), modifier = Modifier.align(Alignment.BottomStart))
+        Icon(Icons.Rounded.Schedule, null, Modifier.align(Alignment.TopEnd).size(16.dp), tint = ink)
     }
 }
 
 @Composable
-private fun PanelWeather(weather: WeatherSnapshot?, modifier: Modifier, open: () -> Unit) {
-    Box(modifier.clip(panelShape).background(panelGlass).border(1.dp, panelEdge, panelShape)
-        .clickable(onClick = open)) {
-        WeatherWidgetBackdrop(weather)
+private fun PanelWeather(weather: WeatherSnapshot?, picture: Boolean, modifier: Modifier, open: () -> Unit) {
+    val style = LocalCardStyle.current
+    val ink = if (picture) Color.White else style.ink
+    Box(modifier.panelCard(style.background).clickable(onClick = open)) {
+        if (picture) WeatherWidgetBackdrop(weather)
         Box(Modifier.fillMaxSize().padding(10.dp)) {
             Column(Modifier.align(Alignment.TopStart)) {
-                LumiLabel(weather?.city ?: "Clima", 13, Color.White, true)
-                LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 10, Color.White)
+                LumiLabel(weather?.city ?: "Clima", 13, ink, true)
+                LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 10, ink)
             }
             Icon(weatherIcon(weather), null, Modifier.align(Alignment.TopEnd).size(22.dp), tint = panelAmber)
-            LumiLabel(weather?.let { "${it.tempC}°" } ?: "—", 28, Color.White, true, Modifier.align(Alignment.BottomStart))
-            LumiLabel("Máx ${weather?.maxTempC ?: "—"}° · Mín ${weather?.minTempC ?: "—"}°", 10, Color.White,
+            LumiLabel(weather?.let { "${it.tempC}°" } ?: "—", 28, ink, true, Modifier.align(Alignment.BottomStart))
+            LumiLabel("Máx ${weather?.maxTempC ?: "—"}° · Mín ${weather?.minTempC ?: "—"}°", 10, ink,
                 modifier = Modifier.align(Alignment.BottomEnd))
         }
     }
@@ -251,22 +308,24 @@ private fun PanelWeather(weather: WeatherSnapshot?, modifier: Modifier, open: ()
 
 @Composable
 private fun PanelMusic(playback: SpotifyPlayback?, vm: LumiHomeViewModel, modifier: Modifier, open: () -> Unit) {
-    BoxWithConstraints(modifier.panelCard().clickable(onClick = open).padding(7.dp)) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
+    BoxWithConstraints(modifier.panelCard(style.background).clickable(onClick = open).padding(7.dp)) {
         val showHeading = maxHeight >= 110.dp
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            if (showHeading) LumiLabel("Controle", 10, Color.White)
+            if (showHeading) LumiLabel("Controle", 10, ink)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = .13f)),
+                Box(Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)).background(ink.copy(alpha = .13f)),
                     contentAlignment = Alignment.Center) {
                     val art = playback?.albumArtUrl
                     if (!art.isNullOrBlank()) AsyncImage(art, "Capa", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Icon(Icons.Rounded.MusicNote, null, Modifier.size(16.dp), tint = Color.White)
+                    else Icon(Icons.Rounded.MusicNote, null, Modifier.size(16.dp), tint = ink)
                 }
                 Column(Modifier.weight(1f)) {
-                    androidx.compose.material3.Text(playback?.trackName ?: "Spotify", color = Color.White,
+                    androidx.compose.material3.Text(playback?.trackName ?: "Spotify", color = ink,
                         fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    androidx.compose.material3.Text(playback?.artistName ?: "Sem reprodução", color = Color.White.copy(alpha = .75f),
+                    androidx.compose.material3.Text(playback?.artistName ?: "Sem reprodução", color = ink.copy(alpha = .75f),
                         fontSize = 10.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }

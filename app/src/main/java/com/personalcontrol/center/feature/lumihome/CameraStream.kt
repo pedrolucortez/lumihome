@@ -81,7 +81,7 @@ internal fun homeStreamUrl(baseUrl: String, reply: JsonObject): String {
 
 @Composable
 internal fun CameraDialog(name: String, onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    DialogStyle { Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(LumiBg).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -90,7 +90,7 @@ internal fun CameraDialog(name: String, onClose: () -> Unit, content: @Composabl
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center, content = content)
         }
-    }
+    } }
 }
 
 /** Vídeo ao vivo de uma câmera do Home Assistant. Mantém a última foto na tela até o vídeo começar. */

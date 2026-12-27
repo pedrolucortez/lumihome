@@ -22,6 +22,9 @@ data class SmartThingsClimateState(
     val error: String? = null,
 )
 
+private class SmartThingsBusyException :
+    IllegalStateException("O SmartThings recebeu consultas demais. Aguarde um minuto; não é preciso trocar o token.")
+
 /** SmartThings cloud devices exposed as climate entities for the Lumi Home controls. */
 @Singleton
 class SmartThingsClimateRepository @Inject constructor(
@@ -34,6 +37,7 @@ class SmartThingsClimateRepository @Inject constructor(
     val state = mutable.asStateFlow()
     private val version = MutableStateFlow(0)
     private val mutex = Mutex()
+    @Volatile private var loadedAt = 0L
 
     val live: Flow<Unit> = flow {
         version.collectLatest {
@@ -41,6 +45,12 @@ class SmartThingsClimateRepository @Inject constructor(
             if (token.isNullOrBlank()) {
                 mutable.value = SmartThingsClimateState()
             } else {
+                // Trocar de tela não deve repetir uma consulta recente: a Samsung limita os pedidos.
+                val age = android.os.SystemClock.elapsedRealtime() - loadedAt
+                if (loadedAt > 0 && age < 15_000) {
+                    mutable.update { it.copy(configured = true) }
+                    delay(30_000 - age)
+                }
                 while (currentCoroutineContext().isActive) {
                     refresh(token)
                     delay(30_000)
@@ -54,12 +64,14 @@ class SmartThingsClimateRepository @Inject constructor(
         require(token.isNotBlank()) { "Informe o token do SmartThings." }
         val entities = loadDevices(token)
         credentials.putSecret(tokenKey, token)
+        loadedAt = android.os.SystemClock.elapsedRealtime()
         mutable.value = SmartThingsClimateState(configured = true, entities = entities)
         version.update { it + 1 }
     }
 
     suspend fun disconnect() {
         credentials.clearAll(tokenKey)
+        loadedAt = 0
         version.update { it + 1 }
         mutable.value = SmartThingsClimateState()
     }
@@ -74,6 +86,7 @@ class SmartThingsClimateRepository @Inject constructor(
         mutable.update { it.copy(configured = true, loading = it.entities.isEmpty()) }
         runCatching {
             val entities = loadDevices(token)
+            loadedAt = android.os.SystemClock.elapsedRealtime()
             mutable.value = SmartThingsClimateState(configured = true, entities = entities)
         }.onFailure { error ->
             currentCoroutineContext().ensureActive()
@@ -92,11 +105,13 @@ class SmartThingsClimateRepository @Inject constructor(
             in 200..299 -> Unit
             401 -> error("Token SmartThings expirado ou inválido.")
             403 -> error("O token não tem permissão para estes dispositivos.")
+            429 -> throw SmartThingsBusyException()
             else -> error("SmartThings: HTTP $status.")
         }
     }
 
     private suspend fun loadDevices(token: String): List<HomeEntity> {
+        val known = mutable.value.entities.associateBy { it.id }
         val devices = mutableListOf<JsonObject>()
         var page = "/devices"
         val visited = mutableSetOf<String>()
@@ -126,7 +141,15 @@ class SmartThingsClimateRepository @Inject constructor(
                     try {
                         val id = device["deviceId"]?.jsonPrimitive?.contentOrNull ?: return@async null
                         if (!id.matches(Regex("[a-zA-Z0-9-]+"))) return@async null
-                        val status = runCatching { get("/devices/$id/status", token) }.getOrNull()
+                        val entityId = "climate.smartthings_" + id.lowercase().replace('-', '_')
+                        val answer = runCatching { get("/devices/$id/status", token) }
+                        currentCoroutineContext().ensureActive()
+                        // Uma falha passageira mantém o último estado em vez de marcar como indisponível.
+                        val problem = answer.exceptionOrNull()
+                        if (problem is SmartThingsBusyException || problem is java.io.IOException) {
+                            known[entityId]?.let { return@async it }
+                        }
+                        val status = answer.getOrNull()
                         val main = status?.get("components")?.jsonObject?.get("main")?.jsonObject
                         fun value(cap: String, attr: String): JsonPrimitive? =
                             (main?.get(cap) as? JsonObject)?.get(attr)?.let { it as? JsonObject }
@@ -137,7 +160,7 @@ class SmartThingsClimateRepository @Inject constructor(
                             ?: value("thermostatSetpoint", "thermostatSetpoint")?.floatOrNull
                         val name = device["label"]?.jsonPrimitive?.contentOrNull
                             ?: device["name"]?.jsonPrimitive?.contentOrNull ?: id
-                        HomeEntity("climate.smartthings_" + id.lowercase().replace('-', '_'),
+                        HomeEntity(entityId,
                             if (status == null) "unavailable" else if (power == "off" || mode == "off") "off" else mode ?: "cool",
                             buildJsonObject {
                                 put("friendly_name", name)
@@ -182,7 +205,14 @@ class SmartThingsClimateRepository @Inject constructor(
         }
         checkStatus(response.status.value)
         delay(800)
-        refresh(token).getOrThrow()
+        // O comando já foi aceito. Uma falha só na releitura aparece no estado da conexão.
+        refresh(token)
+        // A nuvem pode demorar a refletir o liga/desliga. Confere mais uma vez antes da próxima consulta.
+        if (service == "turn_on" || service == "turn_off") {
+            val on = mutable.value.entities.firstOrNull { it.id == entity.id }?.climateOn
+            if (on != (service == "turn_on")) { delay(3_000); refresh(token) }
+        }
+        Unit
     }
 
     companion object { private const val BASE = "https://api.smartthings.com/v1" }
