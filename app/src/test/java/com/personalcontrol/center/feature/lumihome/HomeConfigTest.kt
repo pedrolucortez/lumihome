@@ -71,6 +71,19 @@ class HomeConfigTest {
         assertEquals(28f, air.nextTarget(28f, 1))
         assertEquals(16f, air.nextTarget(16f, -1))
         assertEquals(23f, air.nextTarget(22f, 1))
+        assertEquals(16f..28f, air.targetLimits)
+    }
+
+    @Test
+    fun climateDialMapsFingerToWholeDegrees() {
+        val limits = 16f..30f
+        fun at(x: Float, y: Float) = dialTarget(androidx.compose.ui.geometry.Offset(x, y), limits)
+        assertEquals(16f, at(-80f, -.1f))
+        assertEquals(23f, at(0f, -80f))
+        assertEquals(30f, at(80f, -.1f))
+        // Abaixo do arco, fica na ponta do lado em que o dedo está.
+        assertEquals(16f, at(-60f, 20f))
+        assertEquals(30f, at(60f, 20f))
     }
 
     @Test

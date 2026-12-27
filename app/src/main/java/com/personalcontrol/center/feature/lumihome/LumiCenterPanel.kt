@@ -167,31 +167,23 @@ private fun RoomOverview(room: String, page: Int, pages: Int, temperature: Strin
     val measured = temperature?.toFloatOrNull()
     Box(modifier.panelCard(style.background).panelSwipe(previous, next)) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                LumiLabel(room, 15, ink, true, Modifier.weight(1f).clickable(onClick = open))
-                PageDots(page, pages, ink)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly) {
-                Column(Modifier.clickable(onClick = open), horizontalAlignment = Alignment.CenterHorizontally) {
-                    LumiLabel(degrees(measured?.toInt()?.toFloat() ?: climate?.ambient), 40, ink, true)
-                    LumiLabel(when {
-                        measured != null -> "Sensor ambiente"
-                        climate?.ambient != null -> "Ambiente · pelo ar"
-                        else -> "Sensor indisponível"
-                    }, 11, ink.copy(alpha = .8f))
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    LumiLabel(room, 15, ink, true, Modifier.weight(1f).clickable(onClick = open))
+                    PageDots(page, pages, ink)
                 }
-                if (climate != null) Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (climate.climateOn) ClimateStepper(climate, vm, ink, style.insetBackground)
-                        ClimatePower(climate, vm)
-                    }
-                    LumiLabel(if (climate.climateOn) "Ajuste do ar" else "Ar desligado", 11, ink.copy(alpha = .8f))
+                // O arco usa também a altura do título, que fica livre no centro.
+                if (climate != null) key(climate.id) {
+                    ClimateDial(climate, measured?.toInt()?.toFloat() ?: climate.ambient, vm,
+                        Modifier.align(Alignment.Center).fillMaxHeight())
+                } else Column(Modifier.align(Alignment.Center).clickable(onClick = open),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    LumiLabel(degrees(measured?.toInt()?.toFloat()), 40, ink, true)
+                    LumiLabel(if (measured != null) "Sensor ambiente" else "Sensor indisponível", 11, ink.copy(alpha = .8f))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                // O ar mostrado acima fica sempre entre os três, para ligar e desligar.
+                // O ar mostrado acima fica sempre entre os três: é aqui que ele liga e desliga.
                 devices.sortedByDescending { it.id == climate?.id }.take(3).forEach { device ->
                     Box(Modifier.weight(1f)) { CompactDevice(device, vm) }
                 }
