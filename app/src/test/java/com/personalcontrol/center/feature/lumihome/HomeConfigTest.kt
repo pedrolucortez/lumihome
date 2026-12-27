@@ -51,6 +51,37 @@ class HomeConfigTest {
     }
 
     @Test
+    fun cardStyleFallsBackToGeneralAndGeneralChangeResetsCustomCards() {
+        val blue = CardStyle(0xFF2459A6, .5f)
+        val custom = HomeConfig().withCardStyle("relogio", blue)
+        assertEquals(blue, custom.cardStyle("relogio"))
+        assertEquals(CardStyle(), custom.cardStyle("musica"))
+        assertEquals(custom, Json.decodeFromString<HomeConfig>(Json.encodeToString(custom)))
+        val general = custom.withCardStyle(null, CardStyle(0xFFFFFFFF, 2f))
+        assertEquals(CardStyle(0xFFFFFFFF, 1f), general.cardStyle("relogio"))
+    }
+
+    @Test
+    fun climateReadsAmbientAndRespectsLimits() {
+        val air = HomeEntity("climate.sala", "cool", JsonObject(mapOf(
+            "current_temperature" to JsonPrimitive(26.5f), "max_temp" to JsonPrimitive(28))))
+        assertEquals("26,5°", degrees(air.ambient))
+        assertEquals("—°", degrees(null))
+        assertTrue(air.climateOn)
+        assertEquals(28f, air.nextTarget(28f, 1))
+        assertEquals(16f, air.nextTarget(16f, -1))
+        assertEquals(23f, air.nextTarget(22f, 1))
+    }
+
+    @Test
+    fun cardTextFollowsResultingBackground() {
+        assertFalse(CardStyle().light)
+        assertTrue(CardStyle(0xFFFFFFFF, .8f).light)
+        // Quase transparente, o branco deixa ver o fundo escuro.
+        assertFalse(CardStyle(0xFFFFFFFF, .1f).light)
+    }
+
+    @Test
     fun cameraSearchCoversNeighborsExceptItself() {
         val hosts = neighborHosts("192.168.0.153")
         assertEquals(253, hosts.size)

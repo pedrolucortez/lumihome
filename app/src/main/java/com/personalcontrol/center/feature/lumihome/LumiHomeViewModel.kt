@@ -19,7 +19,9 @@ import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
 import com.personalcontrol.center.core.security.KeystoreCryptoManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -170,17 +172,21 @@ class LumiHomeViewModel @Inject constructor(
     }
 
     fun notify(text: String) { _message.value = text }
+    val weatherPlace = weatherClient.place
+    suspend fun searchPlaces(query: String) = weatherClient.searchPlaces(query)
+    fun setWeatherPlace(place: com.personalcontrol.center.integrations.weather.WeatherPlace?) =
+        viewModelScope.launch { weatherClient.setPlace(place) }
     fun refreshWeather() = viewModelScope.launch { weatherClient.refresh(force = true) }
     fun refresh() = viewModelScope.launch { home.refresh() }
     suspend fun savedUrl() = home.savedUrl()
 
     fun updateConfig(change: (HomeConfig) -> HomeConfig) = home.updateConfig(change)
 
-    fun connectSmartThings(token: String, onResult: (Boolean) -> Unit) = viewModelScope.launch {
+    /** [onResult] recebe a mensagem de erro ou nulo quando conectou. */
+    fun connectSmartThings(token: String, onResult: (String?) -> Unit) = viewModelScope.launch {
         val result = smartThings.configure(token)
-        onResult(result.isSuccess)
+        onResult(result.exceptionOrNull()?.let { it.message ?: "Falha no SmartThings" })
         result.onSuccess { notify("SmartThings conectado") }
-            .onFailure { notify(it.message ?: "Falha no SmartThings") }
     }
 
     fun refreshSmartThings() = viewModelScope.launch { smartThings.refresh() }
@@ -201,6 +207,34 @@ class LumiHomeViewModel @Inject constructor(
             else if (id.startsWith("climate.smartthings_")) Result.failure(IllegalStateException("SmartThings desconectado."))
             else home.service(domain, service, listOf(id), extra)
         result.onFailure { notify(it.message ?: "Falha no comando") }
+    }
+
+    private val _climateTargets = MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** Temperatura escolhida e ainda não confirmada pelo aparelho. */
+    val climateTargets = _climateTargets.asStateFlow()
+    private val climateJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+
+    /** Junta toques seguidos em um único comando. */
+    fun adjustTemperature(entity: HomeEntity, step: Int) {
+        val id = entity.id
+        val target = entity.nextTarget(_climateTargets.value[id] ?: entity.temperature ?: return, step)
+        _climateTargets.value += id to target
+        climateJobs[id]?.cancel()
+        climateJobs[id] = viewModelScope.launch {
+            kotlinx.coroutines.delay(900)
+            val extra = buildJsonObject { put("temperature", target) }
+            val result = if (smartThings.state.value.entities.any { it.id == id })
+                smartThings.command(entity, "set_temperature", extra)
+                else home.service("climate", "set_temperature", listOf(id), extra)
+            ensureActive()
+            result.onFailure { notify(it.message ?: "Não foi possível mudar a temperatura") }
+                .onSuccess {
+                    kotlinx.coroutines.withTimeoutOrNull(35_000) {
+                        connection.first { live -> live.entities.any { it.id == id && it.temperature == target } }
+                    }
+                }
+            _climateTargets.value -= id
+        }
     }
 
     /** Liga ou desliga vários dispositivos com um único comando. */

@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,7 +41,13 @@ internal fun Modifier.panelSwipe(previous: () -> Unit, next: () -> Unit): Modifi
     val prev by rememberUpdatedState(previous)
     val following by rememberUpdatedState(next)
     val threshold = with(LocalDensity.current) { 40.dp.toPx() }
-    return pointerInput(threshold) {
+    // Sem setas na tela, o leitor de tela oferece as mesmas ações.
+    return semantics {
+        customActions = listOf(
+            CustomAccessibilityAction("Anterior") { prev(); true },
+            CustomAccessibilityAction("Próximo") { following(); true },
+        )
+    }.pointerInput(threshold) {
         var distance = 0f
         detectHorizontalDragGestures(
             onDragStart = { distance = 0f },
@@ -82,7 +91,7 @@ internal fun PanelCameraCarousel(cameras: List<PanelCameraSource>, vm: LumiHomeV
     LaunchedEffect(videoFailed) {
         if (videoFailed) { delay(15_000); attempt++; videoFailed = false }
     }
-    Box(modifier.panelCard().panelSwipe({ move(-1) }, { move(1) }).clickable(onClick = open),
+    Box(modifier.panelCard(CardStyle().background).panelSwipe({ move(-1) }, { move(1) }).clickable(onClick = open),
         contentAlignment = Alignment.Center) {
         if (shot != null) Image(shot!!, camera?.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else if (camera?.tapo == null) Icon(Icons.Rounded.VideocamOff, null, Modifier.size(25.dp), tint = Color.White.copy(alpha = .7f))
@@ -95,20 +104,8 @@ internal fun PanelCameraCarousel(cameras: List<PanelCameraSource>, vm: LumiHomeV
         LumiLabel(camera?.name ?: "Câmeras", 11, Color.White, modifier = Modifier.align(Alignment.BottomStart)
             .padding(6.dp).background(Color.Black.copy(alpha = .55f)).padding(3.dp))
         if (cameras.size > 1) {
-            Row(Modifier.align(Alignment.TopEnd).padding(5.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                CameraArrow(false) { move(-1) }
-                CameraArrow(true) { move(1) }
-            }
+            PageDots(index, cameras.size, Color.White, Modifier.align(Alignment.TopEnd).padding(8.dp)
+                .clip(CircleShape).background(Color.Black.copy(alpha = .45f)).padding(horizontal = 6.dp, vertical = 4.dp))
         }
-    }
-}
-
-@Composable
-private fun CameraArrow(next: Boolean, action: () -> Unit) {
-    Box(Modifier.size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = .55f))
-        .clickable(onClick = action), contentAlignment = Alignment.Center) {
-        Icon(if (next) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
-            if (next) "Próxima câmera" else "Câmera anterior", Modifier.size(18.dp), tint = Color.White)
     }
 }

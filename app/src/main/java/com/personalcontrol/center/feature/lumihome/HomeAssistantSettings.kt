@@ -16,15 +16,33 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Configuração do Home Assistant, usada em Config (Lumi Home) e em Ajustes (painel). */
+/** Configuração completa do Home Assistant, usada em Ajustes (painel). No Lumi Home ela é dividida em seções. */
 @Composable
 internal fun HomeAssistantSettings(vm: LumiHomeViewModel) {
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    HomeConnectionSettings(vm)
+    if (connection.hasDevices) RoomDeviceSettings(vm)
+}
+
+private val HomeConnection.hasDevices
+    get() = configured || entities.any { it.attributes.containsKey("smartthings_id") }
+
+@Composable
+internal fun HomeConnectionSettings(vm: LumiHomeViewModel) {
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    ConnectionPanel(vm, connection)
+}
+
+@Composable
+internal fun RoomDeviceSettings(vm: LumiHomeViewModel) {
     val connection by vm.connection.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
     var editingRoom by rememberSaveable { mutableStateOf<String?>(null) }
 
-    ConnectionPanel(vm, connection)
-    if (!connection.configured && connection.entities.none { it.attributes.containsKey("smartthings_id") }) return
+    if (!connection.hasDevices) {
+        LumiPanel { LumiLabel("Conecte o Home Assistant ou o SmartThings em Conexões para escolher os dispositivos.", 13, LumiMuted) }
+        return
+    }
 
     LumiPanel {
         LumiLabel("Dispositivos por ambiente", 16, bold = true)

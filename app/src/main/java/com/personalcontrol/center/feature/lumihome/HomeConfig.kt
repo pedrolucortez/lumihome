@@ -10,6 +10,8 @@ data class HomeConfig(
     val chips: List<QuickChip> = defaultChips,
     val panelWidgets: List<PanelWidget?>? = null,
     val panelWallpaper: String = "original",
+    val panelCardStyle: CardStyle = CardStyle(),
+    val panelCardOverrides: Map<String, CardStyle> = emptyMap(),
 )
 
 @Serializable

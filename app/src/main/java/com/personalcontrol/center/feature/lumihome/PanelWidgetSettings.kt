@@ -66,9 +66,10 @@ internal fun PanelWidgetSlot(widget: PanelWidget?, entities: List<HomeEntity>, v
         val routine = routines[profile]?.firstOrNull { it.id == id }
         if (routine != null) {
             val completed = widget.id in done
-            Box(modifier.panelCard(if (completed) Color.White.copy(alpha = .86f) else Color(0xFF203630))
+            val style = LocalCardStyle.current
+            Box(modifier.panelCard(if (completed) style.activeBackground else style.background)
                 .clickable { vm.toggleRoutine(profile, id) }, contentAlignment = Alignment.Center) {
-                val ink = if (completed) Color(0xFF182321) else Color.White
+                val ink = if (completed) style.activeInk else style.ink
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Icon(chosenIcon(widget, Icons.Rounded.CheckCircle), null, Modifier.size(23.dp), tint = ink)
@@ -78,8 +79,9 @@ internal fun PanelWidgetSlot(widget: PanelWidget?, entities: List<HomeEntity>, v
             return
         }
     }
-    Box(modifier.panelCard().clickable(onClick = openSettings), contentAlignment = Alignment.Center) {
-        LumiLabel(if (widget == null) "Configurar widget" else "Item indisponível", 13, Color.White)
+    val style = LocalCardStyle.current
+    Box(modifier.panelCard(style.background).clickable(onClick = openSettings), contentAlignment = Alignment.Center) {
+        LumiLabel(if (widget == null) "Configurar widget" else "Item indisponível", 13, style.ink)
     }
 }
 
@@ -106,8 +108,7 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
         }
     }
     LumiPanel {
-        LumiLabel("Widgets inferiores do Painel", 18, bold = true)
-        LumiLabel("Escolha o conteúdo e o ícone de cada um dos quatro cartões.", 13, LumiMuted)
+        LumiLabel("Toque em um widget para trocar o conteúdo, o nome e o ícone.", 13, LumiMuted)
         repeat(4) { index ->
             val widget = slots.getOrNull(index)
             val name = widget?.displayName?.takeIf { it.isNotBlank() }
@@ -122,8 +123,8 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
                 LumiLabel("Editar", 12, LumiMuted)
             }
         }
-        LumiChip("Restaurar automático") { vm.updateConfig { it.copy(panelWidgets = null) } }
-        if (!connection.connected) LumiLabel("Conecte o Home Assistant em Casa para selecionar dispositivos.", 12, LumiMuted)
+        if (config.panelWidgets != null) LumiChip("Restaurar automático", icon = Icons.Rounded.Refresh) { vm.updateConfig { it.copy(panelWidgets = null) } }
+        if (!connection.connected) LumiLabel("Conecte o Home Assistant em Conexões para selecionar dispositivos.", 12, LumiMuted)
     }
     editing?.let { index ->
         val initial = slots.getOrNull(index)

@@ -80,7 +80,6 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
         "fotos" -> "Fotos"
         "timer" -> "Timer"
         "rotinas" -> "Rotinas & Hábitos"
-        "config" -> "Configurações do Lumi Home"
         "voz" -> "Assistente Lumi"
         else -> "Lumi Home"
     }
@@ -97,6 +96,10 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                 HomeTabs(selected, onPanel = { onModule("painel") }, onTimer = { onModule("timer") },
                     onMusic = { onModule("musica") }, onHome = onHome)
                 if (section != "config") SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
+            }
+            if (section == "config") {
+                LumiSettings(module.substringAfter(':', ""), viewModel, onAppSettings, Modifier.fillMaxWidth().weight(1f))
+                return@Column
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -124,12 +127,12 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                         (if (room.isNotBlank()) roomEntities(connection.entities, room, homeConfig)
                         else connection.entities.filter { it.domain in houseDomains }).sortedBy { it.name }
                     }
-                    if (entities.isEmpty()) ConnectionHint(connection) { onModule("config") }
+                    if (entities.isEmpty()) ConnectionHint(connection) { onModule("config:conexoes") }
                     LumiDeviceGrid(entities, viewModel) { entity -> EntityCard(entity, viewModel) }
                 }
                 "automacoes" -> {
                     val automations = connection.entities.filter { it.domain == "automation" }.sortedBy { it.name }
-                    if (automations.isEmpty()) ConnectionHint(connection) { onModule("config") }
+                    if (automations.isEmpty()) ConnectionHint(connection) { onModule("config:conexoes") }
                     automations.forEach { entity ->
                         LumiPanel {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -151,7 +154,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                     TapoCameras(viewModel)
                     val cameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
                     if (cameras.isEmpty()) {
-                        LumiLabel("Para exibir câmeras adicionais do Home Assistant, configure a conexão em Config.", 12, LumiMuted)
+                        LumiLabel("Para exibir câmeras adicionais do Home Assistant, configure a conexão em Configurações → Conexões.", 12, LumiMuted)
                     } else {
                         cameras.chunked(2).forEachIndexed { row, pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,38 +174,6 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                     GooglePhotosSettings(viewModel.googlePhotos)
                 }
                 "rotinas" -> HabitPanel(viewModel)
-                "config" -> {
-                    val settings: com.personalcontrol.center.feature.settings.SettingsViewModel =
-                        androidx.hilt.navigation.compose.hiltViewModel()
-                    val settingsState by settings.uiState.collectAsStateWithLifecycle()
-                    var tab by remember(module) { mutableStateOf(if (module == "config:painel") "Painel" else "Tela") }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Tela", "Painel", "Casa", "Fotos", "Aplicativo").forEach { label ->
-                            LumiChip(label, tab == label) { tab = label }
-                        }
-                    }
-                    when (tab) {
-                        "Tela" -> LumiPanel {
-                            LumiLabel("Tela e modo descanso", 17, bold = true)
-                            com.personalcontrol.center.feature.settings.DisplaySettingsContent(settingsState.preferences, settings)
-                        }
-                        "Painel" -> {
-                            LiveHome(viewModel)
-                            PanelWallpaperSettings(viewModel)
-                            PanelWidgetSettings(viewModel)
-                        }
-                        "Casa" -> {
-                            LiveHome(viewModel)
-                            SmartThingsSettings(viewModel)
-                            HomeAssistantSettings(viewModel)
-                        }
-                        "Fotos" -> GooglePhotosSettings(viewModel.googlePhotos)
-                        "Aplicativo" -> LumiPanel {
-                            LumiLabel("Configurações gerais", 17, bold = true)
-                            LumiChip("Abrir configurações do aplicativo", icon = Icons.Rounded.Settings, onClick = onAppSettings)
-                        }
-                    }
-                }
                 "voz" -> VoicePanel(viewModel, onModule, onHome)
             }
             }
