@@ -29,7 +29,7 @@ Agenda, lembretes, Redmine e Spotify reutilizam as integrações existentes do p
 
 As configurações têm um menu lateral dividido em Painel, Aparelho, Casa e Mais. Brilho, proteção OLED e animações ficam em **Tela e brilho**. Tempo de espera e fundos do descanso ficam em **Modo descanso**.
 
-Em **Cor dos cards**, escolha a cor e a opacidade dos cards do Painel. Toque em um card na prévia para mudar só ele. O texto muda entre claro e escuro conforme o fundo. O card de clima mantém a imagem do tempo até receber uma cor própria, e a imagem da câmera cobre o card inteiro.
+Em **Cor dos cards**, escolha a cor e a opacidade dos cards e botões do Lumi Home. A escolha geral vale para todas as telas, incluindo as abas e os botões do topo. Diálogos, imagens de câmera e o painel de trabalho não mudam. Toque em um card na prévia para mudar só ele. O texto muda entre claro e escuro conforme o fundo. O card de clima mantém a imagem do tempo até receber uma cor própria, e a imagem da câmera cobre o card inteiro.
 
 ## Clima
 

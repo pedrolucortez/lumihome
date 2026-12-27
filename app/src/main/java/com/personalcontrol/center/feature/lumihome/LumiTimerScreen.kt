@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -128,7 +127,7 @@ internal fun LumiTimerScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
             focusedLabelColor = timerAmber,
             unfocusedLabelColor = Color.White.copy(alpha = .8f),
         )
-        AlertDialog(
+        LumiAlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("Definir tempo") },
             text = {
@@ -184,11 +183,12 @@ private fun TimerFinishedContent(reset: () -> Unit) {
 
 @Composable
 private fun TimerButton(label: String, primary: Boolean = false, selected: Boolean = false, action: () -> Unit) {
-    val color = if (primary) timerAmber else if (selected) Color(0xFF555342) else timerMuted
-    Box(Modifier.clip(timerPill).background(color).border(1.dp, if (selected) timerAmber else Color.Transparent, timerPill)
+    val style = LocalCardStyle.current
+    Box(Modifier.clip(timerPill).background(if (primary) timerAmber else style.background)
+        .border(if (selected) 2.dp else 1.dp, if (selected) timerAmber else if (primary) Color.Transparent else Color.White.copy(alpha = .25f), timerPill)
         .clickable(onClick = action).height(36.dp).padding(horizontal = if (primary) 16.dp else 10.dp),
         contentAlignment = Alignment.Center) {
         Text(label, fontFamily = UrbanistFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            color = if (primary) timerBg else Color.White)
+            color = if (primary) timerBg else style.ink)
     }
 }

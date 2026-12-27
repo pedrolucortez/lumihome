@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 
-/** Cor e opacidade dos cards. A prévia repete a disposição do Painel e serve para escolher o card. */
+/** Cor e opacidade dos cards em todas as telas. A prévia repete a disposição do Painel e serve para escolher o card. */
 @Composable
 internal fun PanelCardSettings(vm: LumiHomeViewModel) {
     val config by vm.config.collectAsStateWithLifecycle()
@@ -148,6 +148,7 @@ private fun StylePanel(vm: LumiHomeViewModel, config: HomeConfig, card: String?,
             card == null -> {
                 if (config.panelCardOverrides.isNotEmpty())
                     LumiLabel("Mudar aqui substitui a aparência dos cards personalizados.", 12, LumiMuted)
+                LumiLabel("Vale também para o Início, as outras telas e os botões do topo.", 12, LumiMuted)
                 LumiLabel("O card de clima mantém a imagem do tempo até receber uma cor própria.", 12, LumiMuted)
                 if (config.panelCardStyle != CardStyle() || config.panelCardOverrides.isNotEmpty())
                     LumiChip("Restaurar padrão", icon = Icons.Rounded.Refresh) { save(CardStyle()) }

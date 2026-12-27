@@ -25,8 +25,8 @@ internal fun SmartThingsSettings(vm: LumiHomeViewModel) {
             state.configured && state.entities.isEmpty() -> "Conectado, mas nenhum ar-condicionado foi encontrado nesta conta"
             state.configured -> "Conectado · ${state.entities.size} aparelho(s)"
             else -> "Desconectado"
-        }, 14, if (state.configured && state.error == null) Color(0xFF8FE3B0) else LumiMuted, true)
-        (problem ?: state.error)?.let { LumiLabel(it, 13, Color(0xFFFFB49E)) }
+        }, 14, if (state.configured && state.error == null) LumiGood else LumiMuted, true)
+        (problem ?: state.error)?.let { LumiLabel(it, 13, LumiError) }
         state.entities.forEach { entity ->
             LumiLabel(entity.name + " · " + when {
                 !entity.available -> "indisponível"
@@ -36,7 +36,7 @@ internal fun SmartThingsSettings(vm: LumiHomeViewModel) {
         }
         val editing = !state.configured || replacing
         if (editing) {
-            OutlinedTextField(token, { token = it; problem = null }, label = { Text("Token SmartThings") },
+            OutlinedTextField(colors = lumiFieldColors(), value = token, onValueChange = { token = it; problem = null }, label = { Text("Token SmartThings") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true,
                 modifier = Modifier.fillMaxWidth())
             LumiLabel("Use um token com leitura e execução de dispositivos.", 12, LumiMuted)

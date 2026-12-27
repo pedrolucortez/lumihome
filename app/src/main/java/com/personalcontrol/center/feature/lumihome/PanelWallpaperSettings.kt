@@ -71,13 +71,13 @@ internal fun PanelWallpaperSettings(vm: LumiHomeViewModel) {
         val syncShape = RoundedCornerShape(12.dp)
         Row(Modifier.fillMaxWidth().clip(syncShape).background(LumiCard)
             .border(if (selected == "rest") 2.dp else 1.dp,
-                if (selected == "rest") LumiPrimary else Color.White.copy(alpha = .18f), syncShape)
+                if (selected == "rest") LumiPrimary else LumiBorder, syncShape)
             .clickable { vm.updateConfig { it.copy(panelWallpaper = "rest") } }.padding(8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Image(painterResource(restWallpaper.thumbnailRes), null,
                 Modifier.width(84.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f)) {
-                LumiLabel("Sincronizar com modo descanso", 14, Color.White, selected == "rest")
+                LumiLabel("Sincronizar com modo descanso", 14, LumiText, selected == "rest")
                 LumiLabel(restWallpaper.label, 12, LumiMuted)
             }
             if (selected == "rest") Icon(Icons.Rounded.CheckCircle, "Selecionado", tint = LumiPrimary)
@@ -89,7 +89,7 @@ internal fun PanelWallpaperSettings(vm: LumiHomeViewModel) {
                     val shape = RoundedCornerShape(12.dp)
                     Column(Modifier.weight(1f).clip(shape)
                         .background(LumiCard)
-                        .border(if (active) 2.dp else 1.dp, if (active) LumiPrimary else Color.White.copy(alpha = .18f), shape)
+                        .border(if (active) 2.dp else 1.dp, if (active) LumiPrimary else LumiBorder, shape)
                         .clickable { vm.updateConfig { it.copy(panelWallpaper = wallpaper.id) } }
                         .padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
@@ -97,7 +97,7 @@ internal fun PanelWallpaperSettings(vm: LumiHomeViewModel) {
                             if (active) Icon(Icons.Rounded.CheckCircle, "Selecionado",
                                 Modifier.align(Alignment.TopEnd).padding(5.dp).size(21.dp), tint = Color.White)
                         }
-                        LumiLabel(wallpaper.name, 12, Color.White, active, Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                        LumiLabel(wallpaper.name, 12, LumiText, active, Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
                     }
                 }
             }

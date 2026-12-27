@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,13 +45,11 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val sun = Color(0xFFFF9340)
-private val rain = Color(0xFF7FB2FF)
-private val soft = Color.White.copy(alpha = .78f)
-private val line = Color.White.copy(alpha = .12f)
 private val cardShape = RoundedCornerShape(16.dp)
-private fun Modifier.weatherBox() = clip(cardShape).background(Color(0xFF0A2240).copy(alpha = .66f))
-    .border(1.dp, line, cardShape).padding(12.dp)
+private val CardStyle.sun: Color get() = if (light) Color(0xFFB34700) else Color(0xFFFF9340)
+private val CardStyle.rain: Color get() = if (light) Color(0xFF1F5FB8) else Color(0xFF7FB2FF)
+private fun Modifier.weatherBox(style: CardStyle) = clip(cardShape).background(style.background)
+    .border(1.dp, Color.White.copy(alpha = .2f), cardShape).padding(12.dp)
 
 private fun kindIcon(kind: WeatherConditionKind): ImageVector = when (kind) {
     WeatherConditionKind.CLEAR_DAY -> Icons.Rounded.WbSunny
@@ -64,10 +61,10 @@ private fun kindIcon(kind: WeatherConditionKind): ImageVector = when (kind) {
     WeatherConditionKind.PARTLY_CLOUDY -> Icons.Rounded.WbCloudy
 }
 
-private fun kindTint(kind: WeatherConditionKind): Color = when (kind) {
-    WeatherConditionKind.CLEAR_DAY -> sun
-    WeatherConditionKind.CLEAR_NIGHT, WeatherConditionKind.RAIN, WeatherConditionKind.STORM -> rain
-    else -> Color.White
+private fun kindTint(kind: WeatherConditionKind, style: CardStyle): Color = when (kind) {
+    WeatherConditionKind.CLEAR_DAY -> style.sun
+    WeatherConditionKind.CLEAR_NIGHT, WeatherConditionKind.RAIN, WeatherConditionKind.STORM -> style.rain
+    else -> style.ink
 }
 
 @Composable
@@ -100,17 +97,17 @@ private fun WeatherHeader(weather: WeatherSnapshot?, onPlace: () -> Unit, onRefr
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Rounded.LocationOn, null, Modifier.size(13.dp), tint = Color.White)
                 LumiLabel("MINHA LOCALIZAÇÃO", 10, Color.White, true)
-                Icon(Icons.Rounded.Edit, "Trocar cidade", Modifier.size(13.dp), tint = soft)
+                Icon(Icons.Rounded.Edit, "Trocar cidade", Modifier.size(13.dp), tint = Color.White.copy(alpha = .78f))
             }
             LumiLabel(weather?.city ?: "Clima", 26, Color.White, true)
             LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 13, Color.White, true)
-            if (weather != null) LumiLabel("Máx: ${weather.maxTempC ?: "—"}°   Mín: ${weather.minTempC ?: "—"}°", 11, soft)
+            if (weather != null) LumiLabel("Máx: ${weather.maxTempC ?: "—"}°   Mín: ${weather.minTempC ?: "—"}°", 11, Color.White.copy(alpha = .78f))
         }
         Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onRefresh), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Refresh, "Atualizar previsão", Modifier.size(18.dp), tint = soft)
+            Icon(Icons.Rounded.Refresh, "Atualizar previsão", Modifier.size(18.dp), tint = Color.White.copy(alpha = .78f))
         }
         Spacer(Modifier.width(14.dp))
-        if (weather != null) Icon(kindIcon(weather.conditionKind), null, Modifier.size(46.dp), tint = kindTint(weather.conditionKind))
+        if (weather != null) Icon(kindIcon(weather.conditionKind), null, Modifier.size(46.dp), tint = kindTint(weather.conditionKind, CardStyle()))
         Spacer(Modifier.width(12.dp))
         Text(weather?.let { "${it.tempC}°" } ?: "—", color = Color.White, fontFamily = UrbanistFamily,
             fontWeight = FontWeight.Light, fontSize = 58.sp, maxLines = 1)
@@ -119,35 +116,39 @@ private fun WeatherHeader(weather: WeatherSnapshot?, onPlace: () -> Unit, onRefr
 
 @Composable
 private fun CardTitle(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(icon, null, Modifier.size(13.dp), tint = soft)
-        LumiLabel(text, 10, soft, true)
+        Icon(icon, null, Modifier.size(13.dp), tint = ink.copy(alpha = .78f))
+        LumiLabel(text, 10, ink.copy(alpha = .78f), true)
     }
 }
 
 @Composable
-private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(LumiText.copy(alpha = .12f)))
 
 @Composable
 private fun HourlyCard(weather: WeatherSnapshot) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
     val columns = remember(weather) { hourColumns(weather) }
-    Column(Modifier.fillMaxWidth().weatherBox(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().weatherBox(style), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CardTitle(Icons.Rounded.Schedule, "PREVISÃO POR HORA")
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { LumiLabel(weatherSummary(weather), 11, Color.White) }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { LumiLabel(weatherSummary(weather), 11, ink) }
         }
         Divider()
-        if (columns.isEmpty()) LumiLabel("Previsão horária indisponível", 12, Color.White)
+        if (columns.isEmpty()) LumiLabel("Previsão horária indisponível", 12, ink)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fits = maxWidth >= 600.dp
             Row(Modifier.fillMaxWidth().then(if (fits) Modifier else Modifier.horizontalScroll(rememberScrollState()))) {
                 columns.forEach { hour ->
                     Column(if (fits) Modifier.weight(if (hour.event) 1.5f else 1f) else Modifier.width(if (hour.event) 100.dp else 64.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LumiLabel(hour.label, 11, Color.White, true)
+                        LumiLabel(hour.label, 11, ink, true)
                         Icon(hour.kind?.let(::kindIcon) ?: Icons.Rounded.WbTwilight, null, Modifier.size(20.dp),
-                            tint = hour.kind?.let(::kindTint) ?: sun)
-                        LumiLabel(hour.value, if (hour.event) 11 else 14, Color.White, true)
+                            tint = hour.kind?.let { kindTint(it, style) } ?: style.sun)
+                        LumiLabel(hour.value, if (hour.event) 11 else 14, ink, true)
                     }
                 }
             }
@@ -157,10 +158,12 @@ private fun HourlyCard(weather: WeatherSnapshot) {
 
 @Composable
 private fun DailyCard(weather: WeatherSnapshot, modifier: Modifier) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
     val days = weather.daily.take(10)
     val low = days.mapNotNull { it.minC }.minOrNull() ?: 0
     val range = ((days.mapNotNull { it.maxC }.maxOrNull() ?: 1) - low).coerceAtLeast(1)
-    Column(modifier.weatherBox()) {
+    Column(modifier.weatherBox(style)) {
         CardTitle(Icons.Rounded.CalendarMonth, "PREVISÃO DE ${days.size} DIAS", Modifier.padding(bottom = 6.dp))
         days.forEachIndexed { index, day ->
             Divider()
@@ -169,24 +172,24 @@ private fun DailyCard(weather: WeatherSnapshot, modifier: Modifier) {
                     LocalDate.parse(day.date).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.forLanguageTag("pt-BR"))
                 }.getOrDefault("—").replace(".", "").replaceFirstChar { it.uppercase() }
                 val kind = OpenMeteoWeatherClient.mapWmoCode(day.code, true).second
-                LumiLabel(label, 13, Color.White, true, Modifier.width(44.dp))
-                Icon(kindIcon(kind), null, Modifier.size(17.dp), tint = kindTint(kind))
+                LumiLabel(label, 13, ink, true, Modifier.width(44.dp))
+                Icon(kindIcon(kind), null, Modifier.size(17.dp), tint = kindTint(kind, style))
                 Box(Modifier.width(38.dp).padding(start = 3.dp)) {
                     if (kind in setOf(WeatherConditionKind.RAIN, WeatherConditionKind.STORM) && (day.rainChance ?: 0) > 0)
-                        LumiLabel("${day.rainChance}%", 9, rain, true)
+                        LumiLabel("${day.rainChance}%", 9, style.rain, true)
                 }
-                LumiLabel(day.minC?.let { "$it°" } ?: "—", 12, soft)
+                LumiLabel(day.minC?.let { "$it°" } ?: "—", 12, ink.copy(alpha = .78f))
                 Canvas(Modifier.weight(1f).height(10.dp).padding(horizontal = 6.dp)) {
                     val y = size.height / 2
                     val stroke = 4.dp.toPx()
                     fun x(temp: Int) = stroke / 2 + (size.width - stroke) * ((temp - low).toFloat() / range).coerceIn(0f, 1f)
-                    drawLine(Color.White.copy(alpha = .16f), Offset(stroke / 2, y), Offset(size.width - stroke / 2, y), stroke, StrokeCap.Round)
+                    drawLine(ink.copy(alpha = .16f), Offset(stroke / 2, y), Offset(size.width - stroke / 2, y), stroke, StrokeCap.Round)
                     if (day.minC != null && day.maxC != null) drawLine(
                         Brush.horizontalGradient(listOf(Color(0xFF6FB7FF), Color(0xFF5FD08A), Color(0xFFFFA84D)), x(day.minC), x(day.maxC) + 1f),
                         Offset(x(day.minC), y), Offset(x(day.maxC), y), stroke, StrokeCap.Round)
-                    if (index == 0) drawCircle(Color.White, 3.dp.toPx(), Offset(x(weather.tempC), y))
+                    if (index == 0) drawCircle(ink, 3.dp.toPx(), Offset(x(weather.tempC), y))
                 }
-                LumiLabel(day.maxC?.let { "$it°" } ?: "—", 12, Color.White, true)
+                LumiLabel(day.maxC?.let { "$it°" } ?: "—", 12, ink, true)
             }
         }
     }
@@ -194,6 +197,8 @@ private fun DailyCard(weather: WeatherSnapshot, modifier: Modifier) {
 
 @Composable
 private fun MetricCards(weather: WeatherSnapshot, now: LocalTime, modifier: Modifier) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
     val gap = Arrangement.spacedBy(10.dp)
     Column(modifier, verticalArrangement = gap) {
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = gap) {
@@ -201,7 +206,7 @@ private fun MetricCards(weather: WeatherSnapshot, now: LocalTime, modifier: Modi
             val uv = weather.uvIndex?.roundToInt()
             Metric(Icons.Rounded.WbSunny, "ÍNDICE UV", uv?.toString() ?: "—", uvAdvice(weather, now), cell) {
                 if (uv != null) {
-                    LumiLabel(uvLabel(uv), 13, Color.White, true)
+                    LumiLabel(uvLabel(uv), 13, ink, true)
                     UvBar(uv)
                 }
             }
@@ -214,7 +219,7 @@ private fun MetricCards(weather: WeatherSnapshot, now: LocalTime, modifier: Modi
                 weather.windDirection?.let { degrees ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()) {
-                        LumiLabel("Direção\n${windDirection(degrees)}", 11, Color.White)
+                        LumiLabel("Direção\n${windDirection(degrees)}", 11, ink)
                         Compass(degrees)
                     }
                 }
@@ -225,7 +230,7 @@ private fun MetricCards(weather: WeatherSnapshot, now: LocalTime, modifier: Modi
             Metric(Icons.Rounded.WaterDrop, "PRECIPITAÇÃO", weather.rainLast24Mm?.let(::millimeters) ?: "—",
                 weather.rainNext24Mm?.let {
                     if (it < .05) "Sem chuva prevista para as próximas 24 horas." else "${millimeters(it)} previstos para as próximas 24 horas."
-                } ?: "", cell) { LumiLabel("Nas últimas 24h", 11, Color.White) }
+                } ?: "", cell) { LumiLabel("Nas últimas 24h", 11, ink) }
             Metric(Icons.Rounded.Thermostat, "SENSAÇÃO", "${weather.feelsLikeC}°", feelsText(weather.feelsLikeC, weather.tempC), cell)
             Metric(Icons.Rounded.WaterDrop, "UMIDADE", weather.humidity?.let { "$it%" } ?: "—",
                 weather.dewPointC?.let { "O ponto de orvalho é de $it°." } ?: "", cell)
@@ -236,42 +241,48 @@ private fun MetricCards(weather: WeatherSnapshot, now: LocalTime, modifier: Modi
 @Composable
 private fun Metric(icon: ImageVector, title: String, value: String, detail: String, modifier: Modifier,
                    content: @Composable ColumnScope.() -> Unit = {}) {
-    Column(modifier.weatherBox()) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
+    Column(modifier.weatherBox(style)) {
         CardTitle(icon, title)
         Spacer(Modifier.height(8.dp))
-        LumiLabel(value, 24, Color.White, true)
+        LumiLabel(value, 24, ink, true)
         content()
         Spacer(Modifier.weight(1f))
-        Text(detail, color = Color.White, fontFamily = UrbanistFamily, fontWeight = FontWeight.Medium,
+        Text(detail, color = ink, fontFamily = UrbanistFamily, fontWeight = FontWeight.Medium,
             fontSize = 11.sp, lineHeight = 14.sp, maxLines = 3)
     }
 }
 
 @Composable
 private fun UvBar(uv: Int) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
     Canvas(Modifier.fillMaxWidth().padding(top = 8.dp).height(8.dp)) {
         val y = size.height / 2
         val stroke = 4.dp.toPx()
         drawLine(Brush.horizontalGradient(listOf(Color(0xFF55D07A), Color(0xFFFFD54F), Color(0xFFFF8A4C), Color(0xFFE0569B))),
             Offset(stroke / 2, y), Offset(size.width - stroke / 2, y), stroke, StrokeCap.Round)
-        drawCircle(Color.White, 4.dp.toPx(), Offset((size.width * (uv / 11f).coerceIn(0f, 1f)).coerceIn(size.height / 2, size.width - size.height / 2), y))
+        drawCircle(ink, 4.dp.toPx(), Offset((size.width * (uv / 11f).coerceIn(0f, 1f)).coerceIn(size.height / 2, size.width - size.height / 2), y))
     }
 }
 
 /** Caminho do sol. O trecho já percorrido fica em destaque; à noite só o pontilhado aparece. */
 @Composable
 private fun SunArc(progress: Float?) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
     Canvas(Modifier.fillMaxWidth().padding(top = 8.dp).height(38.dp)) {
         val dot = 5.dp.toPx()
         val arc = Size(size.width - 2 * dot, (size.height - dot) * 2)
         val corner = Offset(dot, dot)
-        drawArc(Color.White.copy(alpha = .35f), 180f, 180f, false, corner, arc,
+        drawArc(ink.copy(alpha = .35f), 180f, 180f, false, corner, arc,
             style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))))
-        drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+        drawLine(ink.copy(alpha = .12f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
         if (progress != null) {
-            drawArc(sun, 180f, 180f * progress, false, corner, arc, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
+            drawArc(style.sun, 180f, 180f * progress, false, corner, arc, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
             val angle = PI * (1 + progress)
-            drawCircle(sun, dot, Offset((corner.x + arc.width / 2 * (1 + cos(angle))).toFloat(),
+            drawCircle(style.sun, dot, Offset((corner.x + arc.width / 2 * (1 + cos(angle))).toFloat(),
                 (corner.y + arc.height / 2 * (1 + sin(angle))).toFloat()))
         }
     }
@@ -280,20 +291,22 @@ private fun SunArc(progress: Float?) {
 /** A seta aponta para onde o vento vai; os graus informam de onde ele vem. */
 @Composable
 private fun Compass(degrees: Int) {
+    val style = LocalCardStyle.current
+    val ink = style.ink
     Box(Modifier.size(50.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Color.White.copy(alpha = .35f), size.minDimension / 2 - 1.dp.toPx(),
+            drawCircle(ink.copy(alpha = .35f), size.minDimension / 2 - 1.dp.toPx(),
                 style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 6f))))
             val angle = Math.toRadians(degrees.toDouble())
             val reach = size.minDimension * .25f
             val from = Offset((sin(angle) * reach).toFloat(), (-cos(angle) * reach).toFloat())
-            drawLine(rain, center + from, center - from, 2.dp.toPx(), StrokeCap.Round)
-            drawCircle(Color.White, 3.dp.toPx(), center - from)
+            drawLine(style.rain, center + from, center - from, 2.dp.toPx(), StrokeCap.Round)
+            drawCircle(ink, 3.dp.toPx(), center - from)
         }
-        LumiLabel("N", 7, soft, modifier = Modifier.align(Alignment.TopCenter))
-        LumiLabel("S", 7, soft, modifier = Modifier.align(Alignment.BottomCenter))
-        LumiLabel("L", 7, soft, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp))
-        LumiLabel("O", 7, soft, modifier = Modifier.align(Alignment.CenterStart).padding(start = 3.dp))
+        LumiLabel("N", 7, ink.copy(alpha = .78f), modifier = Modifier.align(Alignment.TopCenter))
+        LumiLabel("S", 7, ink.copy(alpha = .78f), modifier = Modifier.align(Alignment.BottomCenter))
+        LumiLabel("L", 7, ink.copy(alpha = .78f), modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp))
+        LumiLabel("O", 7, ink.copy(alpha = .78f), modifier = Modifier.align(Alignment.CenterStart).padding(start = 3.dp))
     }
 }
 
@@ -314,7 +327,7 @@ private fun PlaceDialog(vm: LumiHomeViewModel, onClose: () -> Unit) {
             status = if (it.isEmpty()) "Nenhuma cidade encontrada." else null
         }.onFailure { status = "Não foi possível buscar. Confira a internet." }
     }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Cidade da previsão") },
+    LumiAlertDialog(onDismissRequest = onClose, title = { Text("Cidade da previsão") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it }, label = { Text("Buscar cidade") }, singleLine = true,

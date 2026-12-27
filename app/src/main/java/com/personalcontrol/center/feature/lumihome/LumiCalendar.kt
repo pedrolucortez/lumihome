@@ -38,20 +38,27 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal data class AgendaPalette(
-    val surface: Color = LumiSurface,
-    val card: Color = LumiCard,
-    val border: Color = LumiBorder,
-    val primary: Color = LumiPrimary,
-    val ink: Color = LumiInk,
-    val text: Color = LumiText,
-    val muted: Color = LumiMuted,
+    val surface: Color,
+    val card: Color,
+    val border: Color,
+    val primary: Color,
+    val ink: Color,
+    val text: Color,
+    val muted: Color,
+)
+
+/** Cores da Agenda do Lumi Home. O painel de trabalho informa as suas. */
+@Composable
+internal fun lumiAgendaPalette() = AgendaPalette(
+    surface = LumiSurface, card = LumiText.copy(alpha = .1f), border = LumiBorder,
+    primary = LumiPrimary, ink = LumiInk, text = LumiText, muted = LumiMuted,
 )
 
 @Composable
 internal fun LumiCalendar(
     events: List<CalendarEvent>,
     reminders: List<Reminder>,
-    palette: AgendaPalette = AgendaPalette(),
+    palette: AgendaPalette,
     onToggleReminder: ((Reminder) -> Unit)? = null,
     onAddReminder: (() -> Unit)? = null,
     onOpenCalendar: (() -> Unit)? = null,

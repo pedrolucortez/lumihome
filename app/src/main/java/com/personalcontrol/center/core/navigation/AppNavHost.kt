@@ -30,6 +30,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.personalcontrol.center.feature.lumihome.LumiHomeViewModel
 import com.personalcontrol.center.feature.lumihome.LumiCenterPanel
 import com.personalcontrol.center.feature.lumihome.LumiHomeScreen
+import com.personalcontrol.center.feature.lumihome.LumiStyledScreen
 import com.personalcontrol.center.feature.lumihome.LumiModuleScreen
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -141,25 +142,25 @@ fun AppNavHost(
     ) {
         composable<AppDestination.LumiPanel> {
             LumiMotionLayer(depth = depthMotion, motion = animations) {
-                LumiCenterPanel(lumi, onModule = ::goModule, onHome = ::goHome)
+                LumiStyledScreen(lumi) { LumiCenterPanel(lumi, onModule = ::goModule, onHome = ::goHome) }
             }
         }
         composable<AppDestination.LumiHome> {
             LumiMotionLayer(depth = depthMotion, motion = animations) {
-                LumiHomeScreen(lumi, onModule = ::goModule, onWork = {
+                LumiStyledScreen(lumi) { LumiHomeScreen(lumi, onModule = ::goModule, onWork = {
                     navController.navigate(AppDestination.Dashboard) { launchSingleTop = true }
-                })
+                }) }
             }
         }
         composable<AppDestination.LumiModule> { entry ->
             val route = entry.toRoute<AppDestination.LumiModule>()
             LumiMotionLayer(depth = depthMotion, motion = animations) {
-            LumiModuleScreen(
+            LumiStyledScreen(lumi) { LumiModuleScreen(
                 module = route.module, viewModel = lumi,
                 onHome = ::goHome, onModule = ::goModule,
                 onBack = { if (!navController.popBackStack()) goHome() },
                 onAppSettings = { navController.navigate(AppDestination.Settings) { launchSingleTop = true } },
-            )
+            ) }
             }
         }
         composable<AppDestination.Dashboard> {

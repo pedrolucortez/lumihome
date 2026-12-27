@@ -142,8 +142,7 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
             }
         }
         message?.let {
-            Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(14.dp))
-                .background(LumiCard).clickable { vm.clearMessage() }.padding(12.dp)) { LumiLabel(it) }
+            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { vm.clearMessage() }
         }
     }
 }

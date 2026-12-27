@@ -33,9 +33,7 @@ import androidx.compose.material3.Text
 import kotlinx.coroutines.delay
 
 private val toolShape = RoundedCornerShape(16.dp)
-private val toolSurface = Color(0xCC101918)
 private val toolEdge = Color.White.copy(alpha = .16f)
-private val toolAccent = Color(0xFFFFAB19)
 
 @Composable
 internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = Modifier) {
@@ -48,7 +46,7 @@ internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = M
             now = android.os.SystemClock.elapsedRealtime()
         }
     }
-    Text(formatStopwatch(state.elapsed(now)), modifier, color = Color.White,
+    Text(formatStopwatch(state.elapsed(now)), modifier, color = LumiText,
         fontFamily = FontFamily.Monospace, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
         maxLines = 1)
 }
@@ -58,7 +56,7 @@ internal fun StopwatchDisplay(tools: LumiToolsController, modifier: Modifier = M
 internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier) {
     val state by tools.stopwatch.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
-    Box(modifier.clip(toolShape).background(toolSurface).border(1.dp, toolEdge, toolShape)
+    Box(modifier.clip(toolShape).background(LumiSurface).border(1.dp, toolEdge, toolShape)
         .combinedClickable(
             onClickLabel = if (state.running) "Pausar cronômetro" else "Iniciar cronômetro",
             onLongClickLabel = "Zerar cronômetro",
@@ -70,22 +68,22 @@ internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier) {
                 }
             },
         ).padding(10.dp)) {
-        LumiLabel("Cronômetro", 13, Color.White, true)
+        LumiLabel("Cronômetro", 13, LumiText, true)
         StopwatchDisplay(tools, Modifier.align(Alignment.Center))
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(Color.White.copy(alpha = .07f)).border(1.dp, toolEdge, RoundedCornerShape(20.dp))
+            .background(LumiText.copy(alpha = .07f)).border(1.dp, toolEdge, RoundedCornerShape(20.dp))
             .padding(7.dp), contentAlignment = Alignment.Center) {
-            LumiLabel(if (state.running) "Ⅱ  Pausar" else "▷  Iniciar", 12, Color.White.copy(alpha = .72f), true)
+            LumiLabel(if (state.running) "Ⅱ  Pausar" else "▷  Iniciar", 12, LumiText.copy(alpha = .72f), true)
         }
     }
 }
 
 @Composable
 internal fun CalculatorTile(modifier: Modifier, onOpen: () -> Unit) {
-    Box(modifier.clip(toolShape).background(toolSurface).border(1.dp, toolEdge, toolShape)
+    Box(modifier.clip(toolShape).background(LumiSurface).border(1.dp, toolEdge, toolShape)
         .clickable(onClick = onOpen).padding(10.dp)) {
-        LumiLabel("Calculadora", 13, Color.White, true)
-        Icon(Icons.Rounded.Calculate, null, Modifier.align(Alignment.Center).size(30.dp), tint = toolAccent)
+        LumiLabel("Calculadora", 13, LumiText, true)
+        Icon(Icons.Rounded.Calculate, null, Modifier.align(Alignment.Center).size(30.dp), tint = LocalCardStyle.current.accent)
     }
 }
 
@@ -113,31 +111,31 @@ private fun CalculatorScreen(tools: LumiToolsController, modifier: Modifier) {
         val wide = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (wide) {
-                Column(Modifier.weight(1f).fillMaxHeight().clip(toolShape).background(toolSurface)
+                Column(Modifier.weight(1f).fillMaxHeight().clip(toolShape).background(LumiSurface)
                     .border(1.dp, toolEdge, toolShape).padding(12.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        LumiLabel("Calculadora", 17, Color.White, true, Modifier.weight(1f))
-                        Icon(Icons.Rounded.Calculate, null, Modifier.size(18.dp), tint = toolAccent)
+                        LumiLabel("Calculadora", 17, LumiText, true, Modifier.weight(1f))
+                        Icon(Icons.Rounded.Calculate, null, Modifier.size(18.dp), tint = LocalCardStyle.current.accent)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        LumiLabel("Histórico recente", 12, Color.White.copy(alpha = .65f), modifier = Modifier.weight(1f))
-                        if (state.history.isNotEmpty()) LumiChip("Limpar") { tools.clearHistory() }
+                        LumiLabel("Histórico recente", 12, LumiText.copy(alpha = .65f), modifier = Modifier.weight(1f))
+                        if (state.history.isNotEmpty()) InsideCard { LumiChip("Limpar") { tools.clearHistory() } }
                     }
-                    if (state.history.isEmpty()) LumiLabel("Os resultados aparecerão aqui.", 12, Color.White.copy(alpha = .6f))
+                    if (state.history.isEmpty()) LumiLabel("Os resultados aparecerão aqui.", 12, LumiText.copy(alpha = .6f))
                     state.history.take(8).forEach { item ->
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = .08f))
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LumiText.copy(alpha = .08f))
                             .padding(9.dp), horizontalAlignment = Alignment.End) {
-                            LumiLabel(item.expression, 12, Color.White.copy(alpha = .7f))
-                            LumiLabel(item.result, 16, Color.White, true)
+                            LumiLabel(item.expression, 12, LumiText.copy(alpha = .7f))
+                            LumiLabel(item.result, 16, LumiText, true)
                         }
                     }
                 }
             }
-            Column(Modifier.weight(2f).fillMaxHeight().clip(toolShape).background(toolSurface)
+            Column(Modifier.weight(2f).fillMaxHeight().clip(toolShape).background(LumiSurface)
                 .border(1.dp, toolEdge, toolShape).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1.7f).clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = .35f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    .background(LocalCardStyle.current.insetBackground).padding(horizontal = 10.dp, vertical = 5.dp)) {
                     val density = LocalDensity.current
                     val result = formatCalculator(state.entry)
                     val hasExpression = state.expression.isNotEmpty()
@@ -152,7 +150,7 @@ private fun CalculatorScreen(tools: LumiToolsController, modifier: Modifier) {
                     Column(Modifier.fillMaxSize()) {
                         if (hasExpression) {
                             Box(Modifier.fillMaxWidth().weight(.30f), contentAlignment = Alignment.CenterEnd) {
-                                Text(state.expression, color = Color.White.copy(alpha = .65f),
+                                Text(state.expression, color = LumiText.copy(alpha = .65f),
                                     style = TextStyle(fontSize = expressionSize.sp,
                                         platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -160,7 +158,7 @@ private fun CalculatorScreen(tools: LumiToolsController, modifier: Modifier) {
                         }
                         Box(Modifier.fillMaxWidth().weight(if (hasExpression) .70f else 1f),
                             contentAlignment = Alignment.CenterEnd) {
-                            Text(result, color = Color.White,
+                            Text(result, color = LumiText,
                                 style = TextStyle(fontSize = resultSize.sp,
                                     platformStyle = PlatformTextStyle(includeFontPadding = false)),
                                 maxLines = 1, softWrap = false)
@@ -173,18 +171,18 @@ private fun CalculatorScreen(tools: LumiToolsController, modifier: Modifier) {
                     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         keys.forEach { key ->
                             val op = key in setOf("÷", "×", "−", "+", "=")
-                            val color = if (op) toolAccent else if (key in setOf("AC", "±", "%"))
-                                Color.White.copy(alpha = .22f) else Color.White.copy(alpha = .07f)
+                            val color = if (op) LocalCardStyle.current.accent else if (key in setOf("AC", "±", "%"))
+                                LumiText.copy(alpha = .22f) else LumiText.copy(alpha = .07f)
                             Box(Modifier.weight(if (key == "0") 2f else 1f).fillMaxHeight()
                                 .clip(RoundedCornerShape(10.dp)).background(color)
                                 .clickable { tools.press(key) }, contentAlignment = Alignment.Center) {
-                                LumiLabel(key, 19, if (op) Color.Black else Color.White, true)
+                                LumiLabel(key, 19, if (op) (if (LocalCardStyle.current.light) Color.White else Color.Black) else LumiText, true)
                             }
                         }
                     }
                 }
                 if (!wide && state.history.isNotEmpty()) {
-                    LumiLabel("Último resultado · ${state.history.first().result}", 12, Color.White)
+                    LumiLabel("Último resultado · ${state.history.first().result}", 12, LumiText)
                 }
             }
         }

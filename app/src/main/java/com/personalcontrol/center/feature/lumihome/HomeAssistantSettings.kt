@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -84,9 +83,9 @@ private fun ConnectionPanel(vm: LumiHomeViewModel, connection: HomeConnection) {
                 connection.loading -> "Conectando…"
                 else -> connection.error ?: "Desconectado"
             }, 13, LumiMuted)
-        OutlinedTextField(url, { url = it }, label = { Text("URL do servidor") },
+        OutlinedTextField(colors = lumiFieldColors(), value = url, onValueChange = { url = it }, label = { Text("URL do servidor") },
             placeholder = { Text("https://home.example.com") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(token, { token = it }, label = { Text("Token de acesso") },
+        OutlinedTextField(colors = lumiFieldColors(), value = token, onValueChange = { token = it }, label = { Text("Token de acesso") },
             placeholder = { if (connection.configured) Text("Em branco mantém o token salvo") },
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
         Text("Crie um token de longa duração no seu perfil do Home Assistant, em Segurança. " +
@@ -111,7 +110,7 @@ private fun ConnectionPanel(vm: LumiHomeViewModel, connection: HomeConnection) {
             }
         }
     }
-    if (confirmDisconnect) AlertDialog(
+    if (confirmDisconnect) LumiAlertDialog(
         onDismissRequest = { confirmDisconnect = false },
         title = { Text("Remover conexão?") },
         text = { Text("O endereço e o token serão apagados. Os dispositivos escolhidos por ambiente continuam salvos.") },
@@ -150,7 +149,7 @@ private fun EntityPicker(
     fun pick(id: String) {
         selected = if (id in selected) selected - id else selected + id
     }
-    AlertDialog(
+    LumiAlertDialog(
         onDismissRequest = onClose,
         title = { Text(title) },
         text = {

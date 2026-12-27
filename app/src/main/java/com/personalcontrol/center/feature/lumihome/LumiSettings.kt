@@ -44,7 +44,7 @@ import com.personalcontrol.center.feature.settings.SettingsViewModel
 internal enum class SettingsSection(
     val id: String, val group: String, val title: String, val detail: String, val icon: ImageVector,
 ) {
-    CARDS("cards", "Painel", "Cor dos cards", "Cor e opacidade dos cards do Painel.", Icons.Rounded.Palette),
+    CARDS("cards", "Painel", "Cor dos cards", "Cor e opacidade dos cards e botões em todas as telas.", Icons.Rounded.Palette),
     WIDGETS("widgets", "Painel", "Widgets", "O que aparece nos quatro cards de baixo do Painel.", Icons.Rounded.Dashboard),
     WALLPAPER("fundo", "Painel", "Papel de parede", "Fundo de todas as telas do Lumi Home.", Icons.Rounded.Wallpaper),
     SCREEN("tela", "Aparelho", "Tela e brilho", "Brilho, energia e animações.", Icons.Rounded.BrightnessMedium),
@@ -99,10 +99,10 @@ private fun SectionContent(section: SettingsSection, vm: LumiHomeViewModel, onAp
     // Cada seção começa do topo.
     key(section) {
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(LumiSurface.copy(alpha = .85f))
+            Row(Modifier.clip(RoundedCornerShape(14.dp)).background(LumiSurface)
                 .padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LumiLabel(section.title, 16, Color.White, true)
+                LumiLabel(section.title, 16, bold = true)
                 LumiLabel(section.detail, 12, LumiMuted, modifier = Modifier.weight(1f, fill = false))
             }
             when (section) {

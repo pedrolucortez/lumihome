@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -64,7 +63,7 @@ internal fun TapoCameras(vm: LumiHomeViewModel) {
                     TapoLiveTile(camera, index, active = playing == null && editing == null) { playing = camera }
                 }
                 Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(28.dp)
-                    .clip(CircleShape).background(LumiSurface.copy(alpha = 0.9f))
+                    .clip(CircleShape).background(LumiSurface)
                     .clickable { editing = index }, contentAlignment = Alignment.Center) {
                     Icon(if (camera == null) Icons.Rounded.Videocam else Icons.Rounded.Settings,
                         if (camera == null) "Configurar câmera" else "Editar câmera",
@@ -134,7 +133,7 @@ private fun TapoEditor(index: Int, current: TapoCamera?, onClose: () -> Unit, on
     var searching by remember { mutableStateOf(false) }
     var searchInfo by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<List<String>>(emptyList()) }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Configurar Tapo ${index + 1}") },
+    LumiAlertDialog(onDismissRequest = onClose, title = { Text("Configurar Tapo ${index + 1}") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LumiLabel("No app Tapo, crie uma Conta da câmera em Configurações avançadas.", 12, LumiMuted)

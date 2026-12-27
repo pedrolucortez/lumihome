@@ -154,7 +154,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                     TapoCameras(viewModel)
                     val cameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
                     if (cameras.isEmpty()) {
-                        LumiLabel("Para exibir câmeras adicionais do Home Assistant, configure a conexão em Configurações → Conexões.", 12, LumiMuted)
+                        LumiLabel("Para exibir câmeras adicionais do Home Assistant, configure a conexão em Configurações → Conexões.", 12, Color.White)
                     } else {
                         cameras.chunked(2).forEachIndexed { row, pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -168,7 +168,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                 }
                 "agenda" -> {
                     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
-                    LumiCalendar(snapshot.calendarEvents, snapshot.reminders)
+                    LumiCalendar(snapshot.calendarEvents, snapshot.reminders, lumiAgendaPalette())
                 }
                 "fotos" -> {
                     GooglePhotosSettings(viewModel.googlePhotos)
@@ -179,8 +179,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
             }
         }
         message?.let {
-            Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(RoundedCornerShape(14.dp))
-                .background(LumiCard).clickable { viewModel.clearMessage() }.padding(12.dp)) { LumiLabel(it) }
+            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { viewModel.clearMessage() }
         }
     }
 }
@@ -189,7 +188,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
 internal fun LumiPanel(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(LumiSurface)
         .border(1.dp, LumiBorder, RoundedCornerShape(20.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        verticalArrangement = Arrangement.spacedBy(8.dp)) { InsideCard { content() } }
 }
 
 @Composable
@@ -316,9 +315,9 @@ internal fun CameraTile(name: String, index: Int, bitmap: androidx.compose.ui.gr
         video?.invoke()
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.2f), Color.Black.copy(alpha = 0.85f)))))
         LumiLabel(status ?: if (bitmap == null) "Prévia · indisponível" else "Câmera · " + (index + 1),
-            11, LumiText, modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
+            11, Color.White, modifier = Modifier.align(Alignment.TopStart).padding(9.dp)
                 .clip(RoundedCornerShape(30.dp)).background(LumiBg.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 3.dp))
-        LumiLabel(name, 16, LumiText, true, Modifier.align(Alignment.BottomStart).padding(10.dp))
+        LumiLabel(name, 16, Color.White, true, Modifier.align(Alignment.BottomStart).padding(10.dp))
     }
 }
 

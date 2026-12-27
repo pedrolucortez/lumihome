@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -118,8 +117,8 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
                 .clickable { editing = index }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(widget?.let { chosenIcon(it, Icons.Rounded.Dashboard) } ?: Icons.Rounded.Add,
-                    null, Modifier.size(22.dp), tint = Color.White)
-                LumiLabel("Widget ${index + 1} · $name", 14, Color.White, modifier = Modifier.weight(1f))
+                    null, Modifier.size(22.dp), tint = LumiText)
+                LumiLabel("Widget ${index + 1} · $name", 14, modifier = Modifier.weight(1f))
                 LumiLabel("Editar", 12, LumiMuted)
             }
         }
@@ -133,7 +132,7 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
         var query by remember(index) { mutableStateOf("") }
         val originalName = choices.firstOrNull { it.widget.type == initial?.type && it.widget.id == initial?.id }?.name
         var displayName by remember(index) { mutableStateOf(initial?.displayName ?: originalName.orEmpty()) }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text("Widget ${index + 1}") },
+        LumiAlertDialog(onDismissRequest = { editing = null }, title = { Text("Widget ${index + 1}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(displayName, { displayName = it }, label = { Text("Nome no painel") },
