@@ -649,6 +649,13 @@ fun DisplaySettingsContent(prefs: UserPreferences, viewModel: SettingsViewModel)
             "O modo escolhido é ativado após ${prefs.idleTimeout.label} sem interação.",
             style = StandByTypography.labelSmall, color = StandByColors.TextTertiary,
         )
+        Text("Tamanho da hora no descanso", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.personalcontrol.center.core.datastore.RestTimeSize.entries.forEach { size ->
+                StandByFilterPill(label = size.label, selected = prefs.restTimeSize == size,
+                    accentColor = StandByColors.DotAccent, onClick = { viewModel.setRestTimeSize(size) })
+            }
+        }
         Text("Fundos do modo descanso", style = StandByTypography.labelMedium, color = StandByColors.TextSecondary)
         ToggleRow("Troca aleatória de fundos", prefs.restRandomEnabled, viewModel::setRestRandomEnabled)
         if (prefs.restRandomEnabled) {

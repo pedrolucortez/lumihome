@@ -181,6 +181,8 @@ private fun RestSettings(settings: SettingsViewModel = hiltViewModel()) {
         ChoiceRow(IdleTimeout.entries, prefs.idleTimeout, { it.label }) { settings.setIdleTimeout(it) }
         LumiLabel("Mostrar", 16, bold = true)
         ChoiceRow(RestDisplayMode.entries, prefs.restDisplayMode, { it.label }) { settings.setRestDisplayMode(it) }
+        LumiLabel("Tamanho da hora no descanso", 16, bold = true)
+        ChoiceRow(com.personalcontrol.center.core.datastore.RestTimeSize.entries, prefs.restTimeSize, { it.label }) { settings.setRestTimeSize(it) }
         LumiChip("Testar agora", icon = Icons.Rounded.PlayArrow) { settings.triggerIdleStandbyTest() }
     }
     LumiPanel {

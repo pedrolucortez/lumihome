@@ -79,6 +79,7 @@ import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.datastore.RestBackground
 import com.personalcontrol.center.core.datastore.RestChangeInterval
 import com.personalcontrol.center.core.datastore.RestDisplayMode
+import com.personalcontrol.center.core.datastore.RestTimeSize
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.SpotifyPlayback
 import com.personalcontrol.center.integrations.weather.WeatherSnapshot
@@ -103,6 +104,7 @@ fun IdleStandbyOverlay(
     visible: Boolean,
     background: RestBackground,
     displayMode: RestDisplayMode,
+    timeSize: RestTimeSize,
     onDisplayModeChange: (RestDisplayMode) -> Unit,
     protectOled: Boolean,
     onInteraction: () -> Unit,
@@ -257,7 +259,7 @@ fun IdleStandbyOverlay(
                         Column {
                             Text(
                                 TimeFormatters.formatClock(now), color = RestWhite,
-                                fontFamily = UrbanistFamily, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+                                fontFamily = UrbanistFamily, fontSize = timeSize.fontSizeSp.sp, fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 listOfNotNull(date, weather?.let { "${it.tempC}° ${it.conditionLabel}" }).joinToString(" · "),

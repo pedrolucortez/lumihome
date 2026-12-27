@@ -53,6 +53,14 @@ enum class RestDisplayMode(val label: String) {
     CLOCK("Relógio"),
 }
 
+enum class RestTimeSize(val label: String, val fontSizeSp: Int) {
+    SMALL("Pequena", 24),
+    MEDIUM("Média", 34),
+    LARGE("Grande", 52),
+    EXTRA_LARGE("Muito grande", 72),
+    GIANT("Gigante", 96),
+}
+
 enum class RestBackground(val label: String) {
     DESK("Mesa e luminária"),
     NIGHT_SKY("Céu noturno"),
@@ -130,6 +138,7 @@ data class UserPreferences(
     val restChangeInterval: RestChangeInterval = RestChangeInterval.FIVE_MINUTES,
     val restRandomBackgrounds: Set<RestBackground> = RestBackground.entries.toSet(),
     val restDisplayMode: RestDisplayMode = RestDisplayMode.BACKGROUND,
+    val restTimeSize: RestTimeSize = RestTimeSize.LARGE,
     val idleTimeout: IdleTimeout = IdleTimeout.ONE_HOUR,
     val ecoModeEnabled: Boolean = false,
     val darkModeEnabled: Boolean = true,

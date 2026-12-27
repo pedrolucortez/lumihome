@@ -92,7 +92,7 @@ internal fun WeatherBody(vm: LumiHomeViewModel, weather: WeatherSnapshot?, modif
 
 @Composable
 private fun WeatherHeader(weather: WeatherSnapshot?, onPlace: () -> Unit, onRefresh: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Trocar cidade", onClick = onPlace)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Icons.Rounded.LocationOn, null, Modifier.size(13.dp), tint = Color.White)

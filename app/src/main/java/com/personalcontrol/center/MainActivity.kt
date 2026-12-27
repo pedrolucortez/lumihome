@@ -276,6 +276,7 @@ class MainActivity : ComponentActivity() {
                         visible = isIdleLocked,
                         background = restWallpaper,
                         displayMode = prefs.restDisplayMode,
+                        timeSize = prefs.restTimeSize,
                         onDisplayModeChange = { mode ->
                             lifecycleScope.launch { preferencesDataStore.setRestDisplayMode(mode) }
                         },

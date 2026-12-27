@@ -63,6 +63,9 @@ class UserPreferencesDataStore @Inject constructor(
             restDisplayMode = prefs[Keys.REST_DISPLAY_MODE]
                 ?.let { saved -> RestDisplayMode.entries.firstOrNull { it.name == saved } }
                 ?: RestDisplayMode.BACKGROUND,
+            restTimeSize = prefs[Keys.REST_TIME_SIZE]
+                ?.let { saved -> RestTimeSize.entries.firstOrNull { it.name == saved } }
+                ?: RestTimeSize.LARGE,
             restBackground = prefs[Keys.REST_BACKGROUND]
                 ?.let { saved -> RestBackground.entries.firstOrNull { it.name == saved } }
                 ?: RestBackground.DESK,
@@ -133,6 +136,10 @@ class UserPreferencesDataStore @Inject constructor(
 
     suspend fun setRestDisplayMode(mode: RestDisplayMode) = context.userPrefsDataStore.edit {
         it[Keys.REST_DISPLAY_MODE] = mode.name
+    }
+
+    suspend fun setRestTimeSize(size: RestTimeSize) = context.userPrefsDataStore.edit {
+        it[Keys.REST_TIME_SIZE] = size.name
     }
 
     suspend fun setRestRandomEnabled(enabled: Boolean) = context.userPrefsDataStore.edit {
@@ -322,6 +329,7 @@ class UserPreferencesDataStore @Inject constructor(
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val IDLE_TIMEOUT = stringPreferencesKey("idle_timeout")
         val REST_DISPLAY_MODE = stringPreferencesKey("rest_display_mode")
+        val REST_TIME_SIZE = stringPreferencesKey("rest_time_size")
         val REST_RANDOM_ENABLED = booleanPreferencesKey("rest_random_enabled")
         val REST_CHANGE_INTERVAL = stringPreferencesKey("rest_change_interval")
         val REST_RANDOM_BACKGROUNDS = stringSetPreferencesKey("rest_random_backgrounds")
