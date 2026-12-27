@@ -3,11 +3,9 @@ package com.personalcontrol.center.feature.lumihome
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -17,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonPrimitive
@@ -32,10 +29,16 @@ internal val HomeEntity.climateOn: Boolean get() = domain == "climate" && availa
 
 /** Próxima temperatura desejada, dentro dos limites do aparelho. */
 internal fun HomeEntity.nextTarget(from: Float, step: Int): Float {
-    val min = number("min_temp") ?: 16f
-    val max = number("max_temp") ?: 30f
-    return (from + step).coerceIn(min, maxOf(min, max))
+    val limits = targetLimits
+    return (from + step).coerceIn(limits.start, limits.endInclusive)
 }
+
+/** Menor e maior temperatura aceitas pelo aparelho. */
+internal val HomeEntity.targetLimits: ClosedFloatingPointRange<Float>
+    get() {
+        val min = number("min_temp") ?: 16f
+        return min..maxOf(min, number("max_temp") ?: 30f)
+    }
 
 internal fun degrees(value: Float?): String = when {
     value == null -> "—°"
@@ -51,18 +54,6 @@ internal fun ClimateStepper(device: HomeEntity, vm: LumiHomeViewModel, ink: Colo
         StepButton(Icons.Rounded.Remove, "Diminuir temperatura", target != null, ink, button) { vm.adjustTemperature(device, -1) }
         LumiLabel(degrees(target), 22, ink, true)
         StepButton(Icons.Rounded.Add, "Aumentar temperatura", target != null, ink, button) { vm.adjustTemperature(device, 1) }
-    }
-}
-
-/** Liga e desliga o ar. Ligado, o botão usa a cor de destaque do card. */
-@Composable
-internal fun ClimatePower(device: HomeEntity, vm: LumiHomeViewModel) {
-    val style = LocalCardStyle.current
-    val on = device.climateOn
-    Box(Modifier.size(36.dp).clip(CircleShape).background(if (on) style.activeBackground else style.insetBackground)
-        .toggleable(on, role = Role.Switch) { vm.toggle(device) }, contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.PowerSettingsNew, "Ar-condicionado", Modifier.size(20.dp),
-            tint = if (on) style.activeInk else style.ink)
     }
 }
 

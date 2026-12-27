@@ -216,8 +216,11 @@ class LumiHomeViewModel @Inject constructor(
 
     /** Junta toques seguidos em um único comando. */
     fun adjustTemperature(entity: HomeEntity, step: Int) {
+        setTemperature(entity, entity.nextTarget(_climateTargets.value[entity.id] ?: entity.temperature ?: return, step))
+    }
+
+    fun setTemperature(entity: HomeEntity, target: Float) {
         val id = entity.id
-        val target = entity.nextTarget(_climateTargets.value[id] ?: entity.temperature ?: return, step)
         _climateTargets.value += id to target
         climateJobs[id]?.cancel()
         climateJobs[id] = viewModelScope.launch {
