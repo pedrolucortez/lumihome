@@ -99,6 +99,18 @@ enum class RestBackground(val label: String) {
     LEMONS("Limões ao sol"),
     MEDITERRANEAN("Terraço mediterrâneo"),
     STONE_ARCHES("Arcos à beira-mar"),
+    OCEAN_DUSK("Oceano ao entardecer"),
+    GLACIAL_DELTA("Delta glacial"),
+    MISTY_FJORD("Fiorde com neblina"),
+    ARCHIPELAGO_DAWN("Arquipélago ao amanhecer"),
+    DESERT_TWILIGHT("Dunas ao crepúsculo"),
+    FOREST_WATERFALL("Cachoeira na floresta"),
+    ARCTIC_ICEBERGS("Icebergs no ártico"),
+    MISTY_RAINFOREST("Mata tropical ao amanhecer"),
+    BAMBOO_MIST("Floresta de bambu"),
+    ALPINE_LAKE("Lago alpino"),
+    DARK_CLIFFS("Falésias no oceano"),
+    TROPICAL_COVE("Enseada tropical"),
 }
 
 enum class RestChangeInterval(val label: String, val millis: Long) {

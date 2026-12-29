@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -22,7 +23,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import com.personalcontrol.center.core.common.YouTubeAppLauncher
 import com.personalcontrol.center.integrations.weather.WeatherConditionKind
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,6 +54,13 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val museState by viewModel.museGadget.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val openYouTube = {
+        if (!YouTubeAppLauncher.open(context)) {
+            viewModel.notify("YouTube indisponível neste aparelho")
+        }
+    }
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
             val wide = maxWidth >= 600.dp && maxHeight >= 260.dp
@@ -61,6 +71,8 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                         HomeTabs("inicio", { onModule("painel") }, { onModule("timer") }, { onModule("musica") })
                         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MuseAction(connected = museState.canChat) { onModule("muse") }
+                            YouTubeAction(onClick = openYouTube)
                             SettingsAction { onModule("config") }
                         }
                     }
@@ -69,6 +81,8 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         WeatherPill(weather, { onModule("clima") }, showRange = false)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MuseAction(connected = museState.canChat) { onModule("muse") }
+                            YouTubeAction(onClick = openYouTube)
                             SettingsAction { onModule("config") }
                         }
                     }
@@ -173,9 +187,36 @@ internal fun BackAction(modifier: Modifier = Modifier, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun SettingsAction(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.size(36.dp).clip(CircleShape).background(LumiSurface).border(1.dp, edge, CircleShape)
-        .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+internal fun YouTubeAction(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
+        .clickable(onClick = onClick).height(36.dp).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(Icons.Rounded.SmartDisplay, "YouTube", Modifier.size(18.dp), tint = youTubeBrandRed)
+        LumiLabel("YouTube", 13, LumiText, true)
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun SettingsAction(
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
+    Box(
+        modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(LumiSurface)
+            .border(1.dp, edge, CircleShape)
+            .then(clickModifier),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(Icons.Rounded.Settings, "Configurações", Modifier.size(20.dp), tint = LumiText)
     }
 }
@@ -194,14 +235,17 @@ internal fun WeatherPill(weather: WeatherSnapshot?, onClick: () -> Unit, modifie
     Row(modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
         .clickable(onClick = onClick).height(36.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(weatherIcon(weather), "Clima", Modifier.size(18.dp), tint = LocalCardStyle.current.accent)
-        LumiLabel(weather?.let { "${it.tempC}°" } ?: "Clima", 14, LumiText, true)
         if (showRange) {
+            Icon(weatherIcon(weather), "Clima", Modifier.size(18.dp), tint = LocalCardStyle.current.accent)
+            LumiLabel(weather?.let { "${it.tempC}°" } ?: "Clima", 14, LumiText, true)
             if (weather != null) LumiLabel("· Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, LumiText)
         } else {
             val now = currentTime()
             val time = remember(now) { SimpleDateFormat("HH:mm", localeBr).format(Date(now)) }
-            LumiLabel("· $time", 11, LumiText)
+            LumiLabel(time, 15, LumiText, true)
+            LumiLabel("·", 12, LumiMuted)
+            Icon(weatherIcon(weather), "Clima", Modifier.size(16.dp), tint = LocalCardStyle.current.accent)
+            LumiLabel(weather?.let { "${it.tempC}°" } ?: "Clima", 12, LumiText)
         }
     }
 }

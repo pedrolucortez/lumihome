@@ -9,9 +9,22 @@ data class HomeConfig(
     val rooms: Map<String, List<String>> = emptyMap(),
     val chips: List<QuickChip> = defaultChips,
     val panelWidgets: List<PanelWidget?>? = null,
+    val panelLayout: List<PanelGridTile>? = null,
     val panelWallpaper: String = "original",
     val panelCardStyle: CardStyle = CardStyle(),
     val panelCardOverrides: Map<String, CardStyle> = emptyMap(),
+)
+
+@Serializable
+data class PanelGridTile(
+    val uid: String,
+    val kind: String, // "room", "clock", "weather", "camera", "music", "widget"
+    val col: Int,
+    val row: Int,
+    val colSpan: Int = 1,
+    val rowSpan: Int = 1,
+    val styleKey: String? = null,
+    val widget: PanelWidget? = null,
 )
 
 @Serializable

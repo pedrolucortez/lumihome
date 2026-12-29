@@ -1,5 +1,7 @@
 package com.personalcontrol.center.feature.lumihome
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,10 +16,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -26,11 +35,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personalcontrol.center.core.common.HomeLauncherHelper
 import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.IdleTimeout
 import com.personalcontrol.center.core.datastore.RestBackground
@@ -50,8 +64,10 @@ internal enum class SettingsSection(
     SCREEN("tela", "Aparelho", "Tela e brilho", "Brilho, energia e animações.", Icons.Rounded.BrightnessMedium),
     REST("descanso", "Aparelho", "Modo descanso", "Quando a tela descansa e o que ela mostra.", Icons.Rounded.Bedtime),
     CONNECTIONS("conexoes", "Casa", "Conexões", "Home Assistant e Samsung SmartThings.", Icons.Rounded.Link),
+    MUSE("muse", "Casa", "Muse", "Parear via Bluetooth com o app Muse e controlar o painel.", Icons.Rounded.AutoAwesome),
     ROOMS("ambientes", "Casa", "Ambientes", "Dispositivos que pertencem a cada ambiente.", Icons.Rounded.MeetingRoom),
     PHOTOS("fotos", "Mais", "Google Fotos", "Álbuns exibidos no Lumi Home.", Icons.Rounded.PhotoLibrary),
+    BACKUP("backup", "Mais", "Backup e migração", "Exportar e importar chaves, dados e configurações.", Icons.Rounded.Backup),
     APP("aplicativo", "Mais", "Aplicativo", "Trabalho, integrações, sons e sincronização.", Icons.Rounded.Settings);
 
     companion object {
@@ -60,7 +76,13 @@ internal enum class SettingsSection(
 }
 
 @Composable
-internal fun LumiSettings(initial: String, vm: LumiHomeViewModel, onAppSettings: () -> Unit, modifier: Modifier) {
+internal fun LumiSettings(
+    initial: String,
+    vm: LumiHomeViewModel,
+    onAppSettings: () -> Unit,
+    modifier: Modifier,
+    onOpenModule: (String) -> Unit = {},
+) {
     var section by rememberSaveable(initial) { mutableStateOf(SettingsSection.from(initial)) }
     BoxWithConstraints(modifier) {
         if (maxWidth >= 560.dp) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -72,12 +94,12 @@ internal fun LumiSettings(initial: String, vm: LumiHomeViewModel, onAppSettings:
                     items.forEach { SectionRow(it, it == section) { section = it } }
                 }
             }
-            SectionContent(section, vm, onAppSettings, Modifier.weight(1f).fillMaxHeight())
+            SectionContent(section, vm, onAppSettings, Modifier.weight(1f).fillMaxHeight(), onOpenModule)
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SettingsSection.entries.forEach { LumiChip(it.title, it == section, it.icon) { section = it } }
             }
-            SectionContent(section, vm, onAppSettings, Modifier.fillMaxWidth().weight(1f))
+            SectionContent(section, vm, onAppSettings, Modifier.fillMaxWidth().weight(1f), onOpenModule)
         }
     }
 }
@@ -95,7 +117,13 @@ private fun SectionRow(section: SettingsSection, selected: Boolean, onClick: () 
 }
 
 @Composable
-private fun SectionContent(section: SettingsSection, vm: LumiHomeViewModel, onAppSettings: () -> Unit, modifier: Modifier) {
+private fun SectionContent(
+    section: SettingsSection,
+    vm: LumiHomeViewModel,
+    onAppSettings: () -> Unit,
+    modifier: Modifier,
+    onOpenModule: (String) -> Unit = {},
+) {
     // Cada seção começa do topo.
     key(section) {
         Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -112,8 +140,10 @@ private fun SectionContent(section: SettingsSection, vm: LumiHomeViewModel, onAp
                 SettingsSection.SCREEN -> ScreenSettings()
                 SettingsSection.REST -> RestSettings()
                 SettingsSection.CONNECTIONS -> { LiveHome(vm); HomeConnectionSettings(vm); SmartThingsSettings(vm) }
+                SettingsSection.MUSE -> MuseSettingsPanel(vm, onOpenChat = { onOpenModule("muse") })
                 SettingsSection.ROOMS -> { LiveHome(vm); RoomDeviceSettings(vm) }
                 SettingsSection.PHOTOS -> GooglePhotosSettings(vm.googlePhotos)
+                SettingsSection.BACKUP -> BackupSettingsPanel(vm)
                 SettingsSection.APP -> LumiPanel {
                     LumiLabel("As opções do painel de trabalho ficam em uma tela separada.", 13, LumiMuted)
                     LumiChip("Abrir configurações do aplicativo", true, Icons.Rounded.Settings, onAppSettings)
@@ -153,6 +183,7 @@ private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, o
 @Composable
 private fun ScreenSettings(settings: SettingsViewModel = hiltViewModel()) {
     val prefs = rememberPreferences(settings)
+    LauncherSettingsPanel()
     LumiPanel {
         LumiLabel("Brilho", 16, bold = true)
         LumiLabel("Vale só para o aplicativo, sem mudar o brilho do aparelho.", 12, LumiMuted)
@@ -170,6 +201,221 @@ private fun ScreenSettings(settings: SettingsViewModel = hiltViewModel()) {
         SwitchRow("Proteger tela OLED", "Ajuda a evitar marcas permanentes na tela.",
             prefs.oledBurnInProtection) { settings.setOledProtection(it) }
         SwitchRow("Animações suaves", "Transições entre telas e controles.", prefs.animationsEnabled) { settings.setAnimationsEnabled(it) }
+    }
+}
+
+@Composable
+private fun LauncherSettingsPanel() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isDefault by remember { mutableStateOf(HomeLauncherHelper.isDefaultHome(context)) }
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        isDefault = HomeLauncherHelper.isDefaultHome(context)
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isDefault = HomeLauncherHelper.isDefaultHome(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LumiPanel {
+        LumiLabel("Tela inicial (Launcher)", 16, bold = true)
+        LumiLabel(
+            if (isDefault) "Ativo como tela inicial padrão" else "Não está definido como tela inicial",
+            13,
+            if (isDefault) LumiGood else LumiMuted,
+            bold = true,
+        )
+        LumiLabel(
+            "Como tela inicial, o botão Início sempre volta ao Painel e ele reabre automaticamente ao ligar o aparelho.",
+            12,
+            LumiMuted,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (!isDefault) {
+                LumiChip("Definir como tela inicial", true, Icons.Rounded.Home) {
+                    val intent = HomeLauncherHelper.createSetDefaultHomeIntent(context)
+                    runCatching { roleLauncher.launch(intent) }
+                        .onFailure { HomeLauncherHelper.openHomeSettings(context) }
+                }
+            } else {
+                LumiChip("Trocar tela inicial", false, Icons.Rounded.Home) {
+                    HomeLauncherHelper.openHomeSettings(context)
+                }
+            }
+            LumiChip("Ajustes do Android", false, Icons.Rounded.Settings) {
+                HomeLauncherHelper.openAndroidSettings(context)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupSettingsPanel(vm: LumiHomeViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var exportPassword by remember { mutableStateOf("") }
+    var exportConfirm by remember { mutableStateOf("") }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
+    var exportIsError by remember { mutableStateOf(false) }
+
+    var importPassword by remember { mutableStateOf("") }
+    var importStatus by remember { mutableStateOf<String?>(null) }
+    var importIsError by remember { mutableStateOf(false) }
+
+    var busy by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val pwd = exportPassword
+        busy = true
+        exportStatus = "Gerando backup criptografado…"
+        exportIsError = false
+        scope.launch {
+            val result = vm.exportBackup(pwd).mapCatching { (bytes, summary) ->
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error("Não foi possível gravar o arquivo selecionado.")
+                    out.use { it.write(bytes) }
+                }
+                summary
+            }
+            busy = false
+            result.onSuccess { summary ->
+                exportPassword = ""
+                exportConfirm = ""
+                exportIsError = false
+                exportStatus = "Backup exportado: ${summary.credentialsCount} chaves, " +
+                    "${summary.tapoCount} câmeras Tapo, ${summary.preferencesCount} preferências, " +
+                    "${summary.remindersCount} lembretes."
+            }.onFailure { err ->
+                exportIsError = true
+                exportStatus = err.message ?: "Falha ao exportar backup."
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val pwd = importPassword
+        busy = true
+        importStatus = "Restaurando backup…"
+        importIsError = false
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("Não foi possível ler o arquivo selecionado.")
+                    input.use { it.readBytes() }
+                }
+            }.mapCatching { bytes ->
+                vm.importBackup(bytes, pwd).getOrThrow()
+            }
+            busy = false
+            result.onSuccess { summary ->
+                importPassword = ""
+                importIsError = false
+                importStatus = "Restaurado: ${summary.credentialsCount} chaves, " +
+                    "${summary.tapoCount} câmeras Tapo, ${summary.preferencesCount} preferências, " +
+                    "${summary.remindersCount} lembretes."
+                vm.notify("Backup restaurado com sucesso")
+            }.onFailure { err ->
+                importIsError = true
+                importStatus = err.message ?: "Falha ao importar backup."
+            }
+        }
+    }
+
+    LumiPanel {
+        LumiLabel("Exportar backup criptografado", 16, bold = true)
+        LumiLabel(
+            "Inclui tokens e chaves de API (Home Assistant, SmartThings, Google, Spotify, Microsoft, Redmine, OpenAI, Muse, Dot), " +
+                "câmeras Tapo, widgets, cores, ambientes, rotinas e lembretes. " +
+                "O arquivo .lumi é protegido com AES-256-GCM usando a senha abaixo.",
+            12,
+            LumiMuted,
+        )
+        OutlinedTextField(
+            value = exportPassword,
+            onValueChange = { exportPassword = it; exportStatus = null },
+            label = { Text("Senha do backup (mín. 4 caracteres)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            colors = lumiFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = exportConfirm,
+            onValueChange = { exportConfirm = it; exportStatus = null },
+            label = { Text("Confirmar senha") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            colors = lumiFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        exportStatus?.let {
+            LumiLabel(it, 12, if (exportIsError) LumiError else LumiGood, bold = true)
+        }
+        LumiChip(if (busy) "Aguarde…" else "Exportar arquivo .lumi", selected = true, icon = Icons.Rounded.UploadFile) {
+            if (busy) return@LumiChip
+            when {
+                exportPassword.length < 4 -> {
+                    exportIsError = true
+                    exportStatus = "A senha deve ter pelo menos 4 caracteres."
+                }
+                exportPassword != exportConfirm -> {
+                    exportIsError = true
+                    exportStatus = "As senhas não coincidem."
+                }
+                else -> {
+                    exportStatus = null
+                    exportLauncher.launch("painel-backup-${LocalDate.now()}.lumi")
+                }
+            }
+        }
+    }
+
+    LumiPanel {
+        LumiLabel("Importar backup no tablet / outro aparelho", 16, bold = true)
+        LumiLabel(
+            "As chaves serão re-criptografadas com o Keystore deste aparelho. " +
+                "Após importar, você pode apagar o arquivo .lumi.",
+            12,
+            LumiMuted,
+        )
+        OutlinedTextField(
+            value = importPassword,
+            onValueChange = { importPassword = it; importStatus = null },
+            label = { Text("Senha do backup") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            colors = lumiFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        importStatus?.let {
+            LumiLabel(it, 12, if (importIsError) LumiError else LumiGood, bold = true)
+        }
+        LumiChip(if (busy) "Aguarde…" else "Escolher arquivo .lumi e restaurar", selected = true, icon = Icons.Rounded.Download) {
+            if (busy) return@LumiChip
+            if (importPassword.isBlank()) {
+                importIsError = true
+                importStatus = "Informe a senha usada na exportação."
+            } else {
+                importStatus = null
+                importLauncher.launch(arrayOf("*/*"))
+            }
+        }
     }
 }
 

@@ -16,7 +16,10 @@ import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
 import com.personalcontrol.center.integrations.spotify.SpotifyLocalMediaBridge
 import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
+import com.personalcontrol.center.core.security.AppBackupManager
+import com.personalcontrol.center.core.security.BackupSummary
 import com.personalcontrol.center.core.security.KeystoreCryptoManager
+import com.personalcontrol.center.integrations.muse.gadget.MuseGadgetManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ensureActive
@@ -54,6 +57,8 @@ class LumiHomeViewModel @Inject constructor(
     private val spotify: SpotifyApiClient,
     private val localSpotify: SpotifyLocalMediaBridge,
     private val crypto: KeystoreCryptoManager,
+    private val backupManager: AppBackupManager,
+    val museGadget: MuseGadgetManager,
     val pomodoro: com.personalcontrol.center.core.common.PomodoroController,
     @ApplicationContext context: Context,
 ) : ViewModel() {
@@ -150,6 +155,19 @@ class LumiHomeViewModel @Inject constructor(
         prefs.edit().putStringSet(key, updated).apply()
     }
 
+    fun reloadUiPrefsFromStorage() {
+        _profile.value = prefs.getString("profile", "Pedro") ?: "Pedro"
+        _habits.value = prefs.getStringSet(todayKey(), emptySet()).orEmpty().toSet()
+        _routines.value = listOf("Pedro", "Paulo").associateWith { loadRoutines(it) }
+        _routineDone.value = loadRoutineDone()
+    }
+
+    suspend fun exportBackup(password: String): Result<Pair<ByteArray, BackupSummary>> =
+        backupManager.exportToBytes(password)
+
+    suspend fun importBackup(bytes: ByteArray, password: String): Result<BackupSummary> =
+        backupManager.importFromBytes(bytes, password).onSuccess { reloadUiPrefsFromStorage() }
+
     fun clearMessage() { _message.value = null }
     fun createReminder(title: String, date: LocalDate, time: LocalTime?) {
         val clean = title.trim()
@@ -201,7 +219,29 @@ class LumiHomeViewModel @Inject constructor(
 
     fun disconnect() = viewModelScope.launch { home.disconnect(); notify("Conexão removida") }
 
+    private val debouncedJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
+
     fun command(domain: String, service: String, id: String, extra: JsonObject = buildJsonObject {}) = viewModelScope.launch {
+        sendEntityCommand(domain, service, id, extra)
+    }
+
+    /** Agrupa mudanças contínuas (ex.: brilho, cor, volume) para não inundar o servidor. */
+    fun commandDebounced(
+        key: String,
+        domain: String,
+        service: String,
+        id: String,
+        extra: JsonObject,
+        delayMs: Long = 180L,
+    ) {
+        debouncedJobs[key]?.cancel()
+        debouncedJobs[key] = viewModelScope.launch {
+            kotlinx.coroutines.delay(delayMs)
+            sendEntityCommand(domain, service, id, extra)
+        }
+    }
+
+    private suspend fun sendEntityCommand(domain: String, service: String, id: String, extra: JsonObject) {
         val smartEntity = smartThings.state.value.entities.firstOrNull { it.id == id }
         val result = if (smartEntity != null) smartThings.command(smartEntity, service, extra)
             else if (id.startsWith("climate.smartthings_")) Result.failure(IllegalStateException("SmartThings desconectado."))
@@ -273,7 +313,7 @@ class LumiHomeViewModel @Inject constructor(
             else if (entity.on || (entity.domain == "climate" && entity.state != "off")) "turn_off" else "turn_on"
         val domain = if (entity.domain == "switch" || entity.domain == "light" || entity.domain == "automation" ||
             entity.domain == "scene" || entity.domain == "script" || entity.domain == "climate" ||
-            entity.domain == "fan") entity.domain else return
+            entity.domain == "fan" || entity.domain == "humidifier") entity.domain else return
         command(domain, service, entity.id)
     }
 

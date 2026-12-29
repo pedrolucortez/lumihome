@@ -48,18 +48,33 @@ internal fun dialTarget(offset: Offset, limits: ClosedFloatingPointRange<Float>)
 
 /** Temperatura ajustada no ar, no centro de um arco em meia-lua que vai do mínimo ao máximo do aparelho. */
 @Composable
-internal fun ClimateDial(device: HomeEntity, ambient: Float?, vm: LumiHomeViewModel, modifier: Modifier, estimated: Boolean = false) {
+internal fun ClimateDial(
+    device: HomeEntity,
+    ambient: Float?,
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    estimated: Boolean = false,
+    allowTapOnArc: Boolean = false,
+) {
     val targets by vm.climateTargets.collectAsStateWithLifecycle()
     val target = targets[device.id] ?: device.temperature
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        DialFace(device, target.takeIf { device.climateOn }, ambient, estimated, (maxHeight - 28.dp).coerceIn(48.dp, 84.dp)) {
+        DialFace(device, target.takeIf { device.climateOn }, ambient, estimated, (maxHeight - 28.dp).coerceIn(48.dp, 84.dp), allowTapOnArc) {
             if (it != target) vm.setTemperature(device, it)
         }
     }
 }
 
 @Composable
-private fun DialFace(device: HomeEntity, target: Float?, ambient: Float?, estimated: Boolean, radius: Dp, onTarget: (Float) -> Unit) {
+private fun DialFace(
+    device: HomeEntity,
+    target: Float?,
+    ambient: Float?,
+    estimated: Boolean,
+    radius: Dp,
+    allowTapOnArc: Boolean,
+    onTarget: (Float) -> Unit,
+) {
     val ink = LocalCardStyle.current.ink
     val limits = device.targetLimits
     val span = limits.endInclusive - limits.start
@@ -79,21 +94,36 @@ private fun DialFace(device: HomeEntity, target: Float?, ambient: Float?, estima
                 true
             }
         }
-        Canvas(Modifier.fillMaxSize().then(slider).pointerInput(radius, target != null) {
+        Canvas(Modifier.fillMaxSize().then(slider).pointerInput(radius, target != null, allowTapOnArc) {
             if (target == null) return@pointerInput
+            val rPx = radius.toPx()
             val center = Offset(size.width / 2f, (edge + radius).toPx())
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                // Só o marcador ajusta a temperatura; no resto do card o gesto continua trocando de ambiente.
                 val angle = PI * (1 + knobPart)
-                val knob = center + Offset((cos(angle) * radius.toPx()).toFloat(), (sin(angle) * radius.toPx()).toFloat())
-                if ((down.position - knob).getDistance() > 24.dp.toPx()) return@awaitEachGesture
-                val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                    ?: return@awaitEachGesture
-                report(dialTarget(start.position - center, currentLimits))
-                drag(start.id) { change ->
-                    change.consume()
-                    report(dialTarget(change.position - center, currentLimits))
+                val knob = center + Offset((cos(angle) * rPx).toFloat(), (sin(angle) * rPx).toFloat())
+                val nearKnob = (down.position - knob).getDistance() <= 24.dp.toPx()
+                if (allowTapOnArc) {
+                    val dist = (down.position - center).getDistance()
+                    val onArc = dist in (rPx - 32.dp.toPx())..(rPx + 32.dp.toPx()) &&
+                        down.position.y <= center.y + 24.dp.toPx()
+                    if (!nearKnob && !onArc) return@awaitEachGesture
+                    down.consume()
+                    report(dialTarget(down.position - center, currentLimits))
+                    drag(down.id) { change ->
+                        change.consume()
+                        report(dialTarget(change.position - center, currentLimits))
+                    }
+                } else {
+                    // Só o marcador ajusta a temperatura; no resto do card o gesto continua trocando de ambiente.
+                    if (!nearKnob) return@awaitEachGesture
+                    val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        ?: return@awaitEachGesture
+                    report(dialTarget(start.position - center, currentLimits))
+                    drag(start.id) { change ->
+                        change.consume()
+                        report(dialTarget(change.position - center, currentLimits))
+                    }
                 }
             }
         }) {

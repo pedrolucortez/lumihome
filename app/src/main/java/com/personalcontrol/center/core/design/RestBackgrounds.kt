@@ -42,6 +42,18 @@ val RestBackground.drawableRes: Int
         RestBackground.FUJI -> R.drawable.rest_fuji
         RestBackground.NASA_NEBULA -> R.drawable.rest_nasa_nebula
         RestBackground.OCEAN_LIGHT -> R.drawable.rest_ocean_light
+        RestBackground.OCEAN_DUSK -> R.drawable.rest_ocean_dusk
+        RestBackground.GLACIAL_DELTA -> R.drawable.rest_glacial_delta
+        RestBackground.MISTY_FJORD -> R.drawable.rest_misty_fjord
+        RestBackground.ARCHIPELAGO_DAWN -> R.drawable.rest_archipelago_dawn
+        RestBackground.DESERT_TWILIGHT -> R.drawable.rest_desert_twilight
+        RestBackground.FOREST_WATERFALL -> R.drawable.rest_forest_waterfall
+        RestBackground.ARCTIC_ICEBERGS -> R.drawable.rest_arctic_icebergs
+        RestBackground.MISTY_RAINFOREST -> R.drawable.rest_misty_rainforest
+        RestBackground.BAMBOO_MIST -> R.drawable.rest_bamboo_mist
+        RestBackground.ALPINE_LAKE -> R.drawable.rest_alpine_lake
+        RestBackground.DARK_CLIFFS -> R.drawable.rest_dark_cliffs
+        RestBackground.TROPICAL_COVE -> R.drawable.rest_tropical_cove
     }
 
 val RestBackground.thumbnailRes: Int
@@ -83,4 +95,16 @@ val RestBackground.thumbnailRes: Int
         RestBackground.FUJI -> R.drawable.thumb_rest_fuji
         RestBackground.NASA_NEBULA -> R.drawable.thumb_rest_nasa_nebula
         RestBackground.OCEAN_LIGHT -> R.drawable.thumb_rest_ocean_light
+        RestBackground.OCEAN_DUSK -> R.drawable.thumb_rest_ocean_dusk
+        RestBackground.GLACIAL_DELTA -> R.drawable.thumb_rest_glacial_delta
+        RestBackground.MISTY_FJORD -> R.drawable.thumb_rest_misty_fjord
+        RestBackground.ARCHIPELAGO_DAWN -> R.drawable.thumb_rest_archipelago_dawn
+        RestBackground.DESERT_TWILIGHT -> R.drawable.thumb_rest_desert_twilight
+        RestBackground.FOREST_WATERFALL -> R.drawable.thumb_rest_forest_waterfall
+        RestBackground.ARCTIC_ICEBERGS -> R.drawable.thumb_rest_arctic_icebergs
+        RestBackground.MISTY_RAINFOREST -> R.drawable.thumb_rest_misty_rainforest
+        RestBackground.BAMBOO_MIST -> R.drawable.thumb_rest_bamboo_mist
+        RestBackground.ALPINE_LAKE -> R.drawable.thumb_rest_alpine_lake
+        RestBackground.DARK_CLIFFS -> R.drawable.thumb_rest_dark_cliffs
+        RestBackground.TROPICAL_COVE -> R.drawable.thumb_rest_tropical_cove
     }

@@ -34,6 +34,11 @@ object CredentialKeys {
     val MUSE_ENDPOINT_URL = stringPreferencesKey("muse_endpoint_url")
     val MUSE_AUTH_TOKEN = stringPreferencesKey("muse_auth_token")
 
+    val MUSE_GADGET_IDENTITY_MAC = stringPreferencesKey("muse_gadget_identity_mac")
+    val MUSE_GADGET_PAIRING_JSON = stringPreferencesKey("muse_gadget_pairing_json")
+    val MUSE_GADGET_SDK_TOKEN = stringPreferencesKey("muse_gadget_sdk_token")
+    val MUSE_GADGET_ALLOW_HOME = stringPreferencesKey("muse_gadget_allow_home")
+
     val OPENAI_CHAT_API_KEY = stringPreferencesKey("openai_chat_api_key")
     val DOT_ENDPOINT_URL = stringPreferencesKey("dot_endpoint_url")
     val DOT_AUTH_TOKEN = stringPreferencesKey("dot_auth_token")
@@ -70,6 +75,30 @@ class SecureCredentialStore @Inject constructor(
     suspend fun clearAll(vararg keys: Preferences.Key<String>) {
         context.secureCredentialsDataStore.edit { prefs ->
             keys.forEach(prefs::remove)
+        }
+    }
+
+    suspend fun exportAllDecrypted(): Map<String, String> {
+        val raw = context.secureCredentialsDataStore.data.first().asMap()
+        val result = linkedMapOf<String, String>()
+        raw.forEach { (key, value) ->
+            val encoded = value as? String ?: return@forEach
+            val decrypted = crypto.decrypt(encoded)
+            if (!decrypted.isNullOrBlank()) {
+                result[key.name] = decrypted
+            }
+        }
+        return result
+    }
+
+    suspend fun importAllEncrypted(entries: Map<String, String>) {
+        if (entries.isEmpty()) return
+        context.secureCredentialsDataStore.edit { prefs ->
+            entries.forEach { (name, value) ->
+                if (value.isNotBlank()) {
+                    prefs[stringPreferencesKey(name)] = crypto.encrypt(value.trim())
+                }
+            }
         }
     }
 }

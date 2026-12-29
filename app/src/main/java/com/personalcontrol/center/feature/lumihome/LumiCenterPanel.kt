@@ -1,5 +1,6 @@
 package com.personalcontrol.center.feature.lumihome
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,12 +14,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,7 +50,14 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
     val config by vm.config.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
     val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val routines by vm.routines.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    BackHandler(enabled = editing) { editing = false }
+
     val orderedRooms = remember { listOf("Cozinha", "Sala", "Quarto", "Escritório") }
     var roomIndex by remember { mutableIntStateOf(0) }
     val room = orderedRooms[roomIndex]
@@ -59,8 +70,8 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                 it.attributes["device_class"]?.jsonPrimitive?.content == "temperature" && it.available && it.state.toFloatOrNull() != null
         }
     }
-    val widgets = remember(connection.entities, config) {
-        config.panelWidgets ?: automaticPanelWidgets(connection.entities, config)
+    val layoutTiles = remember(config.panelLayout, config.panelWidgets, connection.entities) {
+        config.panelLayout ?: PanelGridLogic.defaultLayout(config, connection.entities)
     }
     val cameras = remember(connection.entities, vm) {
         val homeCameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
@@ -68,78 +79,190 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
         val tapo = vm.tapoCameras().map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
         homeCameras + tapo
     }
+
+    fun saveLayout(next: List<PanelGridTile>) {
+        vm.updateConfig { it.copy(panelLayout = next) }
+    }
+
+    @Composable
+    fun RenderTile(tile: PanelGridTile, modifier: Modifier) {
+        val styleKey = tile.styleKey ?: when (tile.kind) {
+            "room" -> "ambiente"
+            "clock" -> "relogio"
+            "weather" -> "clima"
+            "camera" -> "cameras"
+            "music" -> "musica"
+            else -> "widget1"
+        }
+        when (tile.kind) {
+            "room" -> StyledCard(config, styleKey) {
+                RoomOverview(
+                    room = room,
+                    page = roomIndex,
+                    pages = orderedRooms.size,
+                    temperature = sensor?.state,
+                    outsideTemperature = weather?.tempC,
+                    devices = roomDevices,
+                    vm = vm,
+                    modifier = modifier,
+                    previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
+                    next = { roomIndex = (roomIndex + 1) % orderedRooms.size },
+                    open = { onModule("casa") },
+                )
+            }
+            "clock" -> StyledCard(config, styleKey) { ClockCard(modifier) }
+            "weather" -> StyledCard(config, styleKey) {
+                PanelWeather(weather, "clima" !in config.panelCardOverrides, modifier) { onModule("clima") }
+            }
+            "camera" -> PanelCameraCarousel(cameras, vm, modifier) { onModule("cameras") }
+            "music" -> StyledCard(config, styleKey) {
+                PanelMusic(snapshot.spotify, vm, modifier) { onModule("musica") }
+            }
+            else -> StyledCard(config, styleKey) {
+                PanelWidgetSlot(
+                    widget = tile.widget,
+                    entities = connection.entities,
+                    vm = vm,
+                    modifier = modifier,
+                    openSettings = { onModule("config:widgets") },
+                    onOpenModule = onModule,
+                )
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
             val landscape = maxWidth >= 600.dp && maxHeight >= 260.dp
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = true)
-                    HomeTabs("painel", onPanel = {}, onTimer = { onModule("timer") }, onMusic = { onModule("musica") }, onHome = onHome)
-                    SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
+                if (editing) {
+                    PanelEditTopBar(
+                        freeCells = PanelGridLogic.freeCells(layoutTiles),
+                        onAdd = { showAddDialog = true },
+                        onReset = {
+                            vm.updateConfig { it.copy(panelLayout = null) }
+                            vm.notify("Layout restaurado para o padrão.")
+                        },
+                        onDone = { editing = false },
+                    )
+                } else {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = true)
+                        HomeTabs("painel", onPanel = {}, onTimer = { onModule("timer") }, onMusic = { onModule("musica") }, onHome = onHome)
+                        SettingsAction(
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                editing = true
+                            },
+                            onClick = { onModule("config") },
+                        )
+                    }
                 }
                 if (landscape) {
-                    Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth().weight(2.05f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StyledCard(config, "ambiente") {
-                                RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, weather?.tempC, roomDevices, vm, Modifier.weight(2f).fillMaxHeight(),
-                                    previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
-                                    next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
+                    PanelEditableGrid(
+                        tiles = layoutTiles,
+                        editing = editing,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        onMove = { uid, col, row ->
+                            val next = PanelGridLogic.moveTile(layoutTiles, uid, col, row)
+                            if (next != layoutTiles) {
+                                saveLayout(next)
+                            } else {
+                                vm.notify("Sem espaço para mover esse widget aí.")
                             }
-                            Column(Modifier.weight(2f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    StyledCard(config, "relogio") { ClockCard(Modifier.weight(1f).fillMaxHeight()) }
-                                    StyledCard(config, "clima") {
-                                        PanelWeather(weather, "clima" !in config.panelCardOverrides,
-                                            Modifier.weight(1f).fillMaxHeight()) { onModule("clima") }
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PanelCameraCarousel(cameras, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("cameras") }
-                                    StyledCard(config, "musica") {
-                                        PanelMusic(snapshot.spotify, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("musica") }
-                                    }
-                                }
+                        },
+                        onResize = { uid, cSpan, rSpan ->
+                            val next = PanelGridLogic.resizeTile(layoutTiles, uid, cSpan, rSpan)
+                            if (next != null) {
+                                saveLayout(next)
+                            } else {
+                                vm.notify("Sem espaço para aumentar para ${cSpan}×${rSpan}.")
                             }
-                        }
-                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            repeat(4) { index ->
-                                StyledCard(config, "widget${index + 1}") {
-                                    PanelWidgetSlot(widgets.getOrNull(index), connection.entities, vm,
-                                        Modifier.weight(1f).fillMaxHeight()) { onModule("config:widgets") }
-                                }
+                        },
+                        onCycleResize = { uid ->
+                            val next = PanelGridLogic.cycleResizeTile(layoutTiles, uid)
+                            if (next != null) {
+                                saveLayout(next)
+                            } else {
+                                vm.notify("Sem espaço livre para redimensionar este widget.")
                             }
-                        }
-                    }
+                        },
+                        onRemove = { uid ->
+                            saveLayout(PanelGridLogic.removeTile(layoutTiles, uid))
+                        },
+                        tileContent = { tile, tileModifier -> RenderTile(tile, tileModifier) },
+                    )
                 } else {
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StyledCard(config, "ambiente") {
-                            RoomOverview(room, roomIndex, orderedRooms.size, sensor?.state, weather?.tempC, roomDevices, vm, Modifier.fillMaxWidth().height(190.dp),
-                                previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
-                                next = { roomIndex = (roomIndex + 1) % orderedRooms.size }, open = { onModule("casa") })
-                        }
-                        Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StyledCard(config, "relogio") { ClockCard(Modifier.weight(1f).fillMaxHeight()) }
-                            StyledCard(config, "clima") {
-                                        PanelWeather(weather, "clima" !in config.panelCardOverrides,
-                                            Modifier.weight(1f).fillMaxHeight()) { onModule("clima") }
+                    val ordered = remember(layoutTiles) {
+                        layoutTiles.sortedWith(compareBy({ it.row }, { it.col }))
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ordered.forEach { tile ->
+                            Box(Modifier.fillMaxWidth().height((tile.rowSpan * 96).dp)) {
+                                RenderTile(tile, Modifier.fillMaxSize())
+                                if (editing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(4.dp)
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xE6343838))
+                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                            .clickable { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
                                     }
-                        }
-                        Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PanelCameraCarousel(cameras, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("cameras") }
-                            StyledCard(config, "musica") {
-                                        PanelMusic(snapshot.spotify, vm, Modifier.weight(1f).fillMaxHeight()) { onModule("musica") }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xE61B2322))
+                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                            .clickable {
+                                                val next = PanelGridLogic.cycleResizeTile(layoutTiles, tile.uid)
+                                                if (next != null) saveLayout(next)
+                                                else vm.notify("Sem espaço livre para redimensionar.")
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        LumiLabel("${tile.colSpan}×${tile.rowSpan}", 11, Color.White, true)
                                     }
-                        }
-                        repeat(4) { index ->
-                            StyledCard(config, "widget${index + 1}") {
-                                PanelWidgetSlot(widgets.getOrNull(index), connection.entities, vm,
-                                    Modifier.fillMaxWidth().height(90.dp)) { onModule("config:widgets") }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+        if (showAddDialog) {
+            PanelAddWidgetDialog(
+                entities = connection.entities,
+                routines = routines,
+                onDismiss = { showAddDialog = false },
+                onAdd = { kind, colSpan, rowSpan, styleKey, widget ->
+                    val updated = PanelGridLogic.addTile(
+                        tiles = layoutTiles,
+                        kind = kind,
+                        colSpan = colSpan,
+                        rowSpan = rowSpan,
+                        styleKey = styleKey,
+                        widget = widget,
+                    )
+                    if (updated != null) {
+                        saveLayout(updated)
+                        showAddDialog = false
+                    } else {
+                        vm.notify("Sem espaço livre no Painel. Remova ou reduza um widget primeiro.")
+                    }
+                },
+            )
         }
         message?.let {
             LumiToast(it, Modifier.align(Alignment.BottomCenter)) { vm.clearMessage() }

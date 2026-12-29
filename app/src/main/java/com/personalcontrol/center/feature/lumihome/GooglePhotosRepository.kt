@@ -77,6 +77,19 @@ class GooglePhotosRepository @Inject constructor(
         }
     } }
 
+    fun reloadFromStorage() {
+        access = ""
+        expires = 0L
+        scope.launch {
+            if (credentials.hasSecret(refresh)) {
+                mutable.value = GooglePhotosState(connected = true)
+                if (credentials.hasSecret(device)) runCatching { updateDevice() }.onFailure { report(it) }
+            } else {
+                mutable.value = GooglePhotosState()
+            }
+        }
+    }
+
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun JsonObject.str(key: String) = this[key]?.jsonPrimitive?.contentOrNull
     private fun parse(raw: String) = json.parseToJsonElement(raw).jsonObject

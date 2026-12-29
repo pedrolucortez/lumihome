@@ -21,8 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personalcontrol.center.core.common.YouTubeAppLauncher
+
+internal val youTubeBrandRed = Color(0xFFFF2D55)
 
 private val widgetIcons = linkedMapOf(
     "automatico" to Icons.Rounded.AutoAwesome,
@@ -39,6 +43,8 @@ private val widgetIcons = linkedMapOf(
     "horário" to Icons.Rounded.Schedule,
     "automação" to Icons.Rounded.Bolt,
     "cena" to Icons.Rounded.Movie,
+    "youtube" to Icons.Rounded.SmartDisplay,
+    "muse" to Icons.Rounded.AutoAwesome,
 )
 private val widgetDomains = setOf("light", "switch", "fan", "climate", "cover", "lock",
     "media_player", "scene", "script", "automation")
@@ -50,7 +56,49 @@ private fun chosenIcon(widget: PanelWidget, fallback: ImageVector): ImageVector 
 
 @Composable
 internal fun PanelWidgetSlot(widget: PanelWidget?, entities: List<HomeEntity>, vm: LumiHomeViewModel,
-                             modifier: Modifier, openSettings: () -> Unit) {
+                             modifier: Modifier, openSettings: () -> Unit, onOpenModule: (String) -> Unit = {}) {
+    if (widget?.type == "muse") {
+        val museState by vm.museGadget.state.collectAsStateWithLifecycle()
+        val style = LocalCardStyle.current
+        val label = widget.displayName?.takeIf { it.isNotBlank() } ?: museState.museName ?: "Muse"
+        val tint = if (museState.canChat) Color(0xFF34D399) else museAccentColor
+        Box(modifier.panelCard(style.background)
+            .clickable { onOpenModule("muse") },
+            contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(chosenIcon(widget, Icons.Rounded.AutoAwesome), null, Modifier.size(23.dp), tint = tint)
+                    if (museState.canChat) {
+                        Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF34D399)))
+                    }
+                }
+                LumiLabel(label, 13, style.ink, true)
+            }
+        }
+        return
+    }
+    if (widget?.type == "youtube") {
+        val context = LocalContext.current
+        val style = LocalCardStyle.current
+        val label = widget.displayName?.takeIf { it.isNotBlank() } ?: "YouTube"
+        val tint = if (widget.icon == "automatico" || widget.icon == "youtube") youTubeBrandRed else style.ink
+        Box(modifier.panelCard(style.background)
+            .clickable {
+                if (!YouTubeAppLauncher.open(context)) {
+                    vm.notify("YouTube indisponível neste aparelho")
+                }
+            },
+            contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(chosenIcon(widget, Icons.Rounded.SmartDisplay), null, Modifier.size(25.dp), tint = tint)
+                LumiLabel(label, 13, style.ink, true)
+            }
+        }
+        return
+    }
     val device = if (widget?.type == "entity") entities.firstOrNull { it.id == widget.id } else null
     if (device != null && widget != null) {
         PanelDevice(device, vm, modifier, chosenIcon(widget, deviceIcon(device)),
@@ -92,7 +140,11 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     val slots = config.panelWidgets ?: automaticPanelWidgets(connection.entities, config)
     val choices = remember(connection.entities, routines) {
-        connection.entities.filter { it.domain in widgetDomains }.sortedBy { it.name }.map {
+        val appChoices = listOf(
+            WidgetChoice(PanelWidget("youtube", "app", icon = "youtube"), "YouTube", "App oficial do YouTube"),
+            WidgetChoice(PanelWidget("muse", "chat", icon = "muse"), "Muse", "Chat e assistente Meta Muse"),
+        )
+        appChoices + connection.entities.filter { it.domain in widgetDomains }.sortedBy { it.name }.map {
             WidgetChoice(PanelWidget("entity", it.id), it.name, it.domain + " · " + it.id)
         } + routines.toSortedMap().flatMap { (profile, list) ->
             list.map { WidgetChoice(PanelWidget("routine", "$profile:${it.id}"), it.name, "Rotina · $profile") }
@@ -152,7 +204,7 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
                             }
                         }
                     }
-                    OutlinedTextField(query, { query = it }, label = { Text("Buscar dispositivo ou rotina") }, singleLine = true)
+                    OutlinedTextField(query, { query = it }, label = { Text("Buscar dispositivo, rotina ou app") }, singleLine = true)
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 210.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         item {
@@ -165,6 +217,7 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
                                 if (!active) {
                                     selected = choice.widget
                                     displayName = choice.name
+                                    if (choice.widget.icon != "automatico") icon = choice.widget.icon
                                 }
                             }.padding(8.dp)) {
                                 Text(choice.name, color = if (active) Color(0xFF80CBC4) else Color.White)

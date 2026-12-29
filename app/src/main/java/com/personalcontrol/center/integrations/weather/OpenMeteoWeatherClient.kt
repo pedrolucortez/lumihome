@@ -175,6 +175,12 @@ class OpenMeteoWeatherClient @Inject constructor(
         refreshMutex.withLock { load(System.currentTimeMillis()) }
     }
 
+    suspend fun reloadFromStorage() = withContext(Dispatchers.IO) {
+        _place.value = prefs.getString("place", null)
+            ?.let { raw -> runCatching { json.decodeFromString<WeatherPlace>(raw) }.getOrNull() }
+        runCatching { refresh(force = true) }
+    }
+
     suspend fun searchPlaces(query: String): Result<List<WeatherPlace>> = withContext(Dispatchers.IO) {
         try {
             Result.success(httpClient.get(GEOCODING_URL) {

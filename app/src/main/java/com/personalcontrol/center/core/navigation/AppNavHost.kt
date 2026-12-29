@@ -1,6 +1,8 @@
 package com.personalcontrol.center.core.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
@@ -27,11 +29,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import com.personalcontrol.center.core.design.LocalAnimationsEnabled
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalcontrol.center.feature.lumihome.LumiHomeViewModel
 import com.personalcontrol.center.feature.lumihome.LumiCenterPanel
 import com.personalcontrol.center.feature.lumihome.LumiHomeScreen
 import com.personalcontrol.center.feature.lumihome.LumiStyledScreen
 import com.personalcontrol.center.feature.lumihome.LumiModuleScreen
+import com.personalcontrol.center.feature.lumihome.MuseScreenCardOverlay
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -52,6 +56,7 @@ import com.personalcontrol.center.feature.widgets.WidgetsOverviewScreen
 @Composable
 fun AppNavHost(
     navController: NavHostController,
+    homeIntentNonce: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val lumi: LumiHomeViewModel = hiltViewModel()
@@ -81,6 +86,9 @@ fun AppNavHost(
         if (!navController.popBackStack<AppDestination.LumiPanel>(inclusive = false)) {
             navController.navigate(AppDestination.LumiPanel) { launchSingleTop = true }
         }
+    }
+    LaunchedEffect(homeIntentNonce) {
+        if (homeIntentNonce > 0) goPanel()
     }
     fun goModule(module: String) {
         if (module == "painel") {
@@ -141,6 +149,7 @@ fun AppNavHost(
         popExitTransition = { lumiExit(initialState, targetState, animations) },
     ) {
         composable<AppDestination.LumiPanel> {
+            BackHandler(enabled = true) { /* Mantém o painel aberto como tela inicial. */ }
             LumiMotionLayer(depth = depthMotion, motion = animations) {
                 LumiStyledScreen(lumi) { LumiCenterPanel(lumi, onModule = ::goModule, onHome = ::goHome) }
             }
@@ -254,6 +263,14 @@ fun AppNavHost(
         composable<AppDestination.Settings> {
             SettingsScreen(onBack = { navController.popBackStack() })
         }
+    }
+    val museState by lumi.museGadget.state.collectAsStateWithLifecycle()
+    museState.activeCard?.let { card ->
+        MuseScreenCardOverlay(
+            card = card,
+            onButton = { id, label -> lumi.museGadget.pressCardButton(id, label) },
+            onDismiss = { lumi.museGadget.dismissCard() },
+        )
     }
     }
     }

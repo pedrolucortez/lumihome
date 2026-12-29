@@ -44,4 +44,25 @@ class VoiceCaptureLogicTest {
         assertFalse(VoiceCaptureLogic.isSilence(SpeechRecognizer.ERROR_NETWORK))
         assertFalse(VoiceCaptureLogic.isSilence(SpeechRecognizer.ERROR_AUDIO))
     }
+
+    @Test
+    fun combineSegmentsJoinsWithoutExtraSpaces() {
+        assertEquals("", VoiceCaptureLogic.combineSegments("", ""))
+        assertEquals("olá", VoiceCaptureLogic.combineSegments("", "  olá  "))
+        assertEquals("olá", VoiceCaptureLogic.combineSegments("  olá ", ""))
+        assertEquals("olá tudo bem", VoiceCaptureLogic.combineSegments("olá", "tudo bem"))
+    }
+
+    @Test
+    fun recoverableContinuousErrorsMatchExpectedCodes() {
+        assertTrue(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_NO_MATCH))
+        assertTrue(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_SPEECH_TIMEOUT))
+        assertTrue(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_RECOGNIZER_BUSY))
+        assertTrue(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_CLIENT))
+        assertTrue(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_SERVER_DISCONNECTED))
+        assertFalse(VoiceCaptureLogic.errorMessage(SpeechRecognizer.ERROR_SERVER_DISCONNECTED).contains("código 11"))
+        assertFalse(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS))
+        assertFalse(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_AUDIO))
+        assertFalse(VoiceCaptureLogic.isRecoverableInContinuous(SpeechRecognizer.ERROR_NETWORK))
+    }
 }

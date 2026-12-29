@@ -39,7 +39,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val houseDomains = setOf("light", "switch", "climate", "fan", "cover", "media_player")
+private val houseDomains = setOf("light", "switch", "climate", "fan", "cover", "media_player", "lock", "humidifier", "vacuum")
 
 @Composable
 fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () -> Unit,
@@ -58,6 +58,14 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
     }
     if (module == "musica") {
         LumiMusicScreen(viewModel, onHome, onModule)
+        return
+    }
+    if (module == "muse") {
+        LumiMuseScreen(
+            vm = viewModel,
+            onBack = onBack,
+            onOpenSettings = { onModule("config:muse") },
+        )
         return
     }
     val section = module.substringBefore(':')
@@ -86,30 +94,57 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         Column(Modifier.fillMaxSize().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val selected = when (section) {
-                    "timer", "musica" -> section
-                    "casa", "automacoes", "cameras", "rotinas" -> ""
-                    else -> ""
-                }
-                BackAction(Modifier.align(Alignment.CenterStart), onBack)
-                HomeTabs(selected, onPanel = { onModule("painel") }, onTimer = { onModule("timer") },
-                    onMusic = { onModule("musica") }, onHome = onHome)
-                if (section != "config") SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
-            }
-            if (section == "config") {
-                LumiSettings(module.substringAfter(':', ""), viewModel, onAppSettings, Modifier.fillMaxWidth().weight(1f))
-                return@Column
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LumiLabel(title, 21, Color.White, true)
-                if (section in setOf("casa", "automacoes", "cameras", "rotinas")) {
-                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            if (section == "cameras" || section == "casa") {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BackAction(onBack = onBack)
+                        LumiLabel(title, 21, Color.White, true)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("casa" to "Dispositivos", "automacoes" to "Automações", "cameras" to "Câmeras",
-                            "rotinas" to "Rotinas").forEach { (id, label) ->
-                            LumiChip(label, section == id) { onModule(id) }
+                        if (section == "cameras") {
+                            val weather by viewModel.weather.collectAsStateWithLifecycle()
+                            WeatherPill(weather, { onModule("clima") }, showRange = false)
+                        } else {
+                            HomeClockPill()
+                        }
+                        SettingsAction { onModule("config") }
+                    }
+                }
+            } else {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val selected = when (section) {
+                        "timer", "musica" -> section
+                        "casa", "automacoes", "cameras", "rotinas" -> ""
+                        else -> ""
+                    }
+                    BackAction(Modifier.align(Alignment.CenterStart), onBack)
+                    HomeTabs(selected, onPanel = { onModule("painel") }, onTimer = { onModule("timer") },
+                        onMusic = { onModule("musica") }, onHome = onHome)
+                    if (section != "config") SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
+                }
+                if (section == "config") {
+                    LumiSettings(
+                        initial = module.substringAfter(':', ""),
+                        vm = viewModel,
+                        onAppSettings = onAppSettings,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        onOpenModule = onModule,
+                    )
+                    return@Column
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LumiLabel(title, 21, Color.White, true)
+                    if (section in setOf("casa", "automacoes", "cameras", "rotinas")) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("casa" to "Dispositivos", "automacoes" to "Automações", "cameras" to "Câmeras",
+                                "rotinas" to "Rotinas").forEach { (id, label) ->
+                                LumiChip(label, section == id) { onModule(id) }
+                            }
                         }
                     }
                 }
@@ -128,7 +163,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                         else connection.entities.filter { it.domain in houseDomains }).sortedBy { it.name }
                     }
                     if (entities.isEmpty()) ConnectionHint(connection) { onModule("config:conexoes") }
-                    LumiDeviceGrid(entities, viewModel) { entity -> EntityCard(entity, viewModel) }
+                    LumiDeviceGrid(entities, viewModel)
                 }
                 "automacoes" -> {
                     val automations = connection.entities.filter { it.domain == "automation" }.sortedBy { it.name }
@@ -147,7 +182,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                         }
                     }
                     connection.entities.filter { it.domain == "scene" || it.domain == "script" }.forEach { entity ->
-                        EntityCard(entity, viewModel)
+                        SceneScriptCard(entity, viewModel)
                     }
                 }
                 "cameras" -> {
@@ -201,55 +236,15 @@ private fun ConnectionHint(connection: HomeConnection, onConfig: () -> Unit) {
 }
 
 @Composable
-private fun EntityCard(entity: HomeEntity, vm: LumiHomeViewModel) {
+private fun SceneScriptCard(entity: HomeEntity, vm: LumiHomeViewModel) {
     LumiPanel {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 LumiLabel(entity.name, 16, bold = true)
                 LumiLabel(entity.id + " · " + entity.state, 12, LumiMuted)
             }
-            if (entity.available && entity.domain in setOf("light", "switch", "fan", "climate", "automation", "scene", "script")) {
-                LumiChip(if (entity.domain in setOf("scene", "script")) "Executar" else if (entity.on || (entity.domain == "climate" && entity.state != "off")) "Desligar" else "Ligar",
-                    entity.on, Icons.Rounded.PowerSettingsNew) { vm.toggle(entity) }
-            }
-        }
-        if (entity.available && entity.domain == "cover") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LumiChip("Abrir") { vm.command("cover", "open_cover", entity.id) }
-                LumiChip("Fechar") { vm.command("cover", "close_cover", entity.id) }
-                LumiChip("Parar") { vm.command("cover", "stop_cover", entity.id) }
-            }
-        }
-        if (entity.available && entity.domain == "media_player") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LumiChip("Anterior") { vm.command("media_player", "media_previous_track", entity.id) }
-                LumiChip(if (entity.state == "playing") "Pausar" else "Tocar", true) {
-                    vm.command("media_player", "media_play_pause", entity.id)
-                }
-                LumiChip("Próxima") { vm.command("media_player", "media_next_track", entity.id) }
-            }
-        }
-        if (entity.available && entity.domain == "climate") {
-            var temp by remember(entity.id, entity.temperature) { mutableFloatStateOf(entity.temperature ?: 24f) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LumiChip("−") { temp = (temp - 1).coerceAtLeast(10f) }
-                LumiLabel(temp.toInt().toString() + "°C", 15)
-                LumiChip("+") { temp = (temp + 1).coerceAtMost(35f) }
-                LumiChip("Aplicar", true) {
-                    vm.command("climate", "set_temperature", entity.id, buildJsonObject { put("temperature", temp) })
-                }
-            }
-        }
-        if (entity.available && entity.domain == "light") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Branco" to listOf(255, 255, 255), "Azul" to listOf(50, 100, 255),
-                    "Verde" to listOf(30, 220, 90), "Âmbar" to listOf(255, 160, 35)).forEach { (name, rgb) ->
-                    LumiChip(name) {
-                        vm.command("light", "turn_on", entity.id, buildJsonObject {
-                            put("rgb_color", kotlinx.serialization.json.buildJsonArray { rgb.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
-                        })
-                    }
-                }
+            if (entity.available) {
+                LumiChip("Executar", false, Icons.Rounded.PlayArrow) { vm.toggle(entity) }
             }
         }
     }

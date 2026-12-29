@@ -15,8 +15,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.core.common.SoundEvent
 import com.personalcontrol.center.core.common.TonePreset
+import com.personalcontrol.center.core.security.BackupPrefEntry
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -313,6 +315,39 @@ class UserPreferencesDataStore @Inject constructor(
         it.remove(Keys.REDMINE_TIMER_ISSUE_ID)
         it.remove(Keys.REDMINE_TIMER_SUBJECT)
         it.remove(Keys.REDMINE_TIMER_STARTED_MS)
+    }
+
+    suspend fun exportRawPreferences(): List<BackupPrefEntry> {
+        val raw = context.userPrefsDataStore.data.first().asMap()
+        return raw.mapNotNull { (key, value) ->
+            when (value) {
+                is Boolean -> BackupPrefEntry(key.name, "bool", value.toString())
+                is Int -> BackupPrefEntry(key.name, "int", value.toString())
+                is Long -> BackupPrefEntry(key.name, "long", value.toString())
+                is Float -> BackupPrefEntry(key.name, "float", value.toString())
+                is Double -> BackupPrefEntry(key.name, "double", value.toString())
+                is String -> BackupPrefEntry(key.name, "string", value)
+                is Set<*> -> BackupPrefEntry(key.name, "string_set", stringSet = value.filterIsInstance<String>())
+                else -> null
+            }
+        }
+    }
+
+    suspend fun importRawPreferences(entries: List<BackupPrefEntry>) {
+        if (entries.isEmpty()) return
+        context.userPrefsDataStore.edit { prefs ->
+            entries.forEach { entry ->
+                when (entry.type) {
+                    "bool" -> entry.value?.toBooleanStrictOrNull()?.let { prefs[booleanPreferencesKey(entry.key)] = it }
+                    "int" -> entry.value?.toIntOrNull()?.let { prefs[intPreferencesKey(entry.key)] = it }
+                    "long" -> entry.value?.toLongOrNull()?.let { prefs[longPreferencesKey(entry.key)] = it }
+                    "float" -> entry.value?.toFloatOrNull()?.let { prefs[floatPreferencesKey(entry.key)] = it }
+                    "double" -> entry.value?.toDoubleOrNull()?.let { prefs[doublePreferencesKey(entry.key)] = it }
+                    "string" -> entry.value?.let { prefs[stringPreferencesKey(entry.key)] = it }
+                    "string_set" -> entry.stringSet?.let { prefs[stringSetPreferencesKey(entry.key)] = it.toSet() }
+                }
+            }
+        }
     }
 
     private object Keys {

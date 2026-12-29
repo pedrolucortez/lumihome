@@ -93,6 +93,12 @@ class LumiHomeRepository @Inject constructor(
         prefs.edit().putString("home_config", json.encodeToString(updated)).apply()
     }
 
+    fun reloadFromStorage() {
+        mutableConfig.value = prefs.getString("home_config", null)
+            ?.let { raw -> runCatching { json.decodeFromString<HomeConfig>(raw) }.getOrNull() } ?: HomeConfig()
+        credentialsVersion.update { it + 1 }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val credentialsVersion = MutableStateFlow(0)
     private val socket = MutableStateFlow<HomeSocket?>(null)
@@ -192,7 +198,7 @@ class LumiHomeRepository @Inject constructor(
     /** Mostra o resultado de ligar ou desligar na hora. Volta ao estado real se o servidor não confirmar. */
     private fun expect(service: String, ids: List<String>) {
         val state = when (service) { "turn_on" -> "on"; "turn_off" -> "off"; else -> return }
-        val switchable = ids.filter { it.substringBefore('.') in setOf("light", "switch", "fan", "automation") }
+        val switchable = ids.filter { it.substringBefore('.') in setOf("light", "switch", "fan", "automation", "humidifier") }
         if (switchable.isEmpty()) return
         synchronized(lock) { expected = expected + switchable.associateWith { state } }
         publish()

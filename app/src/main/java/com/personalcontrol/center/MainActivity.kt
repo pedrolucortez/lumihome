@@ -41,6 +41,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.rememberNavController
 import com.personalcontrol.center.core.common.AppLogger
 import com.personalcontrol.center.core.common.DevicePowerController
+import com.personalcontrol.center.core.common.HomeLauncherHelper
 import com.personalcontrol.center.core.common.IdleModeController
 import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.core.datastore.UserPreferences
@@ -80,6 +81,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var spotifyLocalBridge: SpotifyLocalMediaBridge
 
     private val batteryPctState = mutableIntStateOf(-1)
+    private val windowFocusNonce = mutableIntStateOf(0)
+    private val homeIntentNonce = mutableIntStateOf(0)
     private var batteryReceiverRegistered = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
@@ -97,8 +100,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        windowFocusNonce.intValue += 1
         if (!idleModeController.isIdleLocked.value) {
             idleModeController.recordInteraction()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            windowFocusNonce.intValue += 1
         }
     }
 
@@ -209,6 +220,7 @@ class MainActivity : ComponentActivity() {
                 restBrightness,
                 prefs.oledBurnInProtection,
                 currentHour.intValue,
+                windowFocusNonce.intValue,
             ) {
                 DevicePowerController.applyWindowPreferences(
                     activity = this@MainActivity,
@@ -268,6 +280,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         AppNavHost(
                             navController = navController,
+                            homeIntentNonce = homeIntentNonce.intValue,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -319,6 +332,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (HomeLauncherHelper.isHomeIntent(intent)) {
+            idleModeController.wakeUp()
+            homeIntentNonce.intValue += 1
+            windowFocusNonce.intValue += 1
+        }
         handleOAuthIntent(intent)
     }
 

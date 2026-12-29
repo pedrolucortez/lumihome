@@ -44,11 +44,19 @@ internal fun LumiWeatherScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModu
             listOf(Color.Black.copy(alpha = .40f), Color.Black.copy(alpha = .18f), Color.Black.copy(alpha = .38f))
         )))
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                BackAction(Modifier.align(Alignment.CenterStart), onBack)
-                HomeTabs("", onPanel = { onModule("painel") }, onTimer = { onModule("timer") },
-                    onMusic = { onModule("musica") }, onHome = onHome)
-                SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BackAction(onBack = onBack)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HomeClockPill()
+                    SettingsAction { onModule("config") }
+                }
             }
             WeatherBody(vm, data, Modifier.fillMaxWidth().weight(1f))
         }

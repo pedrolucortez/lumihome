@@ -13,6 +13,9 @@ interface WidgetConfigDao {
     @Query("SELECT * FROM widgets ORDER BY displayOrder ASC")
     fun observeAll(): Flow<List<WidgetConfigEntity>>
 
+    @Query("SELECT * FROM widgets ORDER BY displayOrder ASC")
+    suspend fun getAllSnapshot(): List<WidgetConfigEntity>
+
     @Upsert
     suspend fun upsertAll(items: List<WidgetConfigEntity>)
 
@@ -171,6 +174,12 @@ interface ReminderDao {
 
     @Query("SELECT COUNT(*) FROM reminders")
     suspend fun count(): Int
+
+    @Query("SELECT * FROM reminders")
+    suspend fun getAllSnapshot(): List<ReminderEntity>
+
+    @Query("DELETE FROM reminders")
+    suspend fun clearAll()
 }
 
 @Dao

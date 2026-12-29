@@ -76,6 +76,11 @@ class SmartThingsClimateRepository @Inject constructor(
         mutable.value = SmartThingsClimateState()
     }
 
+    fun reloadFromStorage() {
+        loadedAt = 0
+        version.update { it + 1 }
+    }
+
     suspend fun refresh(): Result<Unit> {
         val token = credentials.getSecret(tokenKey)
             ?: return Result.failure(IllegalStateException("Conecte o SmartThings."))
@@ -154,8 +159,21 @@ class SmartThingsClimateRepository @Inject constructor(
                         fun value(cap: String, attr: String): JsonPrimitive? =
                             (main?.get(cap) as? JsonObject)?.get(attr)?.let { it as? JsonObject }
                                 ?.get("value") as? JsonPrimitive
+                        fun arrayValue(cap: String, attr: String): List<String> =
+                            ((main?.get(cap) as? JsonObject)?.get(attr)?.let { it as? JsonObject }
+                                ?.get("value") as? JsonArray)?.mapNotNull {
+                                (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+                            }.orEmpty()
+                        fun normalizeMode(raw: String): String = if (raw == "wind") "fan_only" else raw
                         val power = value("switch", "switch")?.contentOrNull
-                        val mode = value("airConditionerMode", "airConditionerMode")?.contentOrNull
+                        val mode = value("airConditionerMode", "airConditionerMode")?.contentOrNull?.let(::normalizeMode)
+                        val supportedModes = arrayValue("airConditionerMode", "supportedAcModes")
+                            .map(::normalizeMode)
+                            .let { list -> if (list.isEmpty()) list else (listOf("off") + list).distinct() }
+                        val fanMode = value("airConditionerFanMode", "fanMode")?.contentOrNull
+                        val supportedFanModes = arrayValue("airConditionerFanMode", "supportedAcFanModes")
+                        val swingMode = value("fanOscillationMode", "fanOscillationMode")?.contentOrNull
+                        val supportedSwingModes = arrayValue("fanOscillationMode", "supportedFanOscillationModes")
                         val setpoint = value("thermostatCoolingSetpoint", "coolingSetpoint")?.floatOrNull
                             ?: value("thermostatSetpoint", "thermostatSetpoint")?.floatOrNull
                         val name = device["label"]?.jsonPrimitive?.contentOrNull
@@ -167,6 +185,17 @@ class SmartThingsClimateRepository @Inject constructor(
                                 put("smartthings_id", id)
                                 if (setpoint != null) put("temperature", setpoint)
                                 value("temperatureMeasurement", "temperature")?.floatOrNull?.let { put("current_temperature", it) }
+                                if (supportedModes.isNotEmpty()) {
+                                    put("hvac_modes", buildJsonArray { supportedModes.forEach { add(JsonPrimitive(it)) } })
+                                }
+                                if (!fanMode.isNullOrBlank()) put("fan_mode", fanMode)
+                                if (supportedFanModes.isNotEmpty()) {
+                                    put("fan_modes", buildJsonArray { supportedFanModes.forEach { add(JsonPrimitive(it)) } })
+                                }
+                                if (!swingMode.isNullOrBlank()) put("swing_mode", swingMode)
+                                if (supportedSwingModes.isNotEmpty()) {
+                                    put("swing_modes", buildJsonArray { supportedSwingModes.forEach { add(JsonPrimitive(it)) } })
+                                }
                             })
                     } finally { permits.release() }
                 }
@@ -178,6 +207,7 @@ class SmartThingsClimateRepository @Inject constructor(
         val token = credentials.getSecret(tokenKey) ?: error("Conecte o SmartThings.")
         val id = entity.attributes["smartthings_id"]?.jsonPrimitive?.contentOrNull ?: error("Aparelho não encontrado.")
         require(id.matches(Regex("[a-zA-Z0-9-]+")))
+        var expectedOn: Boolean? = null
         val commands = buildJsonArray {
             fun addCommand(capability: String, command: String, args: JsonArray = JsonArray(emptyList())) {
                 add(buildJsonObject {
@@ -188,12 +218,38 @@ class SmartThingsClimateRepository @Inject constructor(
                 })
             }
             when (service) {
-                "turn_on" -> addCommand("switch", "on")
-                "turn_off" -> addCommand("switch", "off")
+                "turn_on" -> {
+                    expectedOn = true
+                    addCommand("switch", "on")
+                }
+                "turn_off" -> {
+                    expectedOn = false
+                    addCommand("switch", "off")
+                }
                 "set_temperature" -> {
                     val temp = extra["temperature"]?.jsonPrimitive?.floatOrNull ?: error("Temperatura inválida.")
                     require(temp in 10f..35f)
                     addCommand("thermostatCoolingSetpoint", "setCoolingSetpoint", buildJsonArray { add(JsonPrimitive(temp)) })
+                }
+                "set_hvac_mode" -> {
+                    val mode = extra["hvac_mode"]?.jsonPrimitive?.contentOrNull ?: error("Modo inválido.")
+                    if (mode == "off") {
+                        expectedOn = false
+                        addCommand("switch", "off")
+                    } else {
+                        expectedOn = true
+                        if (!entity.climateOn) addCommand("switch", "on")
+                        val stMode = if (mode == "fan_only") "wind" else mode
+                        addCommand("airConditionerMode", "setAirConditionerMode", buildJsonArray { add(JsonPrimitive(stMode)) })
+                    }
+                }
+                "set_fan_mode" -> {
+                    val fanMode = extra["fan_mode"]?.jsonPrimitive?.contentOrNull ?: error("Ventilação inválida.")
+                    addCommand("airConditionerFanMode", "setFanMode", buildJsonArray { add(JsonPrimitive(fanMode)) })
+                }
+                "set_swing_mode" -> {
+                    val swingMode = extra["swing_mode"]?.jsonPrimitive?.contentOrNull ?: error("Oscilação inválida.")
+                    addCommand("fanOscillationMode", "setFanOscillationMode", buildJsonArray { add(JsonPrimitive(swingMode)) })
                 }
                 else -> error("Comando SmartThings não suportado.")
             }
@@ -208,9 +264,9 @@ class SmartThingsClimateRepository @Inject constructor(
         // O comando já foi aceito. Uma falha só na releitura aparece no estado da conexão.
         refresh(token)
         // A nuvem pode demorar a refletir o liga/desliga. Confere mais uma vez antes da próxima consulta.
-        if (service == "turn_on" || service == "turn_off") {
+        if (expectedOn != null) {
             val on = mutable.value.entities.firstOrNull { it.id == entity.id }?.climateOn
-            if (on != (service == "turn_on")) { delay(3_000); refresh(token) }
+            if (on != expectedOn) { delay(3_000); refresh(token) }
         }
         Unit
     }

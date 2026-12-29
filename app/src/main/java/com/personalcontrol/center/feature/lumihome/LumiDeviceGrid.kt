@@ -3,6 +3,7 @@ package com.personalcontrol.center.feature.lumihome
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -10,79 +11,299 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personalcontrol.center.core.design.UrbanistFamily
 
 @Composable
 internal fun LumiDeviceGrid(
     entities: List<HomeEntity>,
     vm: LumiHomeViewModel,
-    details: @Composable (HomeEntity) -> Unit,
 ) {
     var selectedId by remember { mutableStateOf<String?>(null) }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= 700.dp) 4 else if (maxWidth >= 500.dp) 3 else 2
-        // Só os cartões visíveis são montados, o que deixa a abertura rápida mesmo com muitos dispositivos.
-        LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(entities, key = { it.id }, contentType = { "device" }) { entity ->
-                val active = when (entity.domain) {
-                    "climate" -> entity.available && entity.state != "off"
-                    "cover" -> entity.state in setOf("open", "opening")
-                    else -> entity.on
+    var filter by remember { mutableStateOf("all") }
+    val climateTargets by vm.climateTargets.collectAsStateWithLifecycle()
+
+    val categories = remember(entities) {
+        deviceCategoryOrder.filter { domain -> entities.any { it.domain == domain } }
+    }
+    val activeCount = remember(entities) { entities.count { it.isActiveDevice } }
+
+    val filtered = remember(entities, filter) {
+        when (filter) {
+            "all" -> entities
+            "on" -> entities.filter { it.isActiveDevice }
+            else -> entities.filter { it.domain == filter }
+        }
+    }
+    LaunchedEffect(filtered.isEmpty(), filter, entities.size) {
+        if (filter != "all" && filtered.isEmpty()) filter = "all"
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (categories.size >= 2 || entities.size >= 6) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                LumiChip("Todos (${entities.size})", filter == "all") { filter = "all" }
+                if (activeCount > 0) {
+                    LumiChip("Ligados ($activeCount)", filter == "on") { filter = "on" }
                 }
-                val icon = when (entity.domain) {
-                    "light" -> Icons.Rounded.Lightbulb
-                    "switch" -> Icons.Rounded.Power
-                    "fan" -> Icons.Rounded.Air
-                    "climate" -> Icons.Rounded.Thermostat
-                    "cover" -> Icons.Rounded.Blinds
-                    "media_player" -> Icons.Rounded.Speaker
-                    else -> Icons.Rounded.Devices
+                categories.forEach { domain ->
+                    val count = entities.count { it.domain == domain }
+                    LumiChip("${deviceCategoryLabel(domain)} ($count)", filter == domain) { filter = domain }
                 }
-                val shape = RoundedCornerShape(18.dp)
-                val lightSurface = active && entity.available
-                val style = LocalCardStyle.current
-                val ink = if (lightSurface) style.activeInk else style.ink
-                Box(Modifier.fillMaxWidth().height(112.dp).clip(shape)
-                    .background(if (lightSurface) style.activeBackground else style.background)
-                    .border(1.dp, Color.White.copy(alpha = .25f), shape)
-                    .clickable { selectedId = entity.id }.padding(12.dp)) {
-                    Icon(icon, null, Modifier.size(22.dp).align(Alignment.TopStart),
-                        tint = if (!lightSurface) ink else if (style.light) Color(0xFFFFAB19) else Color(0xFFB56800))
-                    Column(Modifier.align(Alignment.BottomStart).padding(end = 34.dp)) {
-                        LumiLabel(entity.name, 15, ink, bold = true)
-                        LumiLabel(if (!entity.available) "Indisponível" else if (active) "Ligado" else "Desligado",
-                            11, ink.copy(alpha = .78f))
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val columns = if (maxWidth >= 760.dp) 4 else if (maxWidth >= 520.dp) 3 else 2
+            // Só os cartões visíveis são montados, o que deixa a abertura rápida mesmo com muitos dispositivos.
+            LazyVerticalGrid(
+                GridCells.Fixed(columns),
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(filtered, key = { it.id }, contentType = { it.domain }) { entity ->
+                    DeviceCard(
+                        entity = entity,
+                        pendingTemp = climateTargets[entity.id],
+                        vm = vm,
+                        onOpen = { selectedId = entity.id },
+                    )
+                }
+            }
+        }
+    }
+
+    val selected = entities.firstOrNull { it.id == selectedId }
+    if (selected != null) {
+        DeviceControlDialog(selected, vm) { selectedId = null }
+    }
+}
+
+@Composable
+private fun DeviceCard(
+    entity: HomeEntity,
+    pendingTemp: Float?,
+    vm: LumiHomeViewModel,
+    onOpen: () -> Unit,
+) {
+    val active = entity.isActiveDevice
+    val shape = RoundedCornerShape(18.dp)
+    val style = LocalCardStyle.current
+    val ink = if (active) style.activeInk else style.ink
+    val lightCaps = remember(entity) { if (entity.domain == "light") entity.lightCapabilities() else null }
+    val fanCaps = remember(entity) { if (entity.domain == "fan") entity.fanCapabilities() else null }
+    val accentTint = when {
+        !active -> ink
+        lightCaps?.displayRgb != null -> {
+            val (r, g, b) = lightCaps.displayRgb
+            Color(r, g, b)
+        }
+        style.light -> Color(0xFFFFAB19)
+        else -> Color(0xFFB56800)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(124.dp)
+            .clip(shape)
+            .background(if (active) style.activeBackground else style.background)
+            .border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+            .clickable(onClick = onOpen)
+            .padding(11.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Top row: icon + primary action toggle
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(deviceIconForEntity(entity), null, Modifier.size(22.dp), tint = accentTint)
+            val toggleIcon = when (entity.domain) {
+                "lock" -> if (active) Icons.Rounded.LockOpen else Icons.Rounded.Lock
+                "media_player" -> if (entity.state == "playing") Icons.Rounded.Pause else Icons.Rounded.PlayArrow
+                "vacuum" -> if (entity.state == "cleaning") Icons.Rounded.Pause else Icons.Rounded.PlayArrow
+                else -> Icons.Rounded.PowerSettingsNew
+            }
+            Box(
+                modifier = Modifier.size(32.dp).clip(CircleShape)
+                    .background(ink.copy(alpha = 0.12f))
+                    .clickable(enabled = entity.available) {
+                        when (entity.domain) {
+                            "cover" -> vm.command("cover", if (active) "close_cover" else "open_cover", entity.id)
+                            "media_player" -> vm.command("media_player", "media_play_pause", entity.id)
+                            "lock" -> vm.command("lock", if (active) "lock" else "unlock", entity.id)
+                            "vacuum" -> vm.command("vacuum", if (entity.state == "cleaning") "pause" else "start", entity.id)
+                            else -> vm.toggle(entity)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    toggleIcon,
+                    "Alternar ${entity.name}",
+                    Modifier.size(18.dp),
+                    tint = ink.copy(alpha = if (entity.available) 1f else 0.38f),
+                )
+            }
+        }
+
+        // Middle: name + dynamic status summary
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                entity.name,
+                fontFamily = UrbanistFamily,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                entity.deviceStatusSummary(pendingTemp),
+                fontFamily = UrbanistFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = ink.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // Bottom quick inline strip (device-specific)
+        Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.CenterStart) {
+            when {
+                !entity.available -> Unit
+                entity.domain == "light" && active && lightCaps?.supportsBrightness == true && lightCaps.brightnessPct != null -> {
+                    val frac = (lightCaps.brightnessPct / 100f).coerceIn(0.04f, 1f)
+                    val barColor = lightCaps.displayRgb?.let { (r, g, b) -> Color(r, g, b) }
+                        ?: if (style.light) Color(0xFFFFAB19) else Color(0xFFB56800)
+                    InlineProgressBar(frac, barColor, ink.copy(alpha = 0.16f))
+                }
+                entity.domain == "climate" && active -> {
+                    val target = pendingTemp ?: entity.temperature
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MiniIconButton(Icons.Rounded.Remove, "Diminuir temperatura", ink, target != null) {
+                            vm.adjustTemperature(entity, -1)
+                        }
+                        Text(
+                            degrees(target),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ink,
+                        )
+                        MiniIconButton(Icons.Rounded.Add, "Aumentar temperatura", ink, target != null) {
+                            vm.adjustTemperature(entity, 1)
+                        }
                     }
-                    Box(Modifier.align(Alignment.BottomEnd).size(34.dp).clip(CircleShape)
-                        .background(ink.copy(alpha = .10f))
-                        .clickable(enabled = entity.available) {
-                            when (entity.domain) {
-                                "cover" -> vm.command("cover", if (active) "close_cover" else "open_cover", entity.id)
-                                "media_player" -> vm.command("media_player", "media_play_pause", entity.id)
-                                else -> vm.toggle(entity)
-                            }
-                        }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.PowerSettingsNew, "Alternar " + entity.name,
-                            Modifier.size(19.dp), tint = ink.copy(alpha = if (entity.available) 1f else .4f))
+                }
+                entity.domain == "cover" -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MiniIconButton(Icons.Rounded.KeyboardArrowUp, "Abrir", ink, true) {
+                            vm.command("cover", "open_cover", entity.id)
+                        }
+                        MiniIconButton(Icons.Rounded.Stop, "Parar", ink, true) {
+                            vm.command("cover", "stop_cover", entity.id)
+                        }
+                        MiniIconButton(Icons.Rounded.KeyboardArrowDown, "Fechar", ink, true) {
+                            vm.command("cover", "close_cover", entity.id)
+                        }
+                    }
+                }
+                entity.domain == "fan" && active && fanCaps?.supportsSpeed == true && fanCaps.percentage != null -> {
+                    val frac = (fanCaps.percentage / 100f).coerceIn(0.04f, 1f)
+                    InlineProgressBar(frac, Color(0xFF4CC9B0), ink.copy(alpha = 0.16f))
+                }
+                entity.domain == "media_player" && active -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MiniIconButton(Icons.Rounded.SkipPrevious, "Anterior", ink, true) {
+                            vm.command("media_player", "media_previous_track", entity.id)
+                        }
+                        MiniIconButton(
+                            if (entity.state == "playing") Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            if (entity.state == "playing") "Pausar" else "Tocar",
+                            ink,
+                            true,
+                        ) {
+                            vm.command("media_player", "media_play_pause", entity.id)
+                        }
+                        MiniIconButton(Icons.Rounded.SkipNext, "Próxima", ink, true) {
+                            vm.command("media_player", "media_next_track", entity.id)
+                        }
+                    }
+                }
+                entity.domain == "lock" -> {
+                    Box(
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(ink.copy(alpha = 0.12f))
+                            .clickable { vm.command("lock", if (active) "lock" else "unlock", entity.id) }
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            if (active) "Trancar" else "Destrancar",
+                            fontFamily = UrbanistFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ink,
+                        )
                     }
                 }
             }
         }
     }
-    val selected = entities.firstOrNull { it.id == selectedId }
-    if (selected != null) {
-        LumiAlertDialog(onDismissRequest = { selectedId = null },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { details(selected) } },
-            confirmButton = { LumiChip("Fechar", true) { selectedId = null } })
+}
+
+@Composable
+private fun InlineProgressBar(fraction: Float, fill: Color, track: Color) {
+    Box(
+        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(track),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight()
+                .clip(RoundedCornerShape(50)).background(fill),
+        )
+    }
+}
+
+@Composable
+private fun MiniIconButton(icon: ImageVector, label: String, ink: Color, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(26.dp).clip(CircleShape)
+            .background(ink.copy(alpha = 0.12f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, Modifier.size(16.dp), tint = ink.copy(alpha = if (enabled) 1f else 0.35f))
     }
 }

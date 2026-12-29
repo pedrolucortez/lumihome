@@ -7,6 +7,7 @@ import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
 import com.personalcontrol.center.data.repository.MuseRepository
 import com.personalcontrol.center.domain.model.MuseAlert
 import com.personalcontrol.center.integrations.muse.MuseWebhookClient
+import com.personalcontrol.center.integrations.muse.gadget.MuseGadgetManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,6 +46,7 @@ data class MuseAlertsUiState(
 class MuseAlertsViewModel @Inject constructor(
     private val repository: MuseRepository,
     private val museClient: MuseWebhookClient,
+    private val museGadgetManager: MuseGadgetManager,
     private val preferencesDataStore: UserPreferencesDataStore,
     private val logger: AppLogger,
 ) : ViewModel() {
@@ -101,6 +103,18 @@ class MuseAlertsViewModel @Inject constructor(
         viewModelScope.launch {
             _isSending.value = true
             _feedback.value = null
+            if (museGadgetManager.isConnected()) {
+                museGadgetManager.sendChat(clean)
+                    .onSuccess {
+                        logger.info("Muse", "Mensagem enviada via Muse Gadget")
+                    }
+                    .onFailure { err ->
+                        logger.error("Muse", "Falha ao enviar via Muse Gadget", err)
+                        _feedback.value = err.message ?: "Falha ao enviar para Muse Gadget"
+                    }
+                _isSending.value = false
+                return@launch
+            }
             val history = uiState.value.allAlerts
                 .filter { it.id.startsWith("muse_u_") || it.id.startsWith("muse_a_") }
                 .sortedBy { it.createdAt }
