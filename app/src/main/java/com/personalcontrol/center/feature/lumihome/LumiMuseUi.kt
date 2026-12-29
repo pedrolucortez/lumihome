@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.personalcontrol.center.R
 import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.common.VoiceCapture
 import com.personalcontrol.center.core.common.VoicePhase
@@ -110,23 +112,22 @@ private fun MuseBodyText(
 }
 
 @Composable
-internal fun MuseAction(connected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
+internal fun MuseAction(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
         modifier
-            .clip(RoundedCornerShape(50))
+            .size(36.dp)
+            .clip(CircleShape)
             .background(LumiSurface)
-            .border(1.dp, Color.White.copy(alpha = .25f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .height(36.dp)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .border(1.dp, Color.White.copy(alpha = .25f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.AutoAwesome, "Muse", Modifier.size(16.dp), tint = if (connected) museGreen else museAccentColor)
-        LumiLabel("Muse", 13, LumiText, true)
-        if (connected) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(museGreen))
-        }
+        Icon(
+            painterResource(R.drawable.ic_brand_muse),
+            contentDescription = "Muse",
+            modifier = Modifier.size(20.dp),
+            tint = Color.Unspecified,
+        )
     }
 }
 
@@ -189,7 +190,7 @@ internal fun MuseSettingsPanel(vm: LumiHomeViewModel, onOpenChat: (() -> Unit)? 
                     .background(badgeColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(22.dp), tint = badgeColor)
+                Icon(painterResource(R.drawable.ic_brand_muse), null, Modifier.size(24.dp), tint = Color.Unspecified)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 LumiLabel(
@@ -647,6 +648,12 @@ internal fun LumiMuseScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    Icon(
+                        painterResource(R.drawable.ic_brand_muse),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = Color.Unspecified,
+                    )
                     Text(
                         text = state.museName?.let { "Muse · $it" } ?: "Muse",
                         color = Color.White,
@@ -726,12 +733,11 @@ internal fun LumiMuseScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        if (state.sdkTokenSet) Icons.Rounded.Bluetooth else Icons.Rounded.AutoAwesome,
-                        null,
-                        Modifier.size(18.dp),
-                        tint = badgeColor,
-                    )
+                    if (state.sdkTokenSet) {
+                        Icon(Icons.Rounded.Bluetooth, null, Modifier.size(18.dp), tint = badgeColor)
+                    } else {
+                        Icon(painterResource(R.drawable.ic_brand_muse), null, Modifier.size(18.dp), tint = Color.Unspecified)
+                    }
                     MuseBodyText(
                         text = when {
                             state.paired -> state.statusDetail
@@ -1213,7 +1219,7 @@ internal fun MuseScreenCardOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(20.dp), tint = museAccentColor)
+                Icon(painterResource(R.drawable.ic_brand_muse), null, Modifier.size(22.dp), tint = Color.Unspecified)
                 Text(
                     text = card.title,
                     color = Color.White,

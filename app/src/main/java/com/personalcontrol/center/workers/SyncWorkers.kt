@@ -12,6 +12,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.core.synchronization.IntegrationSyncEngine
+import com.personalcontrol.center.feature.lumihome.SmartThingsClimateRepository
+import com.personalcontrol.center.feature.lumihome.SmartThingsTransientAuthException
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
@@ -64,6 +66,25 @@ class GeneralSyncWorker @AssistedInject constructor(
     }
 }
 
+@HiltWorker
+class SmartThingsTokenWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted params: WorkerParameters,
+    private val smartThingsRepository: SmartThingsClimateRepository,
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val outcome = smartThingsRepository.refreshTokenIfDue()
+        return if (outcome.isSuccess) {
+            Result.success()
+        } else if (outcome.exceptionOrNull() is SmartThingsTransientAuthException) {
+            Result.retry()
+        } else {
+            // Erros permanentes exigem novo login manual; não ficar repetindo em loop.
+            Result.success()
+        }
+    }
+}
+
 object SyncWorkScheduler {
     fun scheduleAll(
         context: Context,
@@ -111,6 +132,18 @@ object SyncWorkScheduler {
             PeriodicWorkRequestBuilder<GeneralSyncWorker>(generalMinutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
+                .build(),
+        )
+        wm.enqueueUniquePeriodicWork(
+            "pcc_smartthings_oauth_refresh",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<SmartThingsTokenWorker>(12L, TimeUnit.HOURS)
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build(),
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
                 .build(),
         )
     }

@@ -19,6 +19,7 @@ import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
 import com.personalcontrol.center.core.security.AppBackupManager
 import com.personalcontrol.center.core.security.BackupSummary
 import com.personalcontrol.center.core.security.KeystoreCryptoManager
+import com.personalcontrol.center.core.security.OAuthCallbackManager
 import com.personalcontrol.center.integrations.muse.gadget.MuseGadgetManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -58,6 +59,7 @@ class LumiHomeViewModel @Inject constructor(
     private val localSpotify: SpotifyLocalMediaBridge,
     private val crypto: KeystoreCryptoManager,
     private val backupManager: AppBackupManager,
+    val oauthManager: OAuthCallbackManager,
     val museGadget: MuseGadgetManager,
     val pomodoro: com.personalcontrol.center.core.common.PomodoroController,
     @ApplicationContext context: Context,
@@ -204,7 +206,30 @@ class LumiHomeViewModel @Inject constructor(
     fun connectSmartThings(token: String, onResult: (String?) -> Unit) = viewModelScope.launch {
         val result = smartThings.configure(token)
         onResult(result.exceptionOrNull()?.let { it.message ?: "Falha no SmartThings" })
-        result.onSuccess { notify("SmartThings conectado") }
+        result.onSuccess { notify("SmartThings conectado (PAT 24h)") }
+    }
+
+    /** Starts SmartThings OAuth 2.0 flow; [onResult] receives (authorizeUrl, error). */
+    fun beginSmartThingsOAuth(
+        clientId: String,
+        clientSecret: String,
+        redirectUri: String,
+        onResult: (String?, String?) -> Unit,
+    ) = viewModelScope.launch {
+        val result = smartThings.beginOAuth(clientId, clientSecret, redirectUri)
+        onResult(result.getOrNull(), result.exceptionOrNull()?.let { it.message ?: "Falha ao iniciar OAuth" })
+    }
+
+    fun completeSmartThingsOAuth(rawCodeOrUrl: String, onResult: (String?) -> Unit) = viewModelScope.launch {
+        val result = smartThings.completeOAuth(rawCodeOrUrl)
+        onResult(result.exceptionOrNull()?.let { it.message ?: "Falha ao concluir OAuth" })
+        result.onSuccess { notify("SmartThings conectado via OAuth 2.0") }
+    }
+
+    fun forceRefreshSmartThingsToken(onResult: (String?) -> Unit) = viewModelScope.launch {
+        val result = smartThings.forceRefreshToken()
+        onResult(result.exceptionOrNull()?.let { it.message ?: "Falha ao renovar token" })
+        result.onSuccess { notify("Token SmartThings renovado") }
     }
 
     fun refreshSmartThings() = viewModelScope.launch { smartThings.refresh() }

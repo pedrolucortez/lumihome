@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,15 +35,24 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.personalcontrol.center.core.common.InstalledAppInfo
+import com.personalcontrol.center.core.common.InstalledAppsHelper
+import com.personalcontrol.center.core.common.rememberAppIcon
 import com.personalcontrol.center.core.design.LocalReducedMotion
+import com.personalcontrol.center.core.design.ServiceBrandIcons
 import com.personalcontrol.center.core.design.UrbanistFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val editPillShape = RoundedCornerShape(50)
@@ -133,6 +143,9 @@ internal fun PanelEditableGrid(
     tiles: List<PanelGridTile>,
     editing: Boolean,
     modifier: Modifier = Modifier,
+    cols: Int = PanelGridLogic.COLS,
+    rows: Int = PanelGridLogic.ROWS,
+    cornerRadius: Dp = 16.dp,
     onMove: (uid: String, targetCol: Int, targetRow: Int) -> Unit,
     onResize: (uid: String, newColSpan: Int, newRowSpan: Int) -> Unit,
     onCycleResize: (uid: String) -> Unit,
@@ -140,6 +153,7 @@ internal fun PanelEditableGrid(
     tileContent: @Composable (tile: PanelGridTile, modifier: Modifier) -> Unit,
 ) {
     val gap = 8.dp
+    val tileShape = RoundedCornerShape(cornerRadius)
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val reducedMotion = LocalReducedMotion.current
@@ -172,8 +186,8 @@ internal fun PanelEditableGrid(
     }
 
     BoxWithConstraints(modifier = modifier) {
-        val cellW = (maxWidth - gap * (PanelGridLogic.COLS - 1)) / PanelGridLogic.COLS
-        val cellH = (maxHeight - gap * (PanelGridLogic.ROWS - 1)) / PanelGridLogic.ROWS
+        val cellW = (maxWidth - gap * (cols - 1)) / cols
+        val cellH = (maxHeight - gap * (rows - 1)) / rows
         val cellWPx = with(density) { cellW.toPx() }
         val cellHPx = with(density) { cellH.toPx() }
         val gapPx = with(density) { gap.toPx() }
@@ -182,14 +196,14 @@ internal fun PanelEditableGrid(
 
         // Slots vazios visíveis no modo edição
         if (editing) {
-            for (r in 0 until PanelGridLogic.ROWS) {
-                for (c in 0 until PanelGridLogic.COLS) {
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
                     Box(
                         modifier = Modifier
                             .offset(x = (cellW + gap) * c, y = (cellH + gap) * r)
                             .size(width = cellW, height = cellH)
-                            .clip(RoundedCornerShape(16.dp))
-                            .border(1.dp, editSlotBorder, RoundedCornerShape(16.dp)),
+                            .clip(tileShape)
+                            .border(1.dp, editSlotBorder, tileShape),
                     )
                 }
             }
@@ -200,9 +214,9 @@ internal fun PanelEditableGrid(
             val active = tiles.firstOrNull { it.uid == draggingUid }
             if (active != null) {
                 val targetCol = (active.col + (dragDelta.x / stepXPx).roundToInt())
-                    .coerceIn(0, PanelGridLogic.COLS - active.colSpan)
+                    .coerceIn(0, cols - active.colSpan)
                 val targetRow = (active.row + (dragDelta.y / stepYPx).roundToInt())
-                    .coerceIn(0, PanelGridLogic.ROWS - active.rowSpan)
+                    .coerceIn(0, rows - active.rowSpan)
                 Box(
                     modifier = Modifier
                         .offset(x = (cellW + gap) * targetCol, y = (cellH + gap) * targetRow)
@@ -210,9 +224,9 @@ internal fun PanelEditableGrid(
                             width = cellW * active.colSpan + gap * (active.colSpan - 1),
                             height = cellH * active.rowSpan + gap * (active.rowSpan - 1),
                         )
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(tileShape)
                         .background(editPreviewFill)
-                        .border(1.5.dp, editPreviewBorder, RoundedCornerShape(16.dp)),
+                        .border(1.5.dp, editPreviewBorder, tileShape),
                 )
             }
         }
@@ -222,9 +236,9 @@ internal fun PanelEditableGrid(
             val active = tiles.firstOrNull { it.uid == resizingUid }
             if (active != null) {
                 val newColSpan = (active.colSpan + (resizeDelta.x / stepXPx).roundToInt())
-                    .coerceIn(1, PanelGridLogic.COLS - active.col)
+                    .coerceIn(1, cols - active.col)
                 val newRowSpan = (active.rowSpan + (resizeDelta.y / stepYPx).roundToInt())
-                    .coerceIn(1, PanelGridLogic.ROWS - active.row)
+                    .coerceIn(1, rows - active.row)
                 Box(
                     modifier = Modifier
                         .zIndex(15f)
@@ -233,9 +247,9 @@ internal fun PanelEditableGrid(
                             width = cellW * newColSpan + gap * (newColSpan - 1),
                             height = cellH * newRowSpan + gap * (newRowSpan - 1),
                         )
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(tileShape)
                         .background(Color(0xFF4FD1C5).copy(alpha = 0.20f))
-                        .border(2.dp, Color(0xFF4FD1C5), RoundedCornerShape(16.dp)),
+                        .border(2.dp, Color(0xFF4FD1C5), tileShape),
                 )
             }
         }
@@ -279,11 +293,11 @@ internal fun PanelEditableGrid(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(tileShape)
                                 .border(
                                     width = if (isDragging || isResizing) 2.dp else 1.dp,
                                     color = if (isDragging || isResizing) Color.White else Color.White.copy(alpha = 0.35f),
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = tileShape,
                                 )
                                 .pointerInput(tile.uid, stepXPx, stepYPx) {
                                     detectDragGestures(
@@ -357,9 +371,9 @@ internal fun PanelEditableGrid(
                                         onDragEnd = {
                                             val t = currentTile
                                             val newColSpan = (t.colSpan + (resizeDelta.x / stepXPx).roundToInt())
-                                                .coerceIn(1, PanelGridLogic.COLS)
+                                                .coerceIn(1, cols)
                                             val newRowSpan = (t.rowSpan + (resizeDelta.y / stepYPx).roundToInt())
-                                                .coerceIn(1, PanelGridLogic.ROWS)
+                                                .coerceIn(1, rows)
                                             resizingUid = null
                                             resizeDelta = Offset.Zero
                                             if (newColSpan != t.colSpan || newRowSpan != t.rowSpan) {
@@ -401,6 +415,8 @@ private data class AddWidgetOption(
     val styleKey: String? = null,
     val widget: PanelWidget? = null,
     val defaultSpan: Pair<Int, Int> = 1 to 1,
+    val appPackage: String? = null,
+    val isGroupBuilder: Boolean = false,
 )
 
 private val addableDeviceDomains = setOf(
@@ -409,25 +425,94 @@ private val addableDeviceDomains = setOf(
 )
 
 @Composable
+private fun DialogAppIcon(packageName: String, size: Dp = 24.dp, tint: Color = Color(0xFF80CBC4)) {
+    val icon = rememberAppIcon(packageName)
+    if (icon != null) {
+        Image(
+            bitmap = icon,
+            contentDescription = packageName,
+            modifier = Modifier.size(size).clip(RoundedCornerShape(6.dp)),
+        )
+    } else {
+        Icon(Icons.Rounded.Apps, null, Modifier.size(size), tint = tint)
+    }
+}
+
+@Composable
 internal fun PanelAddWidgetDialog(
     entities: List<HomeEntity>,
     routines: Map<String, List<LumiRoutine>>,
+    forHome: Boolean = false,
     onDismiss: () -> Unit,
     onAdd: (kind: String, colSpan: Int, rowSpan: Int, styleKey: String?, widget: PanelWidget?) -> Unit,
 ) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var selectedSize by remember { mutableStateOf(1 to 1) }
+    var selectedCategory by remember { mutableStateOf("Todos") }
+    var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
+    var loadingApps by remember { mutableStateOf(true) }
 
-    val options = remember(entities, routines) {
+    var buildingGroup by remember { mutableStateOf(false) }
+    var groupQuery by remember { mutableStateOf("") }
+    var groupSelection by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        installedApps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
+        loadingApps = false
+    }
+
+    val primaryGroupLabel = if (forHome) "Início" else "Painel"
+    val categories = remember(forHome) {
+        listOf("Todos", "Apps", primaryGroupLabel, "Dispositivos", "Rotinas")
+    }
+
+    val options = remember(entities, routines, installedApps, forHome) {
         buildList {
-            add(AddWidgetOption("Ambiente / Casa", "Visão geral e controles do cômodo", "Painel", Icons.Rounded.Home, "room", "ambiente", defaultSpan = 2 to 2))
+            if (forHome) {
+                add(AddWidgetOption("Trabalho", "Atalho para modo trabalho", "Início", Icons.Rounded.WorkOutline, "home_work"))
+                add(AddWidgetOption("Casa", "Atalho para casa inteligente", "Início", Icons.Rounded.Home, "home_casa"))
+                add(AddWidgetOption("Agenda", "Calendário e lembretes", "Início", Icons.Rounded.CalendarMonth, "home_agenda", defaultSpan = 2 to 1))
+                add(AddWidgetOption("Clima", "Temperatura e previsão", "Início", Icons.Rounded.WbSunny, "home_weather", "clima", defaultSpan = 2 to 1))
+                add(AddWidgetOption("Cronômetro", "Iniciar e pausar contagem", "Início", Icons.Rounded.Timer, "home_stopwatch"))
+                add(AddWidgetOption("Calculadora", "Abrir calculadora rápida", "Início", Icons.Rounded.Calculate, "home_calculator"))
+            } else {
+                add(AddWidgetOption("Ambiente / Casa", "Visão geral e controles do cômodo", "Painel", Icons.Rounded.Home, "room", "ambiente", defaultSpan = 2 to 2))
+            }
             add(AddWidgetOption("Relógio", "Hora local e data", "Painel", Icons.Rounded.Schedule, "clock", "relogio"))
-            add(AddWidgetOption("Clima", "Temperatura e previsão", "Painel", Icons.Rounded.WbSunny, "weather", "clima"))
+            if (!forHome) {
+                add(AddWidgetOption("Clima", "Temperatura e previsão", "Painel", Icons.Rounded.WbSunny, "weather", "clima"))
+            }
             add(AddWidgetOption("Câmeras", "Carrossel ao vivo", "Painel", Icons.Rounded.Videocam, "camera", "cameras"))
             add(AddWidgetOption("Música", "Controle do Spotify", "Painel", Icons.Rounded.MusicNote, "music", "musica"))
 
-            add(AddWidgetOption("Muse", "Chat e assistente Meta Muse", "Apps e IA", Icons.Rounded.AutoAwesome, "widget", "widget1", PanelWidget("muse", "chat", icon = "muse")))
-            add(AddWidgetOption("YouTube", "Abrir app oficial do YouTube", "Apps e IA", Icons.Rounded.SmartDisplay, "widget", "widget2", PanelWidget("youtube", "app", icon = "youtube")))
+            add(AddWidgetOption("Muse", "Chat e assistente Meta Muse", "Apps", ServiceBrandIcons.Muse, "widget", "widget1", PanelWidget("muse", "chat", icon = "muse")))
+            add(AddWidgetOption("YouTube (atalho)", "Abrir app oficial do YouTube", "Apps", Icons.Rounded.SmartDisplay, "widget", "widget2", PanelWidget("youtube", "app", icon = "youtube")))
+            add(
+                AddWidgetOption(
+                    title = "Grupo de apps (até 4 ícones)",
+                    detail = "Junte até 4 aplicativos em um único widget",
+                    group = "Apps",
+                    icon = Icons.Rounded.GridView,
+                    kind = "widget",
+                    styleKey = "widget1",
+                    isGroupBuilder = true,
+                ),
+            )
+            installedApps.forEach { app ->
+                add(
+                    AddWidgetOption(
+                        title = app.label,
+                        detail = app.packageName,
+                        group = "Apps",
+                        icon = Icons.Rounded.Apps,
+                        kind = "widget",
+                        styleKey = "widget1",
+                        widget = PanelWidget("app", app.packageName, icon = "apps", displayName = app.label),
+                        appPackage = app.packageName,
+                    ),
+                )
+            }
 
             entities.filter { it.domain in addableDeviceDomains }.sortedBy { it.name }.forEach { entity ->
                 add(
@@ -459,14 +544,180 @@ internal fun PanelAddWidgetDialog(
         }
     }
 
-    val filtered = remember(options, query) {
+    val filtered = remember(options, query, selectedCategory) {
         val q = query.trim()
-        if (q.isEmpty()) options
-        else options.filter {
-            it.title.contains(q, ignoreCase = true) ||
-                it.detail.contains(q, ignoreCase = true) ||
-                it.group.contains(q, ignoreCase = true)
+        options.filter { opt ->
+            val matchesCategory = selectedCategory == "Todos" || opt.group == selectedCategory
+            val matchesQuery = q.isEmpty() ||
+                opt.title.contains(q, ignoreCase = true) ||
+                opt.detail.contains(q, ignoreCase = true) ||
+                opt.group.contains(q, ignoreCase = true)
+            matchesCategory && matchesQuery
         }
+    }
+
+    val filteredGroupApps = remember(installedApps, groupQuery) {
+        val q = groupQuery.trim()
+        if (q.isEmpty()) installedApps
+        else installedApps.filter {
+            it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+        }
+    }
+
+    if (buildingGroup) {
+        LumiAlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Grupo de apps (${groupSelection.size}/${InstalledAppsHelper.MAX_GROUP_APPS})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Tamanho:", color = Color.LightGray, fontSize = 12.sp)
+                        listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
+                            LumiChip("${size.first}×${size.second}", selectedSize == size) {
+                                selectedSize = size
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(InstalledAppsHelper.MAX_GROUP_APPS) { slotIndex ->
+                            val pkg = groupSelection.getOrNull(slotIndex)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = if (pkg != null) 0.14f else 0.05f))
+                                    .border(
+                                        1.dp,
+                                        if (pkg != null) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.2f),
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable(enabled = pkg != null) {
+                                        if (pkg != null) groupSelection = groupSelection - pkg
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (pkg != null) {
+                                    DialogAppIcon(pkg, size = 30.dp)
+                                } else {
+                                    Text("${slotIndex + 1}", color = Color.White.copy(alpha = 0.35f), fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        Text(
+                            "Toque para remover",
+                            color = Color.LightGray,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = groupQuery,
+                        onValueChange = { groupQuery = it },
+                        label = { Text("Buscar aplicativo instalado") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 170.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (loadingApps) {
+                            item {
+                                Text(
+                                    "Carregando aplicativos instalados…",
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(8.dp),
+                                )
+                            }
+                        }
+                        items(filteredGroupApps, key = { it.packageName }) { app ->
+                            val selected = app.packageName in groupSelection
+                            val canSelectMore = groupSelection.size < InstalledAppsHelper.MAX_GROUP_APPS
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) Color(0xFF416660).copy(alpha = 0.55f)
+                                        else Color.White.copy(alpha = 0.06f),
+                                    )
+                                    .clickable(enabled = selected || canSelectMore) {
+                                        groupSelection = if (selected) {
+                                            groupSelection - app.packageName
+                                        } else if (canSelectMore) {
+                                            groupSelection + app.packageName
+                                        } else {
+                                            groupSelection
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DialogAppIcon(app.packageName, size = 24.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        app.label,
+                                        color = if (selected || canSelectMore) Color.White else Color.Gray,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        app.packageName,
+                                        color = Color.LightGray,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(
+                                    if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    null,
+                                    Modifier.size(20.dp),
+                                    tint = if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = if (canSelectMore) 0.55f else 0.25f),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                LumiChip("Voltar") {
+                    buildingGroup = false
+                    groupQuery = ""
+                }
+            },
+            confirmButton = {
+                LumiChip(
+                    "Adicionar grupo (${groupSelection.size})",
+                    selected = groupSelection.isNotEmpty(),
+                ) {
+                    if (groupSelection.isNotEmpty()) {
+                        onAdd(
+                            "widget",
+                            selectedSize.first,
+                            selectedSize.second,
+                            "widget1",
+                            PanelWidget("app_group", InstalledAppsHelper.encodeAppGroup(groupSelection)),
+                        )
+                    }
+                }
+            },
+        )
+        return
     }
 
     LumiAlertDialog(
@@ -474,26 +725,35 @@ internal fun PanelAddWidgetDialog(
         title = { Text("Adicionar widget") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Tamanho inicial:", color = Color.LightGray, fontSize = 12.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text("Tamanho:", color = Color.LightGray, fontSize = 12.sp)
                     listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
                         LumiChip("${size.first}×${size.second}", selectedSize == size) {
                             selectedSize = size
                         }
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    categories.forEach { cat ->
+                        LumiChip(cat, selectedCategory == cat) { selectedCategory = cat }
+                    }
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Buscar widget, dispositivo ou rotina") },
+                    label = { Text("Buscar widget, app, dispositivo ou rotina") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 175.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(filtered) { opt ->
@@ -501,26 +761,56 @@ internal fun PanelAddWidgetDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.06f))
+                                .background(
+                                    if (opt.isGroupBuilder) Color(0xFF416660).copy(alpha = 0.45f)
+                                    else Color.White.copy(alpha = 0.06f),
+                                )
                                 .clickable {
-                                    onAdd(
-                                        opt.kind,
-                                        selectedSize.first,
-                                        selectedSize.second,
-                                        opt.styleKey,
-                                        opt.widget,
-                                    )
+                                    if (opt.isGroupBuilder) {
+                                        groupSelection = emptyList()
+                                        groupQuery = ""
+                                        buildingGroup = true
+                                    } else {
+                                        onAdd(
+                                            opt.kind,
+                                            selectedSize.first,
+                                            selectedSize.second,
+                                            opt.styleKey,
+                                            opt.widget,
+                                        )
+                                    }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(opt.icon, null, Modifier.size(20.dp), tint = Color(0xFF80CBC4))
-                            Column(Modifier.weight(1f)) {
-                                Text(opt.title, color = Color.White, fontWeight = FontWeight.Medium)
-                                Text("${opt.group} · ${opt.detail}", color = Color.LightGray, fontSize = 11.sp)
+                            if (opt.appPackage != null) {
+                                DialogAppIcon(opt.appPackage, size = 24.dp)
+                            } else {
+                                Icon(opt.icon, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
                             }
-                            Icon(Icons.Rounded.AddCircleOutline, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.8f))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    opt.title,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${opt.group} · ${opt.detail}",
+                                    color = Color.LightGray,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                if (opt.isGroupBuilder) Icons.Rounded.ChevronRight else Icons.Rounded.AddCircleOutline,
+                                null,
+                                Modifier.size(18.dp),
+                                tint = Color.White.copy(alpha = 0.8f),
+                            )
                         }
                     }
                 }

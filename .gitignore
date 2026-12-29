@@ -13,3 +13,4 @@
 app/google-services.json
 .kotlin
 .env
+smartthings*.json

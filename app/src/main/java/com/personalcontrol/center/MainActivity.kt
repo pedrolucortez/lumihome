@@ -55,6 +55,7 @@ import com.personalcontrol.center.core.design.StandByColors
 import com.personalcontrol.center.core.navigation.AppNavHost
 import com.personalcontrol.center.core.security.OAuthCallbackManager
 import com.personalcontrol.center.core.synchronization.IntegrationSyncEngine
+import com.personalcontrol.center.feature.lumihome.SmartThingsClimateRepository
 import com.personalcontrol.center.integrations.calendar.GoogleCalendarApiClient
 import com.personalcontrol.center.integrations.reminders.MicrosoftTodoApiClient
 import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var spotifyClient: SpotifyApiClient
     @Inject lateinit var calendarClient: GoogleCalendarApiClient
     @Inject lateinit var microsoftTodoClient: MicrosoftTodoApiClient
+    @Inject lateinit var smartThingsRepository: SmartThingsClimateRepository
     @Inject lateinit var idleModeController: IdleModeController
     @Inject lateinit var dashboardRepository: DashboardRepository
     @Inject lateinit var weatherClient: OpenMeteoWeatherClient
@@ -376,6 +378,11 @@ class MainActivity : ComponentActivity() {
                         syncEngine.syncService(ServiceType.REMINDERS)
                     }
                     .onFailure { logger.error("Lembretes", "Erro OAuth PKCE", it) }
+                "smartthings" -> smartThingsRepository.completeOAuthCallback(code, state)
+                    .onSuccess {
+                        logger.info("SmartThings", "Autenticado via OAuth 2.0 com renovação automática")
+                    }
+                    .onFailure { logger.error("SmartThings", "Erro OAuth 2.0", it) }
             }
         }
     }

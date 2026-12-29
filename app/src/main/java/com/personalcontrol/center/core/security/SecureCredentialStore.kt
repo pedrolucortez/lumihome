@@ -46,6 +46,9 @@ object CredentialKeys {
     val MICROSOFT_CLIENT_ID = stringPreferencesKey("microsoft_client_id")
     val MICROSOFT_ACCESS_TOKEN = stringPreferencesKey("microsoft_access_token")
     val MICROSOFT_REFRESH_TOKEN = stringPreferencesKey("microsoft_refresh_token")
+
+    val SMARTTHINGS_OAUTH_CONFIG = stringPreferencesKey("lumi_smartthings_oauth_config")
+    val SMARTTHINGS_OAUTH_TOKENS = stringPreferencesKey("lumi_smartthings_oauth_tokens")
 }
 
 @Singleton

@@ -1,5 +1,6 @@
 package com.personalcontrol.center.feature.lumihome
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -16,16 +17,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import com.personalcontrol.center.core.common.YouTubeAppLauncher
 import com.personalcontrol.center.integrations.weather.WeatherConditionKind
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,29 +53,95 @@ private val pill = RoundedCornerShape(50)
 fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onWork: () -> Unit) {
     LiveHome(viewModel)
     val config by viewModel.config.collectAsStateWithLifecycle()
+    val connection by viewModel.connection.collectAsStateWithLifecycle()
+    val routines by viewModel.routines.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
-    val museState by viewModel.museGadget.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val openYouTube = {
-        if (!YouTubeAppLauncher.open(context)) {
-            viewModel.notify("YouTube indisponível neste aparelho")
+    val haptic = LocalHapticFeedback.current
+
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    BackHandler(enabled = editing) { editing = false }
+
+    val layoutTiles = remember(config.homeLayout) {
+        config.homeLayout ?: PanelGridLogic.defaultHomeLayout()
+    }
+    val cameras = remember(connection.entities, viewModel) {
+        val homeCameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
+            .map { PanelCameraSource(it.id, it.name, entity = it) }
+        val tapo = viewModel.tapoCameras().map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
+        homeCameras + tapo
+    }
+
+    fun saveLayout(next: List<PanelGridTile>) {
+        viewModel.updateConfig { it.copy(homeLayout = next) }
+    }
+
+    @Composable
+    fun RenderHomeTile(tile: PanelGridTile, modifier: Modifier) {
+        val styleKey = tile.styleKey ?: when (tile.kind) {
+            "home_weather", "weather" -> "clima"
+            "clock" -> "relogio"
+            "camera" -> "cameras"
+            "music" -> "musica"
+            else -> "widget1"
+        }
+        when (tile.kind) {
+            "home_work" -> ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline, modifier, onWork, accent = true)
+            "home_casa" -> ImageTile(R.drawable.lumi_home_casa, "Casa", Icons.Rounded.Home, modifier, { onModule("casa") })
+            "home_agenda" -> LumiAgendaPreview(snapshot, modifier, viewModel::createReminder) { onModule("agenda") }
+            "home_weather", "weather" -> StyledCard(config, styleKey) {
+                WeatherTile(weather, "clima" !in config.panelCardOverrides, modifier) { onModule("clima") }
+            }
+            "home_stopwatch" -> StopwatchTile(viewModel.tools, modifier)
+            "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
+            "clock" -> StyledCard(config, styleKey) { ClockCard(modifier) }
+            "camera" -> PanelCameraCarousel(cameras, viewModel, modifier) { onModule("cameras") }
+            "music" -> StyledCard(config, styleKey) {
+                PanelMusic(snapshot.spotify, viewModel, modifier) { onModule("musica") }
+            }
+            else -> StyledCard(config, styleKey) {
+                PanelWidgetSlot(
+                    widget = tile.widget,
+                    entities = connection.entities,
+                    vm = viewModel,
+                    modifier = modifier,
+                    openSettings = { onModule("config:widgets") },
+                    onOpenModule = onModule,
+                )
+            }
         }
     }
+
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
             val wide = maxWidth >= 600.dp && maxHeight >= 260.dp
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (wide) {
+                if (editing) {
+                    PanelEditTopBar(
+                        freeCells = PanelGridLogic.freeCells(layoutTiles, PanelGridLogic.HOME_COLS, PanelGridLogic.HOME_ROWS),
+                        onAdd = { showAddDialog = true },
+                        onReset = {
+                            viewModel.updateConfig { it.copy(homeLayout = null) }
+                            viewModel.notify("Layout restaurado para o padrão.")
+                        },
+                        onDone = { editing = false },
+                    )
+                } else if (wide) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = false)
                         HomeTabs("inicio", { onModule("painel") }, { onModule("timer") }, { onModule("musica") })
                         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MuseAction(connected = museState.canChat) { onModule("muse") }
-                            YouTubeAction(onClick = openYouTube)
-                            SettingsAction { onModule("config") }
+                            MuseAction { onModule("muse") }
+                            SettingsAction(
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    editing = true
+                                },
+                                onClick = { onModule("config") },
+                            )
                         }
                     }
                 } else {
@@ -81,9 +149,14 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         WeatherPill(weather, { onModule("clima") }, showRange = false)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MuseAction(connected = museState.canChat) { onModule("muse") }
-                            YouTubeAction(onClick = openYouTube)
-                            SettingsAction { onModule("config") }
+                            MuseAction { onModule("muse") }
+                            SettingsAction(
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    editing = true
+                                },
+                                onClick = { onModule("config") },
+                            )
                         }
                     }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -91,43 +164,144 @@ fun LumiHomeScreen(viewModel: LumiHomeViewModel, onModule: (String) -> Unit, onW
                     }
                 }
                 if (wide) {
-                    Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline,
-                                Modifier.weight(1f).fillMaxHeight(), onWork, accent = true)
-                            ImageTile(R.drawable.lumi_home_casa, "Casa", Icons.Rounded.Home,
-                                Modifier.weight(1f).fillMaxHeight(), { onModule("casa") })
-                            LumiAgendaPreview(snapshot, Modifier.weight(2f).fillMaxHeight(), viewModel::createReminder) { onModule("agenda") }
-                        }
-                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StyledCard(config, "clima") {
-                                WeatherTile(weather, "clima" !in config.panelCardOverrides, Modifier.weight(2f).fillMaxHeight()) { onModule("clima") }
+                    PanelEditableGrid(
+                        tiles = layoutTiles,
+                        editing = editing,
+                        cols = PanelGridLogic.HOME_COLS,
+                        rows = PanelGridLogic.HOME_ROWS,
+                        cornerRadius = 18.dp,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        onMove = { uid, col, row ->
+                            val next = PanelGridLogic.moveTile(
+                                tiles = layoutTiles,
+                                uid = uid,
+                                targetCol = col,
+                                targetRow = row,
+                                cols = PanelGridLogic.HOME_COLS,
+                                rows = PanelGridLogic.HOME_ROWS,
+                            )
+                            if (next != layoutTiles) {
+                                saveLayout(next)
+                            } else {
+                                viewModel.notify("Sem espaço para mover esse widget aí.")
                             }
-                            StopwatchTile(viewModel.tools, Modifier.weight(1f).fillMaxHeight())
-                            CalculatorTile(Modifier.weight(1f).fillMaxHeight()) { onModule("calculadora") }
-                        }
-                    }
+                        },
+                        onResize = { uid, cSpan, rSpan ->
+                            val next = PanelGridLogic.resizeTile(
+                                tiles = layoutTiles,
+                                uid = uid,
+                                newColSpan = cSpan,
+                                newRowSpan = rSpan,
+                                cols = PanelGridLogic.HOME_COLS,
+                                rows = PanelGridLogic.HOME_ROWS,
+                            )
+                            if (next != null) {
+                                saveLayout(next)
+                            } else {
+                                viewModel.notify("Sem espaço para aumentar para ${cSpan}×${rSpan}.")
+                            }
+                        },
+                        onCycleResize = { uid ->
+                            val next = PanelGridLogic.cycleResizeTile(
+                                tiles = layoutTiles,
+                                uid = uid,
+                                cols = PanelGridLogic.HOME_COLS,
+                                rows = PanelGridLogic.HOME_ROWS,
+                            )
+                            if (next != null) {
+                                saveLayout(next)
+                            } else {
+                                viewModel.notify("Sem espaço livre para redimensionar este widget.")
+                            }
+                        },
+                        onRemove = { uid ->
+                            saveLayout(PanelGridLogic.removeTile(layoutTiles, uid))
+                        },
+                        tileContent = { tile, tileModifier -> RenderHomeTile(tile, tileModifier) },
+                    )
                 } else {
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline,
-                                Modifier.weight(1f).height(112.dp), onWork, accent = true)
-                            ImageTile(R.drawable.lumi_home_casa, "Casa", Icons.Rounded.Home,
-                                Modifier.weight(1f).height(112.dp), { onModule("casa") })
-                        }
-                        LumiAgendaPreview(snapshot, Modifier.fillMaxWidth().height(200.dp), viewModel::createReminder) { onModule("agenda") }
-                        StyledCard(config, "clima") {
-                            WeatherTile(weather, "clima" !in config.panelCardOverrides, Modifier.fillMaxWidth().height(120.dp)) { onModule("clima") }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            StopwatchTile(viewModel.tools, Modifier.weight(1f).height(112.dp))
-                            CalculatorTile(Modifier.weight(1f).height(112.dp)) { onModule("calculadora") }
+                    val ordered = remember(layoutTiles) {
+                        layoutTiles.sortedWith(compareBy({ it.row }, { it.col }))
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ordered.forEach { tile ->
+                            val tileHeight = when {
+                                tile.kind == "home_agenda" -> (200 * tile.rowSpan).dp
+                                tile.kind == "home_weather" || tile.kind == "weather" -> (120 * tile.rowSpan).dp
+                                else -> (112 * tile.rowSpan).dp
+                            }
+                            Box(Modifier.fillMaxWidth().height(tileHeight)) {
+                                RenderHomeTile(tile, Modifier.fillMaxSize())
+                                if (editing) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(4.dp)
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xE6343838))
+                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                            .clickable { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xE61B2322))
+                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                            .clickable {
+                                                val next = PanelGridLogic.cycleResizeTile(
+                                                    tiles = layoutTiles,
+                                                    uid = tile.uid,
+                                                    cols = PanelGridLogic.HOME_COLS,
+                                                    rows = PanelGridLogic.HOME_ROWS,
+                                                )
+                                                if (next != null) saveLayout(next)
+                                                else viewModel.notify("Sem espaço livre para redimensionar.")
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        LumiLabel("${tile.colSpan}×${tile.rowSpan}", 11, Color.White, true)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-
             }
+        }
+        if (showAddDialog) {
+            PanelAddWidgetDialog(
+                entities = connection.entities,
+                routines = routines,
+                forHome = true,
+                onDismiss = { showAddDialog = false },
+                onAdd = { kind, colSpan, rowSpan, styleKey, widget ->
+                    val updated = PanelGridLogic.addTile(
+                        tiles = layoutTiles,
+                        kind = kind,
+                        colSpan = colSpan,
+                        rowSpan = rowSpan,
+                        styleKey = styleKey,
+                        widget = widget,
+                        cols = PanelGridLogic.HOME_COLS,
+                        rows = PanelGridLogic.HOME_ROWS,
+                    )
+                    if (updated != null) {
+                        saveLayout(updated)
+                        showAddDialog = false
+                    } else {
+                        viewModel.notify("Sem espaço livre na tela Início. Remova ou reduza um widget primeiro.")
+                    }
+                },
+            )
         }
         message?.let {
             LumiToast(it, Modifier.align(Alignment.BottomCenter)) { viewModel.clearMessage() }
@@ -270,18 +444,36 @@ private fun ImageTile(res: Int, label: String, icon: ImageVector, modifier: Modi
 private fun WeatherTile(weather: WeatherSnapshot?, picture: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val style = LocalCardStyle.current
     val ink = if (picture) Color.White else style.ink
-    Box(modifier.clip(cardShape).background(style.background).border(1.dp, edge, cardShape).clickable(onClick = onClick)) {
+    BoxWithConstraints(modifier.clip(cardShape).background(style.background).border(1.dp, edge, cardShape).clickable(onClick = onClick)) {
         if (picture) WeatherWidgetBackdrop(weather)
-        Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                LumiLabel(weather?.city ?: "Local", 12, ink)
-                LumiLabel(weather?.let { "${it.tempC}°" } ?: "—", 40, ink, true)
+        val iconTint = if (picture) Color(0xFFFFAB19) else style.accent
+        if (maxWidth >= 220.dp) {
+            Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Column {
+                    LumiLabel(weather?.city ?: "Local", 12, ink)
+                    LumiLabel(weather?.let { "${it.tempC}°" } ?: "—", 40, ink, true)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Icon(weatherIcon(weather), null, Modifier.size(30.dp), tint = iconTint)
+                    LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 12, ink)
+                    if (weather != null) LumiLabel("Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, ink)
+                }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Icon(weatherIcon(weather), null, Modifier.size(30.dp), tint = if (picture) Color(0xFFFFAB19) else style.accent)
-                LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 12, ink)
-                if (weather != null) LumiLabel("Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, ink)
+        } else {
+            Box(Modifier.fillMaxSize().padding(10.dp)) {
+                Column(Modifier.align(Alignment.TopStart)) {
+                    LumiLabel(weather?.city ?: "Local", 13, ink, true)
+                    LumiLabel(weather?.conditionLabel ?: "Aguardando previsão", 10, ink)
+                }
+                Icon(weatherIcon(weather), null, Modifier.align(Alignment.TopEnd).size(22.dp), tint = iconTint)
+                LumiLabel(weather?.let { "${it.tempC}°" } ?: "—", 28, ink, true, Modifier.align(Alignment.BottomStart))
+                LumiLabel(
+                    "Máx ${weather?.maxTempC ?: "—"}° · Mín ${weather?.minTempC ?: "—"}°",
+                    10,
+                    ink,
+                    modifier = Modifier.align(Alignment.BottomEnd),
+                )
             }
         }
     }

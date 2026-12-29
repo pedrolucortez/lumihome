@@ -51,6 +51,7 @@ import com.personalcontrol.center.core.datastore.RestBackground
 import com.personalcontrol.center.core.datastore.RestChangeInterval
 import com.personalcontrol.center.core.datastore.RestDisplayMode
 import com.personalcontrol.center.core.datastore.UserPreferences
+import com.personalcontrol.center.core.design.ServiceBrandIcons
 import com.personalcontrol.center.core.design.thumbnailRes
 import com.personalcontrol.center.feature.settings.SettingsViewModel
 
@@ -64,7 +65,7 @@ internal enum class SettingsSection(
     SCREEN("tela", "Aparelho", "Tela e brilho", "Brilho, energia e animações.", Icons.Rounded.BrightnessMedium),
     REST("descanso", "Aparelho", "Modo descanso", "Quando a tela descansa e o que ela mostra.", Icons.Rounded.Bedtime),
     CONNECTIONS("conexoes", "Casa", "Conexões", "Home Assistant e Samsung SmartThings.", Icons.Rounded.Link),
-    MUSE("muse", "Casa", "Muse", "Parear via Bluetooth com o app Muse e controlar o painel.", Icons.Rounded.AutoAwesome),
+    MUSE("muse", "Casa", "Muse", "Parear via Bluetooth com o app Muse e controlar o painel.", ServiceBrandIcons.Muse),
     ROOMS("ambientes", "Casa", "Ambientes", "Dispositivos que pertencem a cada ambiente.", Icons.Rounded.MeetingRoom),
     PHOTOS("fotos", "Mais", "Google Fotos", "Álbuns exibidos no Lumi Home.", Icons.Rounded.PhotoLibrary),
     BACKUP("backup", "Mais", "Backup e migração", "Exportar e importar chaves, dados e configurações.", Icons.Rounded.Backup),

@@ -56,6 +56,7 @@ import com.personalcontrol.center.core.design.IndustrialDetailHeader
 import com.personalcontrol.center.core.design.IndustrialPillButton
 import com.personalcontrol.center.core.design.IndustrialScreenFrame
 import com.personalcontrol.center.core.design.IndustrialTypography
+import com.personalcontrol.center.core.design.ServiceBrandIcons
 import com.personalcontrol.center.domain.model.MuseAlert
 import kotlinx.coroutines.delay
 
@@ -110,7 +111,7 @@ fun IndustrialMuseContent(
     IndustrialScreenFrame {
         IndustrialDetailHeader(
             onBack = onBack,
-            leadingIcon = Icons.Rounded.AutoAwesome,
+            leadingIcon = ServiceBrandIcons.Muse,
             leadingIconTint = IndustrialColors.Orange,
             title = if (showThread) "Muse · Meta AI" else (alert?.let { "Muse · ${it.source.ifBlank { it.title }}" } ?: "Muse · Meta AI"),
             subtitle = if (showThread) "MODELO · ${state.activeModel.uppercase()}" else (alert?.let { "ALERTA · ${it.category.uppercase()}" } ?: "META MODEL API · ${state.activeModel.uppercase()}"),

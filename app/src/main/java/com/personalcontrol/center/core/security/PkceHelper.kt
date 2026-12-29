@@ -83,5 +83,6 @@ class OAuthCallbackManager @Inject constructor() {
         const val SPOTIFY_REDIRECT_URI = "personalcontrol://callback/spotify"
         const val GOOGLE_REDIRECT_URI = "personalcontrol://callback/google"
         const val MICROSOFT_REDIRECT_URI = "personalcontrol://callback/microsoft"
+        const val SMARTTHINGS_REDIRECT_URI = "personalcontrol://callback/smartthings"
     }
 }

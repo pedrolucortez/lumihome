@@ -385,7 +385,7 @@ internal fun PanelDevice(
 }
 
 @Composable
-private fun ClockCard(modifier: Modifier) {
+internal fun ClockCard(modifier: Modifier) {
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val dateFormat = remember { SimpleDateFormat("EEEE, d 'de' MMMM", Locale.forLanguageTag("pt-BR")) }
     var instant by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -427,7 +427,7 @@ private fun PanelWeather(weather: WeatherSnapshot?, picture: Boolean, modifier: 
 }
 
 @Composable
-private fun PanelMusic(playback: SpotifyPlayback?, vm: LumiHomeViewModel, modifier: Modifier, open: () -> Unit) {
+internal fun PanelMusic(playback: SpotifyPlayback?, vm: LumiHomeViewModel, modifier: Modifier, open: () -> Unit) {
     val style = LocalCardStyle.current
     val ink = style.ink
     BoxWithConstraints(modifier.panelCard(style.background).clickable(onClick = open).padding(7.dp)) {
