@@ -79,15 +79,7 @@ internal fun AnimatedVisibilityScope.LumiMotionLayer(
     motion: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val blurRadius by transition.animateFloat(
-        transitionSpec = { tween(420, easing = LumiSpringCurve) },
-        label = "Lumi depth blur",
-    ) { state ->
-        if (!motion || state == EnterExitState.Visible) 0f
-        else if (!depth) 6f
-        else if (state == EnterExitState.PreEnter) 10f else 8f
-    }
-    Box(Modifier.fillMaxSize().then(if (blurRadius > .05f) Modifier.blur(blurRadius.dp) else Modifier)) {
+    Box(Modifier.fillMaxSize()) {
         content()
     }
 }

@@ -32,59 +32,80 @@ import com.personalcontrol.center.core.design.UrbanistFamily
 internal fun LumiDeviceGrid(
     entities: List<HomeEntity>,
     vm: LumiHomeViewModel,
+    config: HomeConfig = HomeConfig(),
+    initialRoom: String? = null,
 ) {
     var selectedId by remember { mutableStateOf<String?>(null) }
-    var filter by remember { mutableStateOf("all") }
+    var selectedTab by remember(initialRoom) {
+        mutableStateOf(initialRoom?.takeIf { it.isNotBlank() }?.let { "room:$it" } ?: "all")
+    }
     val climateTargets by vm.climateTargets.collectAsStateWithLifecycle()
 
-    val categories = remember(entities) {
-        deviceCategoryOrder.filter { domain -> entities.any { it.domain == domain } }
+    val roomNames = remember(config.rooms) {
+        (rooms + config.rooms.keys).distinct()
+    }
+    val devicesByRoom = remember(entities, roomNames, config) {
+        roomNames.associateWith { room -> roomEntities(entities, room, config).sortedBy { it.name } }
+    }
+    val unassigned = remember(entities, devicesByRoom) {
+        val assignedIds = devicesByRoom.values.flatten().map { it.id }.toSet()
+        entities.filter { it.id !in assignedIds }
     }
     val activeCount = remember(entities) { entities.count { it.isActiveDevice } }
 
-    val filtered = remember(entities, filter) {
-        when (filter) {
-            "all" -> entities
-            "on" -> entities.filter { it.isActiveDevice }
-            else -> entities.filter { it.domain == filter }
+    val filtered = remember(entities, selectedTab, devicesByRoom, unassigned) {
+        when {
+            selectedTab == "all" -> entities
+            selectedTab == "on" -> entities.filter { it.isActiveDevice }
+            selectedTab == "other" -> unassigned
+            selectedTab.startsWith("room:") -> devicesByRoom[selectedTab.removePrefix("room:")].orEmpty()
+            else -> entities
         }
     }
-    LaunchedEffect(filtered.isEmpty(), filter, entities.size) {
-        if (filter != "all" && filtered.isEmpty()) filter = "all"
+    LaunchedEffect(selectedTab, activeCount, unassigned.size) {
+        if (selectedTab == "on" && activeCount == 0) selectedTab = "all"
+        if (selectedTab == "other" && unassigned.isEmpty()) selectedTab = "all"
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (categories.size >= 2 || entities.size >= 6) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                LumiChip("Todos (${entities.size})", filter == "all") { filter = "all" }
-                if (activeCount > 0) {
-                    LumiChip("Ligados ($activeCount)", filter == "on") { filter = "on" }
-                }
-                categories.forEach { domain ->
-                    val count = entities.count { it.domain == domain }
-                    LumiChip("${deviceCategoryLabel(domain)} ($count)", filter == domain) { filter = domain }
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LumiChip("Todos (${entities.size})", selectedTab == "all") { selectedTab = "all" }
+            if (activeCount > 0) {
+                LumiChip("Ligados ($activeCount)", selectedTab == "on") { selectedTab = "on" }
+            }
+            roomNames.forEach { room ->
+                val count = devicesByRoom[room]?.size ?: 0
+                LumiChip("$room ($count)", selectedTab == "room:$room") { selectedTab = "room:$room" }
+            }
+            if (unassigned.isNotEmpty()) {
+                LumiChip("Outros (${unassigned.size})", selectedTab == "other") { selectedTab = "other" }
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val columns = if (maxWidth >= 760.dp) 4 else if (maxWidth >= 520.dp) 3 else 2
-            // Só os cartões visíveis são montados, o que deixa a abertura rápida mesmo com muitos dispositivos.
-            LazyVerticalGrid(
-                GridCells.Fixed(columns),
-                Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(filtered, key = { it.id }, contentType = { it.domain }) { entity ->
-                    DeviceCard(
-                        entity = entity,
-                        pendingTemp = climateTargets[entity.id],
-                        vm = vm,
-                        onOpen = { selectedId = entity.id },
-                    )
+        if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                LumiLabel("Nenhum dispositivo associado a este ambiente.", 14, Color.White.copy(alpha = 0.78f))
+            }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val columns = if (maxWidth >= 760.dp) 4 else if (maxWidth >= 520.dp) 3 else 2
+                // Só os cartões visíveis são montados, o que deixa a abertura rápida mesmo com muitos dispositivos.
+                LazyVerticalGrid(
+                    GridCells.Fixed(columns),
+                    Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(filtered, key = { it.id }, contentType = { it.domain }) { entity ->
+                        DeviceCard(
+                            entity = entity,
+                            pendingTemp = climateTargets[entity.id],
+                            vm = vm,
+                            onOpen = { selectedId = entity.id },
+                        )
+                    }
                 }
             }
         }

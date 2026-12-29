@@ -2,6 +2,7 @@ package com.personalcontrol.center.feature.lumihome
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -59,6 +60,15 @@ private val widgetIcons = linkedMapOf(
     "youtube" to Icons.Rounded.SmartDisplay,
     "muse" to ServiceBrandIcons.Muse,
     "apps" to Icons.Rounded.Apps,
+    "postit" to Icons.Rounded.StickyNote2,
+    "redmine" to Icons.Rounded.Assignment,
+    "event" to Icons.Rounded.Event,
+    "reminders" to Icons.Rounded.Checklist,
+    "controls" to Icons.Rounded.Tune,
+    "rest" to Icons.Rounded.Bedtime,
+    "quotes" to Icons.Rounded.CurrencyExchange,
+    "battery" to Icons.Rounded.BatteryStd,
+    "recipes" to Icons.Rounded.RestaurantMenu,
 )
 private val widgetDomains = setOf(
     "light", "switch", "fan", "climate", "cover", "lock",
@@ -174,45 +184,6 @@ internal fun PanelWidgetSlot(
                         }
                     }
                 }
-                maxWidth >= maxHeight * 1.55f -> {
-                    val showLabel = maxHeight >= 86.dp
-                    val iconSize = minOf(maxHeight * (if (showLabel) 0.44f else 0.62f), 40.dp).coerceAtLeast(22.dp)
-                    Row(
-                        Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        packages.forEach { pkg ->
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(style.insetBackground.copy(alpha = 0.65f))
-                                    .clickable { openApp(pkg) }
-                                    .padding(4.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    InstalledAppIconBox(pkg, size = iconSize, tint = style.ink, cornerRadius = 8.dp)
-                                    if (showLabel) {
-                                        Text(
-                                            text = labels[pkg] ?: pkg,
-                                            color = style.ink,
-                                            fontFamily = UrbanistFamily,
-                                            fontSize = 10.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
                 packages.size == 2 && maxHeight > maxWidth * 1.3f -> {
                     val iconSize = minOf(maxWidth * 0.56f, 40.dp).coerceAtLeast(22.dp)
                     Column(
@@ -225,8 +196,9 @@ internal fun PanelWidgetSlot(
                                 Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(style.insetBackground.copy(alpha = 0.65f))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(style.ink.copy(alpha = 0.08f))
+                                    .border(0.75.dp, style.ink.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
                                     .clickable { openApp(pkg) },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -247,8 +219,34 @@ internal fun PanelWidgetSlot(
                                 Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(style.insetBackground.copy(alpha = 0.65f))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(style.ink.copy(alpha = 0.08f))
+                                    .border(0.75.dp, style.ink.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                                    .clickable { openApp(pkg) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                InstalledAppIconBox(pkg, size = iconSize, tint = style.ink, cornerRadius = 8.dp)
+                            }
+                        }
+                    }
+                }
+                widget.layout == "row" || (widget.layout == null && maxWidth >= maxHeight * 1.8f) -> {
+                    val spacing = 5.dp
+                    val cellW = (maxWidth - spacing * (packages.size - 1)) / packages.size
+                    val iconSize = (minOf(cellW, maxHeight) - 8.dp).coerceIn(18.dp, 46.dp)
+                    Row(
+                        Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        packages.forEach { pkg ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(style.ink.copy(alpha = 0.08f))
+                                    .border(0.75.dp, style.ink.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
                                     .clickable { openApp(pkg) },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -258,14 +256,15 @@ internal fun PanelWidgetSlot(
                     }
                 }
                 else -> {
-                    val cellW = (maxWidth - 6.dp) / 2f
-                    val cellH = (maxHeight - 6.dp) / 2f
-                    val iconSize = (minOf(cellW, cellH) - 8.dp).coerceIn(20.dp, 44.dp)
-                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val spacing = 5.dp
+                    val cellW = (maxWidth - spacing) / 2f
+                    val cellH = (maxHeight - spacing) / 2f
+                    val iconSize = (minOf(cellW, cellH) - 6.dp).coerceIn(20.dp, 46.dp)
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(spacing)) {
                         for (rowIndex in 0..1) {
                             Row(
                                 Modifier.weight(1f).fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(spacing),
                             ) {
                                 for (colIndex in 0..1) {
                                     val pkg = packages.getOrNull(rowIndex * 2 + colIndex)
@@ -274,8 +273,9 @@ internal fun PanelWidgetSlot(
                                             Modifier
                                                 .weight(1f)
                                                 .fillMaxHeight()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(style.insetBackground.copy(alpha = 0.65f))
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(style.ink.copy(alpha = 0.08f))
+                                                .border(0.75.dp, style.ink.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
                                                 .clickable { openApp(pkg) },
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -352,6 +352,52 @@ internal fun PanelWidgetSlot(
         }
         return
     }
+    if (widget?.type == "postit") {
+        PostItWidget(vm, modifier)
+        return
+    }
+    if (widget?.type == "redmine_summary") {
+        RedmineSummaryWidget(vm, modifier) { onOpenModule("redmine") }
+        return
+    }
+    if (widget?.type == "next_event") {
+        NextEventWidget(vm, modifier) { onOpenModule("agenda") }
+        return
+    }
+    if (widget?.type == "reminders_list") {
+        RemindersListWidget(vm, modifier) { onOpenModule("agenda") }
+        return
+    }
+    if (widget?.type == "light_dimmer") {
+        val lightEntity = entities.firstOrNull { it.id == widget.id }
+        LightDimmerWidget(
+            entity = lightEntity,
+            fallbackLabel = widget.displayName?.takeIf { it.isNotBlank() } ?: widget.id,
+            vm = vm,
+            modifier = modifier,
+        )
+        return
+    }
+    if (widget?.type == "device_controls") {
+        DeviceControlsWidget(vm, modifier)
+        return
+    }
+    if (widget?.type == "rest_shortcut") {
+        RestShortcutWidget(vm, modifier)
+        return
+    }
+    if (widget?.type == "quotes") {
+        MarketQuotesWidget(vm, modifier)
+        return
+    }
+    if (widget?.type == "battery_network") {
+        BatteryNetworkWidget(modifier)
+        return
+    }
+    if (widget?.type == "recipes") {
+        RecipesWidget(vm, modifier) { onOpenModule("timer") }
+        return
+    }
     val device = if (widget?.type == "entity") entities.firstOrNull { it.id == widget.id } else null
     if (device != null && widget != null) {
         PanelDevice(
@@ -409,7 +455,23 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
         val shortcutChoices = listOf(
             WidgetChoice(PanelWidget("youtube", "app", icon = "youtube"), "YouTube", "App oficial do YouTube"),
             WidgetChoice(PanelWidget("muse", "chat", icon = "muse"), "Muse", "Chat e assistente Meta Muse"),
+            WidgetChoice(PanelWidget("postit", "default", icon = "postit"), "Recados / Post-it", "Anotações rápidas da casa"),
+            WidgetChoice(PanelWidget("redmine_summary", "default", icon = "redmine"), "Resumo do Redmine", "Horas do dia e tarefas abertas"),
+            WidgetChoice(PanelWidget("next_event", "default", icon = "event"), "Próximo evento", "Contagem regressiva da agenda"),
+            WidgetChoice(PanelWidget("reminders_list", "default", icon = "reminders"), "Lista de Lembretes", "Compras e tarefas com checkbox"),
+            WidgetChoice(PanelWidget("device_controls", "default", icon = "controls"), "Controles do tablet", "Brilho, volume e modo descanso"),
+            WidgetChoice(PanelWidget("rest_shortcut", "default", icon = "rest"), "Modo descanso", "Entrar no descanso em 1 toque"),
+            WidgetChoice(PanelWidget("quotes", "default", icon = "quotes"), "Cotações", "Dólar, Euro e Bitcoin"),
+            WidgetChoice(PanelWidget("battery_network", "default", icon = "battery"), "Bateria e rede", "Status do tablet e Wi-Fi"),
+            WidgetChoice(PanelWidget("recipes", "default", icon = "recipes"), "Receitas & TudoGostoso", "Receita do dia, busca e atalho TudoGostoso"),
         )
+        val dimmerChoices = connection.entities.filter { it.domain == "light" }.sortedBy { it.name }.map {
+            WidgetChoice(
+                widget = PanelWidget("light_dimmer", it.id, icon = "luz", displayName = it.name),
+                name = "Dimmer: ${it.name}",
+                detail = "light · ${it.id}",
+            )
+        }
         val appChoices = installedApps.map { app ->
             WidgetChoice(
                 widget = PanelWidget("app", app.packageName, icon = "apps", displayName = app.label),
@@ -424,7 +486,7 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
         val routineChoices = routines.toSortedMap().flatMap { (profile, list) ->
             list.map { WidgetChoice(PanelWidget("routine", "$profile:${it.id}"), it.name, "Rotina · $profile") }
         }
-        shortcutChoices + appChoices + entityChoices + routineChoices
+        shortcutChoices + dimmerChoices + appChoices + entityChoices + routineChoices
     }
 
     fun saveSlot(index: Int, widget: PanelWidget?) {
@@ -481,8 +543,21 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
         var selected by remember(index) { mutableStateOf(initial) }
         var icon by remember(index) { mutableStateOf(initial?.icon ?: "automatico") }
         var query by remember(index) { mutableStateOf("") }
+        var editingGroupApps by remember(index) { mutableStateOf(false) }
         val originalName = choices.firstOrNull { it.widget.type == initial?.type && it.widget.id == initial?.id }?.name
         var displayName by remember(index) { mutableStateOf(initial?.displayName ?: originalName.orEmpty()) }
+        if (editingGroupApps && selected?.type == "app_group") {
+            AppGroupEditorDialog(
+                initialPackages = InstalledAppsHelper.parseAppGroup(selected?.id.orEmpty()),
+                initialLayout = selected?.layout,
+                onDismiss = { editingGroupApps = false },
+                onSave = { packages, layout ->
+                    val encoded = InstalledAppsHelper.encodeAppGroup(packages)
+                    selected = selected?.copy(id = encoded, layout = layout)
+                    editingGroupApps = false
+                },
+            )
+        } else {
         LumiAlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Widget ${index + 1}") },
@@ -498,6 +573,12 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
                         enabled = selected != null,
                     )
                     Text("Deixe em branco para usar o nome original.", color = Color.LightGray)
+                    if (selected?.type == "app_group") {
+                        val count = InstalledAppsHelper.parseAppGroup(selected?.id.orEmpty()).size
+                        LumiChip("Editar apps do grupo ($count/4)", icon = Icons.Rounded.Edit) {
+                            editingGroupApps = true
+                        }
+                    }
                     Text("Ícone")
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -564,5 +645,6 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
             },
             dismissButton = { LumiChip("Cancelar") { editing = null } },
         )
+        }
     }
 }

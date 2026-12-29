@@ -12,18 +12,16 @@ val LocalRestWallpaper = staticCompositionLocalOf { RestBackground.DESK }
 fun rememberRestWallpaper(prefs: UserPreferences): RestBackground {
     var current by remember { mutableStateOf(prefs.restBackground) }
     LaunchedEffect(prefs.restBackground, prefs.restRandomEnabled, prefs.restChangeInterval, prefs.restRandomBackgrounds) {
+        current = prefs.restBackground
         if (!prefs.restRandomEnabled) {
-            current = prefs.restBackground
             return@LaunchedEffect
         }
         val candidates = prefs.restRandomBackgrounds.ifEmpty { RestBackground.entries.toSet() }
         fun next() = candidates.filterNot { it == current }.ifEmpty { candidates.toList() }.random()
-        current = next()
         while (true) {
             delay(prefs.restChangeInterval.millis)
             current = next()
         }
     }
-    return if (!prefs.restRandomEnabled) prefs.restBackground
-        else current.takeIf { it in prefs.restRandomBackgrounds } ?: prefs.restBackground
+    return current
 }

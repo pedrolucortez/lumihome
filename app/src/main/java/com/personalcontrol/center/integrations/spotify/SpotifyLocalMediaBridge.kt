@@ -1,14 +1,17 @@
 package com.personalcontrol.center.integrations.spotify
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
 import com.personalcontrol.center.core.common.AppLogger
@@ -70,7 +73,7 @@ class SpotifyLocalMediaBridge @Inject constructor(
     fun isSpotifyInstalled(): Boolean =
         context.packageManager.getLaunchIntentForPackage(SPOTIFY_PACKAGE) != null
 
-    fun hasActiveSession(): Boolean = activeController != null
+    fun hasActiveSession(): Boolean = activeController?.packageName == SPOTIFY_PACKAGE
 
     fun openSpotifyApp(): Boolean = runCatching {
         val intent = context.packageManager.getLaunchIntentForPackage(SPOTIFY_PACKAGE)
@@ -80,11 +83,16 @@ class SpotifyLocalMediaBridge @Inject constructor(
         true
     }.getOrDefault(false)
 
+    fun openNotificationAccessSettings(): Boolean = runCatching {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
     @Synchronized
     fun onActiveControllersChanged(controllers: List<MediaController>) {
         val preferred = controllers.firstOrNull { it.packageName == SPOTIFY_PACKAGE }
-            ?: controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: controllers.firstOrNull()
 
         if (preferred?.sessionToken == activeController?.sessionToken && preferred != null) {
             persistControllerState(preferred)
@@ -125,12 +133,13 @@ class SpotifyLocalMediaBridge @Inject constructor(
     }
 
     fun seekTo(positionMs: Long): Result<Unit> {
-        val controller = activeController ?: return Result.failure(IllegalStateException("Sessão local indisponível"))
+        val controller = activeController?.takeIf { it.packageName == SPOTIFY_PACKAGE }
+            ?: return Result.failure(IllegalStateException("Sessão do Spotify indisponível"))
         return runCatching { controller.transportControls.seekTo(positionMs.coerceAtLeast(0)) }
     }
 
     fun controlLocal(action: SpotifyControlAction): Result<Unit> {
-        val controller = activeController
+        val controller = activeController?.takeIf { it.packageName == SPOTIFY_PACKAGE }
         if (controller != null) {
             return runCatching {
                 when (action) {
@@ -142,25 +151,53 @@ class SpotifyLocalMediaBridge @Inject constructor(
             }
         }
 
-        // No active MediaSession yet: wake playback via system media key directly
+        // Never dispatch a global media key event, which can wake YouTube or other media apps.
+        return dispatchSpotifyMediaButton(action)
+    }
+
+    private fun dispatchSpotifyMediaButton(action: SpotifyControlAction): Result<Unit> {
+        if (!isSpotifyInstalled()) {
+            return Result.failure(IllegalStateException("Spotify não está instalado neste aparelho"))
+        }
+
+        val pm = context.packageManager
+        val probe = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(SPOTIFY_PACKAGE)
+        val receivers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryBroadcastReceivers(probe, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryBroadcastReceivers(probe, 0)
+        }
+        val info = receivers.firstOrNull()?.activityInfo
+            ?: return Result.failure(IllegalStateException("Abra o Spotify para iniciar a reprodução"))
+
         val keyCode = when (action) {
             SpotifyControlAction.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY
             SpotifyControlAction.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE
             SpotifyControlAction.NEXT -> KeyEvent.KEYCODE_MEDIA_NEXT
             SpotifyControlAction.PREVIOUS -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
         }
-        dispatchMediaKey(keyCode)
-        return Result.success(Unit)
-    }
 
-    private fun dispatchMediaKey(keyCode: Int) {
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val component = ComponentName(info.packageName, info.name)
         val now = SystemClock.uptimeMillis()
-        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        return runCatching {
+            val down = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                this.component = component
+                setPackage(SPOTIFY_PACKAGE)
+                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            }
+            val up = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                this.component = component
+                setPackage(SPOTIFY_PACKAGE)
+                putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            }
+            context.sendBroadcast(down)
+            context.sendBroadcast(up)
+        }
     }
 
     private fun persistControllerState(controller: MediaController) {
+        if (controller.packageName != SPOTIFY_PACKAGE) return
         val metadata = controller.metadata ?: return
         val state = controller.playbackState
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
@@ -169,7 +206,7 @@ class SpotifyLocalMediaBridge @Inject constructor(
         val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            ?: if (controller.packageName == SPOTIFY_PACKAGE) "Spotify" else "Mídia local"
+            ?: "Spotify"
         val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
         val durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
         val progressMs = state?.position?.coerceAtLeast(0L) ?: 0L
@@ -201,7 +238,7 @@ class SpotifyLocalMediaBridge @Inject constructor(
                     durationMs = durationMs,
                     progressMs = progressMs,
                     isPlaying = isPlaying,
-                    deviceName = "Este celular",
+                    deviceName = "Este aparelho",
                     deviceVolumePercent = null,
                     isPremiumAccount = true, // Local MediaSession always allows playback controls
                     syncedAt = now,

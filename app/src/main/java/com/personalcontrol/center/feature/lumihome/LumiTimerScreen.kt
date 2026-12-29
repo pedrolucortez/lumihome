@@ -88,12 +88,16 @@ internal fun LumiTimerScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
     }
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(background)) {
         Column(Modifier.fillMaxSize().padding(10.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = false)
-                HomeTabs("timer", onPanel = { onModule("painel") }, onTimer = {},
-                    onMusic = { onModule("musica") }, onHome = onHome)
-                SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
-            }
+            LumiMainHeader(
+                selectedTab = "timer",
+                vm = vm,
+                onPanel = { onModule("painel") },
+                onHome = onHome,
+                onTimer = {},
+                onMusic = { onModule("musica") },
+                onWeather = { onModule("clima") },
+                onSettings = { onModule("config") },
+            )
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 if (state.justFinished) {
                     TimerFinishedContent(reset)

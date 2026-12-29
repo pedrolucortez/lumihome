@@ -14,6 +14,7 @@ data class HomeConfig(
     val panelWallpaper: String = "original",
     val panelCardStyle: CardStyle = CardStyle(),
     val panelCardOverrides: Map<String, CardStyle> = emptyMap(),
+    val homeTitle: String = "Minha Casa",
 )
 
 @Serializable
@@ -34,6 +35,7 @@ data class PanelWidget(
     val id: String,
     val icon: String = "automatico",
     val displayName: String? = null,
+    val layout: String? = null, // null = auto, "grid" = 2x2, "row" = 1 linha
 )
 
 internal fun automaticPanelWidgets(entities: List<HomeEntity>, config: HomeConfig): List<PanelWidget?> {

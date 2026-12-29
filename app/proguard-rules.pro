@@ -16,3 +16,9 @@
 }
 
 -keep class com.personalcontrol.center.core.navigation.AppDestination** { *; }
+
+-keep class com.personalcontrol.center.core.security.EncryptedBackupEnvelope** { *; }
+-keep class com.personalcontrol.center.core.security.AppBackupPayload** { *; }
+-keep class com.personalcontrol.center.core.security.BackupPrefEntry** { *; }
+-keep class com.personalcontrol.center.core.security.BackupReminder** { *; }
+-keep class com.personalcontrol.center.core.security.BackupWidgetConfig** { *; }

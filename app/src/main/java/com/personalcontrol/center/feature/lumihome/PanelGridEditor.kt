@@ -68,6 +68,7 @@ internal fun PanelEditTopBar(
     freeCells: Int,
     onAdd: () -> Unit,
     onReset: () -> Unit,
+    onCancel: () -> Unit,
     onDone: () -> Unit,
 ) {
     Row(
@@ -109,7 +110,10 @@ internal fun PanelEditTopBar(
             }
         }
 
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false).padding(horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             LumiLabel("Editar widgets", 13, Color.White, true)
             LumiLabel(
                 if (freeCells > 0) "Arraste para mover · $freeCells livre(s)" else "Arraste para mover ou redimensionar",
@@ -118,22 +122,39 @@ internal fun PanelEditTopBar(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .height(36.dp)
-                .clip(editPillShape)
-                .background(editAccent)
-                .clickable(onClick = onDone)
-                .padding(horizontal = 18.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "OK",
-                color = editAccentInk,
-                fontFamily = UrbanistFamily,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            Box(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(editPillShape)
+                    .background(LumiSurface)
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), editPillShape)
+                    .clickable(onClick = onCancel)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                LumiLabel("Cancelar", 12, Color.White.copy(alpha = 0.9f), true)
+            }
+            Box(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(editPillShape)
+                    .background(editAccent)
+                    .clickable(onClick = onDone)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "OK",
+                    color = editAccentInk,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }
@@ -150,6 +171,7 @@ internal fun PanelEditableGrid(
     onResize: (uid: String, newColSpan: Int, newRowSpan: Int) -> Unit,
     onCycleResize: (uid: String) -> Unit,
     onRemove: (uid: String) -> Unit,
+    onEditTile: ((PanelGridTile) -> Unit)? = null,
     tileContent: @Composable (tile: PanelGridTile, modifier: Modifier) -> Unit,
 ) {
     val gap = 8.dp
@@ -344,6 +366,26 @@ internal fun PanelEditableGrid(
                             Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
                         }
 
+                        // Botão "Editar" no canto superior direito (ex: editar apps do grupo)
+                        if (onEditTile != null && tile.widget?.type == "app_group") {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 4.dp, y = (-4).dp)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xE61B2322))
+                                    .border(1.dp, Color(0xFF80CBC4), CircleShape)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onEditTile(tile)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Edit, "Editar apps do grupo", Modifier.size(15.dp), tint = Color.White)
+                            }
+                        }
+
                         // Alça de redimensionamento no canto inferior direito (toque alterna tamanho / arraste ajusta livre)
                         Row(
                             modifier = Modifier
@@ -439,6 +481,176 @@ private fun DialogAppIcon(packageName: String, size: Dp = 24.dp, tint: Color = C
 }
 
 @Composable
+internal fun AppGroupEditorDialog(
+    initialPackages: List<String>,
+    initialLayout: String? = null,
+    onDismiss: () -> Unit,
+    onSave: (List<String>, String) -> Unit,
+) {
+    val context = LocalContext.current
+    var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
+    var loadingApps by remember { mutableStateOf(true) }
+    var groupQuery by remember { mutableStateOf("") }
+    var groupLayout by remember(initialLayout) { mutableStateOf(if (initialLayout == "row") "row" else "grid") }
+    var groupSelection by remember(initialPackages) {
+        mutableStateOf(initialPackages.distinct().take(InstalledAppsHelper.MAX_GROUP_APPS))
+    }
+
+    LaunchedEffect(Unit) {
+        installedApps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
+        loadingApps = false
+    }
+
+    val filteredGroupApps = remember(installedApps, groupQuery) {
+        val q = groupQuery.trim()
+        if (q.isEmpty()) installedApps
+        else installedApps.filter {
+            it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+        }
+    }
+
+    LumiAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar apps (${groupSelection.size}/${InstalledAppsHelper.MAX_GROUP_APPS})") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Disposição:", color = Color.LightGray, fontSize = 12.sp)
+                    LumiChip("Grade 2×2", groupLayout == "grid") { groupLayout = "grid" }
+                    LumiChip("1 linha", groupLayout == "row") { groupLayout = "row" }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(InstalledAppsHelper.MAX_GROUP_APPS) { slotIndex ->
+                        val pkg = groupSelection.getOrNull(slotIndex)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = if (pkg != null) 0.14f else 0.05f))
+                                .border(
+                                    1.dp,
+                                    if (pkg != null) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.2f),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable(enabled = pkg != null) {
+                                    if (pkg != null) groupSelection = groupSelection - pkg
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (pkg != null) {
+                                DialogAppIcon(pkg, size = 30.dp)
+                            } else {
+                                Text("${slotIndex + 1}", color = Color.White.copy(alpha = 0.35f), fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    Text(
+                        "Toque para remover",
+                        color = Color.LightGray,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+
+                OutlinedTextField(
+                    value = groupQuery,
+                    onValueChange = { groupQuery = it },
+                    label = { Text("Buscar aplicativo instalado") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (loadingApps) {
+                        item {
+                            Text(
+                                "Carregando aplicativos instalados…",
+                                color = Color.LightGray,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(8.dp),
+                            )
+                        }
+                    }
+                    items(filteredGroupApps, key = { it.packageName }) { app ->
+                        val selected = app.packageName in groupSelection
+                        val canSelectMore = groupSelection.size < InstalledAppsHelper.MAX_GROUP_APPS
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) Color(0xFF416660).copy(alpha = 0.55f)
+                                    else Color.White.copy(alpha = 0.06f),
+                                )
+                                .clickable(enabled = selected || canSelectMore) {
+                                    groupSelection = if (selected) {
+                                        groupSelection - app.packageName
+                                    } else if (canSelectMore) {
+                                        groupSelection + app.packageName
+                                    } else {
+                                        groupSelection
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            DialogAppIcon(app.packageName, size = 24.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    app.label,
+                                    color = if (selected || canSelectMore) Color.White else Color.Gray,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    app.packageName,
+                                    color = Color.LightGray,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                null,
+                                Modifier.size(20.dp),
+                                tint = if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = if (canSelectMore) 0.55f else 0.25f),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            LumiChip("Cancelar", onClick = onDismiss)
+        },
+        confirmButton = {
+            LumiChip(
+                "Salvar",
+                selected = groupSelection.isNotEmpty(),
+            ) {
+                if (groupSelection.isNotEmpty()) {
+                    onSave(groupSelection, groupLayout)
+                }
+            }
+        },
+    )
+}
+
+@Composable
 internal fun PanelAddWidgetDialog(
     entities: List<HomeEntity>,
     routines: Map<String, List<LumiRoutine>>,
@@ -449,12 +661,14 @@ internal fun PanelAddWidgetDialog(
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var selectedSize by remember { mutableStateOf(1 to 1) }
+    var userPickedSize by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("Todos") }
     var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
     var loadingApps by remember { mutableStateOf(true) }
 
     var buildingGroup by remember { mutableStateOf(false) }
     var groupQuery by remember { mutableStateOf("") }
+    var groupLayout by remember { mutableStateOf("grid") }
     var groupSelection by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -464,14 +678,14 @@ internal fun PanelAddWidgetDialog(
 
     val primaryGroupLabel = if (forHome) "Início" else "Painel"
     val categories = remember(forHome) {
-        listOf("Todos", "Apps", primaryGroupLabel, "Dispositivos", "Rotinas")
+        listOf("Todos", "Utilidades", "Apps", primaryGroupLabel, "Dispositivos", "Rotinas")
     }
 
     val options = remember(entities, routines, installedApps, forHome) {
         buildList {
             if (forHome) {
                 add(AddWidgetOption("Trabalho", "Atalho para modo trabalho", "Início", Icons.Rounded.WorkOutline, "home_work"))
-                add(AddWidgetOption("Casa", "Atalho para casa inteligente", "Início", Icons.Rounded.Home, "home_casa"))
+                add(AddWidgetOption("Dispositivos", "Atalho para casa inteligente", "Início", Icons.Rounded.Home, "home_casa"))
                 add(AddWidgetOption("Agenda", "Calendário e lembretes", "Início", Icons.Rounded.CalendarMonth, "home_agenda", defaultSpan = 2 to 1))
                 add(AddWidgetOption("Clima", "Temperatura e previsão", "Início", Icons.Rounded.WbSunny, "home_weather", "clima", defaultSpan = 2 to 1))
                 add(AddWidgetOption("Cronômetro", "Iniciar e pausar contagem", "Início", Icons.Rounded.Timer, "home_stopwatch"))
@@ -485,6 +699,17 @@ internal fun PanelAddWidgetDialog(
             }
             add(AddWidgetOption("Câmeras", "Carrossel ao vivo", "Painel", Icons.Rounded.Videocam, "camera", "cameras"))
             add(AddWidgetOption("Música", "Controle do Spotify", "Painel", Icons.Rounded.MusicNote, "music", "musica"))
+
+            // Novos widgets de produtividade e utilidades do tablet
+            add(AddWidgetOption("Recados / Post-it", "Anotações rápidas da casa", "Utilidades", Icons.Rounded.StickyNote2, "widget", "widget1", PanelWidget("postit", "default", icon = "postit"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Resumo do Redmine", "Horas do dia e tarefas abertas", "Utilidades", Icons.Rounded.Assignment, "widget", "widget1", PanelWidget("redmine_summary", "default", icon = "redmine"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Próximo evento", "Compromisso com contagem regressiva", "Utilidades", Icons.Rounded.Event, "widget", "widget1", PanelWidget("next_event", "default", icon = "event"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Lista de Lembretes / Compras", "Itens com checkbox e botão +", "Utilidades", Icons.Rounded.Checklist, "widget", "widget1", PanelWidget("reminders_list", "default", icon = "reminders"), defaultSpan = 2 to 2))
+            add(AddWidgetOption("Controles do tablet", "Brilho, volume e descanso", "Utilidades", Icons.Rounded.Tune, "widget", "widget1", PanelWidget("device_controls", "default", icon = "controls"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Modo descanso", "Atalho de 1 toque para descansar", "Utilidades", Icons.Rounded.Bedtime, "widget", "widget1", PanelWidget("rest_shortcut", "default", icon = "rest"), defaultSpan = 1 to 1))
+            add(AddWidgetOption("Cotações rápidas", "Dólar, Euro e Bitcoin em tempo real", "Utilidades", Icons.Rounded.CurrencyExchange, "widget", "widget1", PanelWidget("quotes", "default", icon = "quotes"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Bateria e rede", "Carga do tablet e status do Wi-Fi", "Utilidades", Icons.Rounded.BatteryStd, "widget", "widget1", PanelWidget("battery_network", "default", icon = "battery"), defaultSpan = 1 to 1))
+            add(AddWidgetOption("Receitas & TudoGostoso", "Receita do dia, ingredientes e busca TudoGostoso", "Utilidades", Icons.Rounded.RestaurantMenu, "widget", "widget1", PanelWidget("recipes", "default", icon = "recipes"), defaultSpan = 2 to 2))
 
             add(AddWidgetOption("Muse", "Chat e assistente Meta Muse", "Apps", ServiceBrandIcons.Muse, "widget", "widget1", PanelWidget("muse", "chat", icon = "muse")))
             add(AddWidgetOption("YouTube (atalho)", "Abrir app oficial do YouTube", "Apps", Icons.Rounded.SmartDisplay, "widget", "widget2", PanelWidget("youtube", "app", icon = "youtube")))
@@ -510,6 +735,20 @@ internal fun PanelAddWidgetDialog(
                         styleKey = "widget1",
                         widget = PanelWidget("app", app.packageName, icon = "apps", displayName = app.label),
                         appPackage = app.packageName,
+                    ),
+                )
+            }
+
+            entities.filter { it.domain == "light" }.sortedBy { it.name }.forEach { entity ->
+                add(
+                    AddWidgetOption(
+                        title = "Dimmer: ${entity.name}",
+                        detail = "Brilho e liga/desliga · ${entity.id}",
+                        group = "Dispositivos",
+                        icon = Icons.Rounded.Lightbulb,
+                        kind = "widget",
+                        widget = PanelWidget("light_dimmer", entity.id, icon = "luz", displayName = entity.name),
+                        defaultSpan = 2 to 1,
                     ),
                 )
             }
@@ -581,6 +820,16 @@ internal fun PanelAddWidgetDialog(
                                 selectedSize = size
                             }
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Disposição:", color = Color.LightGray, fontSize = 12.sp)
+                        LumiChip("Grade 2×2", groupLayout == "grid") { groupLayout = "grid" }
+                        LumiChip("1 linha", groupLayout == "row") { groupLayout = "row" }
                     }
 
                     Row(
@@ -711,7 +960,7 @@ internal fun PanelAddWidgetDialog(
                             selectedSize.first,
                             selectedSize.second,
                             "widget1",
-                            PanelWidget("app_group", InstalledAppsHelper.encodeAppGroup(groupSelection)),
+                            PanelWidget("app_group", InstalledAppsHelper.encodeAppGroup(groupSelection), layout = groupLayout),
                         )
                     }
                 }
@@ -732,8 +981,9 @@ internal fun PanelAddWidgetDialog(
                 ) {
                     Text("Tamanho:", color = Color.LightGray, fontSize = 12.sp)
                     listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
-                        LumiChip("${size.first}×${size.second}", selectedSize == size) {
+                        LumiChip("${size.first}×${size.second}", userPickedSize && selectedSize == size) {
                             selectedSize = size
+                            userPickedSize = true
                         }
                     }
                 }
@@ -769,12 +1019,14 @@ internal fun PanelAddWidgetDialog(
                                     if (opt.isGroupBuilder) {
                                         groupSelection = emptyList()
                                         groupQuery = ""
+                                        groupLayout = "grid"
                                         buildingGroup = true
                                     } else {
+                                        val span = if (userPickedSize) selectedSize else opt.defaultSpan
                                         onAdd(
                                             opt.kind,
-                                            selectedSize.first,
-                                            selectedSize.second,
+                                            span.first,
+                                            span.second,
                                             opt.styleKey,
                                             opt.widget,
                                         )

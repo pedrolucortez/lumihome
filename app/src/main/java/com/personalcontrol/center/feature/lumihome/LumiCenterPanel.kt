@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -24,11 +25,18 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.personalcontrol.center.R
+import com.personalcontrol.center.core.common.InstalledAppsHelper
+import com.personalcontrol.center.core.design.UrbanistFamily
 import com.personalcontrol.center.domain.model.SpotifyPlayback
 import com.personalcontrol.center.integrations.weather.WeatherSnapshot
 import kotlinx.coroutines.delay
@@ -44,7 +52,12 @@ internal fun Modifier.panelCard(color: Color) =
     clip(panelShape).background(color).border(1.dp, panelEdge, panelShape)
 
 @Composable
-fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: () -> Unit) {
+fun LumiCenterPanel(
+    vm: LumiHomeViewModel,
+    onModule: (String) -> Unit,
+    onHome: () -> Unit,
+    onEditingChanged: (Boolean) -> Unit = {},
+) {
     LiveHome(vm)
     val connection by vm.connection.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
@@ -56,7 +69,33 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
 
     var editing by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
-    BackHandler(enabled = editing) { editing = false }
+    var editingGroupTile by remember { mutableStateOf<PanelGridTile?>(null) }
+    var layoutBeforeEdit by remember { mutableStateOf<List<PanelGridTile>?>(null) }
+    var hasEditSnapshot by remember { mutableStateOf(false) }
+
+    fun startEditing() {
+        layoutBeforeEdit = config.panelLayout
+        hasEditSnapshot = true
+        editing = true
+    }
+
+    fun cancelEditing() {
+        if (hasEditSnapshot) vm.updateConfig { it.copy(panelLayout = layoutBeforeEdit) }
+        hasEditSnapshot = false
+        showAddDialog = false
+        editingGroupTile = null
+        editing = false
+        vm.notify("Edição cancelada.")
+    }
+
+    fun finishEditing() {
+        hasEditSnapshot = false
+        editing = false
+    }
+
+    LaunchedEffect(editing) { onEditingChanged(editing) }
+    DisposableEffect(Unit) { onDispose { onEditingChanged(false) } }
+    BackHandler(enabled = editing) { finishEditing() }
 
     val orderedRooms = remember { listOf("Cozinha", "Sala", "Quarto", "Escritório") }
     var roomIndex by remember { mutableIntStateOf(0) }
@@ -143,21 +182,21 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                             vm.updateConfig { it.copy(panelLayout = null) }
                             vm.notify("Layout restaurado para o padrão.")
                         },
-                        onDone = { editing = false },
+                        onCancel = { cancelEditing() },
+                        onDone = { finishEditing() },
                     )
                 } else {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = true)
-                        HomeTabs("painel", onPanel = {}, onTimer = { onModule("timer") }, onMusic = { onModule("musica") }, onHome = onHome)
-                        SettingsAction(
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                editing = true
-                            },
-                            onClick = { onModule("config") },
-                        )
-                    }
+                    LumiMainHeader(
+                        selectedTab = "painel",
+                        vm = vm,
+                        onPanel = {},
+                        onHome = onHome,
+                        onTimer = { onModule("timer") },
+                        onMusic = { onModule("musica") },
+                        onWeather = { onModule("clima") },
+                        onSettings = { onModule("config") },
+                        onEdit = { startEditing() },
+                    )
                 }
                 if (landscape) {
                     PanelEditableGrid(
@@ -191,6 +230,7 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                         onRemove = { uid ->
                             saveLayout(PanelGridLogic.removeTile(layoutTiles, uid))
                         },
+                        onEditTile = { editingGroupTile = it },
                         tileContent = { tile, tileModifier -> RenderTile(tile, tileModifier) },
                     )
                 } else {
@@ -217,6 +257,24 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
+                                    }
+                                    if (tile.widget?.type == "app_group") {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xE61B2322))
+                                                .border(1.dp, Color(0xFF80CBC4), CircleShape)
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    editingGroupTile = tile
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, "Editar apps do grupo", Modifier.size(15.dp), tint = Color.White)
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
@@ -264,6 +322,24 @@ fun LumiCenterPanel(vm: LumiHomeViewModel, onModule: (String) -> Unit, onHome: (
                 },
             )
         }
+        editingGroupTile?.let { target ->
+            AppGroupEditorDialog(
+                initialPackages = InstalledAppsHelper.parseAppGroup(target.widget?.id.orEmpty()),
+                initialLayout = target.widget?.layout,
+                onDismiss = { editingGroupTile = null },
+                onSave = { packages, layout ->
+                    val encoded = InstalledAppsHelper.encodeAppGroup(packages)
+                    val next = layoutTiles.map { t ->
+                        if (t.uid == target.uid && t.widget != null) {
+                            t.copy(widget = t.widget.copy(id = encoded, layout = layout))
+                        } else t
+                    }
+                    saveLayout(next)
+                    editingGroupTile = null
+                    vm.notify("Apps do grupo atualizados.")
+                },
+            )
+        }
         message?.let {
             LumiToast(it, Modifier.align(Alignment.BottomCenter)) { vm.clearMessage() }
         }
@@ -289,12 +365,18 @@ private fun RoomOverview(room: String, page: Int, pages: Int, temperature: Strin
     }
     val measured = temperature?.toFloatOrNull()
     val estimated = if (room in setOf("Cozinha", "Sala") && measured == null && climate?.ambient == null) outsideTemperature else null
-    Box(modifier.panelCard(style.background).panelSwipe(previous, next)) {
+    Box(modifier.panelCard(style.background).panelSwipe(previous = previous, next = next)) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
                     LumiLabel(room, 15, ink, true, Modifier.weight(1f).clickable(onClick = open))
+                    RoundAction(Icons.Rounded.ChevronLeft, "Ambiente anterior", previous)
                     PageDots(page, pages, ink)
+                    RoundAction(Icons.Rounded.ChevronRight, "Próximo ambiente", next)
                 }
                 // O arco usa também a altura do título, que fica livre no centro.
                 if (climate != null) key(climate.id) {
@@ -427,34 +509,220 @@ private fun PanelWeather(weather: WeatherSnapshot?, picture: Boolean, modifier: 
 }
 
 @Composable
+private fun GlassMusicButton(
+    icon: ImageVector,
+    label: String,
+    size: Dp,
+    iconSize: Dp,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val style = LocalCardStyle.current
+    val fill = style.ink.copy(alpha = if (primary) 0.16f else 0.08f)
+    val borderColor = style.ink.copy(alpha = if (primary) 0.58f else 0.28f)
+    val borderWidth = if (primary) 1.5.dp else 1.dp
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(fill)
+            .border(borderWidth, borderColor, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, Modifier.size(iconSize), tint = style.ink)
+    }
+}
+
+@Composable
 internal fun PanelMusic(playback: SpotifyPlayback?, vm: LumiHomeViewModel, modifier: Modifier, open: () -> Unit) {
     val style = LocalCardStyle.current
     val ink = style.ink
-    BoxWithConstraints(modifier.panelCard(style.background).clickable(onClick = open).padding(7.dp)) {
-        val showHeading = maxHeight >= 110.dp
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            if (showHeading) LumiLabel("Controle", 10, ink)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)).background(ink.copy(alpha = .13f)),
-                    contentAlignment = Alignment.Center) {
+    var hasNotificationAccess by remember { mutableStateOf(vm.hasMediaNotificationAccess()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasNotificationAccess = vm.hasMediaNotificationAccess()
+    }
+    val title = playback?.trackName?.takeIf { it.isNotBlank() } ?: "Spotify"
+    val artist = playback?.artistName?.takeIf { it.isNotBlank() }
+    val subtitle = when {
+        artist != null -> "$artist · Spotify"
+        !hasNotificationAccess && playback == null -> null
+        else -> "Sem reprodução"
+    }
+    val isPlaying = playback?.isPlaying == true
+
+    BoxWithConstraints(modifier.panelCard(style.background).clickable(onClick = open)) {
+        if (maxWidth >= 250.dp) {
+            val compactHeight = maxHeight < 68.dp
+            val artSize = (maxHeight - 20.dp).coerceIn(42.dp, 72.dp)
+            val secondaryBtnSize = if (compactHeight) 32.dp else 36.dp
+            val primaryBtnSize = if (compactHeight) 40.dp else 46.dp
+            val secondaryIconSize = if (compactHeight) 18.dp else 20.dp
+            val primaryIconSize = if (compactHeight) 22.dp else 24.dp
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(artSize)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ink.copy(alpha = 0.12f))
+                        .border(1.dp, ink.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
                     val art = playback?.albumArtUrl
-                    if (!art.isNullOrBlank()) AsyncImage(art, "Capa", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Icon(Icons.Rounded.MusicNote, null, Modifier.size(16.dp), tint = ink)
+                    if (!art.isNullOrBlank()) {
+                        AsyncImage(art, "Capa", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    } else {
+                        Icon(Icons.Rounded.MusicNote, null, Modifier.size(artSize * 0.45f), tint = ink)
+                    }
                 }
-                Column(Modifier.weight(1f)) {
-                    androidx.compose.material3.Text(playback?.trackName ?: "Spotify", color = ink,
-                        fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    androidx.compose.material3.Text(playback?.artistName ?: "Sem reprodução", color = ink.copy(alpha = .75f),
-                        fontSize = 10.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        color = ink,
+                        fontFamily = UrbanistFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (subtitle == null) {
+                        Text(
+                            text = "Ativar acesso a notificações",
+                            color = panelAmber,
+                            fontFamily = UrbanistFamily,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { vm.openMediaNotificationAccessSettings() },
+                        )
+                    } else {
+                        Text(
+                            text = subtitle,
+                            color = ink.copy(alpha = 0.75f),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GlassMusicButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        label = "Anterior",
+                        size = secondaryBtnSize,
+                        iconSize = secondaryIconSize,
+                    ) { vm.spotifyControl("faixa anterior") }
+                    GlassMusicButton(
+                        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        label = "Reproduzir ou pausar",
+                        size = primaryBtnSize,
+                        iconSize = primaryIconSize,
+                        primary = true,
+                    ) { vm.spotifyControl(if (isPlaying) "pausar" else "tocar") }
+                    GlassMusicButton(
+                        icon = Icons.Rounded.SkipNext,
+                        label = "Próxima",
+                        size = secondaryBtnSize,
+                        iconSize = secondaryIconSize,
+                    ) { vm.spotifyControl("próxima faixa") }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                RoundAction(Icons.Rounded.SkipPrevious, "Anterior") { vm.spotifyControl("faixa anterior") }
-                RoundAction(if (playback?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Reproduzir ou pausar") {
-                    vm.spotifyControl(if (playback?.isPlaying == true) "pausar" else "tocar")
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(9.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ink.copy(alpha = 0.12f))
+                            .border(1.dp, ink.copy(alpha = 0.18f), RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val art = playback?.albumArtUrl
+                        if (!art.isNullOrBlank()) {
+                            AsyncImage(art, "Capa", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Icon(Icons.Rounded.MusicNote, null, Modifier.size(18.dp), tint = ink)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = title,
+                            color = ink,
+                            fontFamily = UrbanistFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (subtitle == null) {
+                            Text(
+                                text = "Ativar acesso a notificações",
+                                color = panelAmber,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable { vm.openMediaNotificationAccessSettings() },
+                            )
+                        } else {
+                            Text(
+                                text = subtitle,
+                                color = ink.copy(alpha = 0.75f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
-                RoundAction(Icons.Rounded.SkipNext, "Próxima") { vm.spotifyControl("próxima faixa") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassMusicButton(
+                        icon = Icons.Rounded.SkipPrevious,
+                        label = "Anterior",
+                        size = 28.dp,
+                        iconSize = 16.dp,
+                    ) { vm.spotifyControl("faixa anterior") }
+                    GlassMusicButton(
+                        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        label = "Reproduzir ou pausar",
+                        size = 36.dp,
+                        iconSize = 20.dp,
+                        primary = true,
+                    ) { vm.spotifyControl(if (isPlaying) "pausar" else "tocar") }
+                    GlassMusicButton(
+                        icon = Icons.Rounded.SkipNext,
+                        label = "Próxima",
+                        size = 28.dp,
+                        iconSize = 16.dp,
+                    ) { vm.spotifyControl("próxima faixa") }
+                }
             }
         }
     }

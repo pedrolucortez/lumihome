@@ -20,10 +20,10 @@ class PanelGridLogicTest {
     }
 
     @Test
-    fun defaultLayoutFillsAll12CellsWithoutOverlap() {
+    fun defaultLayoutFillsAll16CellsWithoutOverlap() {
         val tiles = PanelGridLogic.defaultLayout(HomeConfig(), emptyList())
         assertEquals(9, tiles.size)
-        assertEquals(12, PanelGridLogic.usedCells(tiles))
+        assertEquals(16, PanelGridLogic.usedCells(tiles))
         assertEquals(0, PanelGridLogic.freeCells(tiles))
         assertTrue(noOverlaps(tiles))
     }
@@ -40,9 +40,9 @@ class PanelGridLogicTest {
 
         val afterRemove = PanelGridLogic.removeTile(swapped, "weather_default")
         assertEquals(1, PanelGridLogic.freeCells(afterRemove))
-        val movedFree = PanelGridLogic.moveTile(afterRemove, "music_default", targetCol = 2, targetRow = 0)
+        val movedFree = PanelGridLogic.moveTile(afterRemove, "widget_default_0", targetCol = 2, targetRow = 0)
         assertTrue(noOverlaps(movedFree))
-        assertEquals(2 to 0, movedFree.first { it.uid == "music_default" }.let { it.col to it.row })
+        assertEquals(2 to 0, movedFree.first { it.uid == "widget_default_0" }.let { it.col to it.row })
     }
 
     @Test
@@ -58,11 +58,11 @@ class PanelGridLogicTest {
         assertTrue(noOverlaps(grown!!))
         assertEquals(2 to 1, grown.first { it.uid == "clock_default" }.let { it.colSpan to it.rowSpan })
 
-        // Shrink room from 2x2 to 1x1
+        // Shrink room from 2x3 to 1x1 (frees 5 cells)
         val shrunk = PanelGridLogic.resizeTile(base, "room_default", newColSpan = 1, newRowSpan = 1)
         assertNotNull(shrunk)
         assertTrue(noOverlaps(shrunk!!))
-        assertEquals(3, PanelGridLogic.freeCells(shrunk))
+        assertEquals(5, PanelGridLogic.freeCells(shrunk))
     }
 
     @Test
@@ -86,7 +86,7 @@ class PanelGridLogicTest {
         val shrunk = PanelGridLogic.cycleResizeTile(base, "room_default")
         assertNotNull(shrunk)
         assertTrue(noOverlaps(shrunk!!))
-        assertEquals(2 to 1, shrunk.first { it.uid == "room_default" }.let { it.colSpan to it.rowSpan })
+        assertEquals(2 to 2, shrunk.first { it.uid == "room_default" }.let { it.colSpan to it.rowSpan })
     }
 
     private fun noOverlapsInBounds(tiles: List<PanelGridTile>, cols: Int, rows: Int): Boolean {
@@ -101,47 +101,41 @@ class PanelGridLogicTest {
     }
 
     @Test
-    fun defaultHomeLayoutFillsAll8CellsWithoutOverlap() {
+    fun defaultHomeLayoutFillsAll16CellsWithoutOverlap() {
         val tiles = PanelGridLogic.defaultHomeLayout()
         assertEquals(6, tiles.size)
-        assertEquals(8, PanelGridLogic.usedCells(tiles))
+        assertEquals(16, PanelGridLogic.usedCells(tiles))
         assertEquals(0, PanelGridLogic.freeCells(tiles, PanelGridLogic.HOME_COLS, PanelGridLogic.HOME_ROWS))
         assertTrue(noOverlapsInBounds(tiles, PanelGridLogic.HOME_COLS, PanelGridLogic.HOME_ROWS))
     }
 
     @Test
-    fun homeLayoutMoveResizeAndAddRespect4x2Bounds() {
+    fun homeLayoutMoveResizeAndAddRespect4x4Bounds() {
         val cols = PanelGridLogic.HOME_COLS
         val rows = PanelGridLogic.HOME_ROWS
         val base = PanelGridLogic.defaultHomeLayout()
 
-        // Swap trabalho (0,0) with casa (1,0)
+        // Swap trabalho (0,0 1x2) with casa (1,0 1x2)
         val swapped = PanelGridLogic.moveTile(base, "home_work_default", targetCol = 1, targetRow = 0, cols = cols, rows = rows)
         assertTrue(noOverlapsInBounds(swapped, cols, rows))
         assertEquals(1 to 0, swapped.first { it.uid == "home_work_default" }.let { it.col to it.row })
         assertEquals(0 to 0, swapped.first { it.uid == "home_casa_default" }.let { it.col to it.row })
 
-        // Full 4x2 grid cannot add new widget
+        // Full 4x4 grid cannot add new widget
         assertNull(PanelGridLogic.addTile(base, "clock", cols = cols, rows = rows))
 
-        // From 2x1 in full 4x2 grid: 2x2 cannot fit, 1x2 reflows stopwatch into (3,0)
-        val cycled = PanelGridLogic.cycleResizeTile(base, "home_agenda_default", cols = cols, rows = rows)
-        assertNotNull(cycled)
-        assertTrue(noOverlapsInBounds(cycled!!, cols, rows))
-        assertEquals(1 to 2, cycled.first { it.uid == "home_agenda_default" }.let { it.colSpan to it.rowSpan })
-
-        // Shrink agenda explicitly from 2x1 to 1x1, freeing (3,0), then add a widget (falls back to 1x1)
+        // Shrink agenda from 2x2 to 1x1, freeing 3 cells, then add a 2x1 widget
         val shrunk = PanelGridLogic.resizeTile(base, "home_agenda_default", newColSpan = 1, newRowSpan = 1, cols = cols, rows = rows)
         assertNotNull(shrunk)
         assertTrue(noOverlapsInBounds(shrunk!!, cols, rows))
         assertEquals(1 to 1, shrunk.first { it.uid == "home_agenda_default" }.let { it.colSpan to it.rowSpan })
-        assertEquals(1, PanelGridLogic.freeCells(shrunk, cols, rows))
+        assertEquals(3, PanelGridLogic.freeCells(shrunk, cols, rows))
 
         val added = PanelGridLogic.addTile(shrunk, "clock", colSpan = 2, rowSpan = 1, cols = cols, rows = rows)
         assertNotNull(added)
         assertTrue(noOverlapsInBounds(added!!, cols, rows))
         val newest = added.last()
-        assertEquals(1 to 1, newest.colSpan to newest.rowSpan)
-        assertEquals(3 to 0, newest.col to newest.row)
+        assertEquals(2 to 1, newest.colSpan to newest.rowSpan)
+        assertEquals(2 to 1, newest.col to newest.row)
     }
 }

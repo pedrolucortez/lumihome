@@ -4,9 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.BitmapFactory
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,9 +31,12 @@ import com.personalcontrol.center.data.repository.DashboardRepository
 import com.personalcontrol.center.domain.model.DashboardSnapshot
 import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
 import com.personalcontrol.center.integrations.spotify.SpotifyLocalMediaBridge
+import com.personalcontrol.center.integrations.spotify.SpotifyLyricsClient
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
+import com.personalcontrol.center.integrations.spotify.TrackLyricsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -44,18 +49,24 @@ import com.personalcontrol.center.core.common.DevicePowerController
 import com.personalcontrol.center.core.common.HomeLauncherHelper
 import com.personalcontrol.center.core.common.IdleModeController
 import com.personalcontrol.center.core.common.ServiceType
+import com.personalcontrol.center.core.datastore.BrightnessMode
+import com.personalcontrol.center.core.datastore.RestDisplayMode
 import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
 import com.personalcontrol.center.core.design.LocalRestWallpaper
+import com.personalcontrol.center.core.design.RestQuickDevice
 import com.personalcontrol.center.core.design.rememberRestWallpaper
 import com.personalcontrol.center.core.design.IdleStandbyOverlay
 import com.personalcontrol.center.core.design.OledBurnInContainer
 import com.personalcontrol.center.core.design.PersonalControlTheme
 import com.personalcontrol.center.core.design.StandByColors
+import com.personalcontrol.center.core.navigation.AppDestination
 import com.personalcontrol.center.core.navigation.AppNavHost
 import com.personalcontrol.center.core.security.OAuthCallbackManager
 import com.personalcontrol.center.core.synchronization.IntegrationSyncEngine
+import com.personalcontrol.center.feature.lumihome.LumiHomeRepository
 import com.personalcontrol.center.feature.lumihome.SmartThingsClimateRepository
+import com.personalcontrol.center.feature.lumihome.climateOn
 import com.personalcontrol.center.integrations.calendar.GoogleCalendarApiClient
 import com.personalcontrol.center.integrations.reminders.MicrosoftTodoApiClient
 import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
@@ -76,11 +87,13 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var spotifyClient: SpotifyApiClient
     @Inject lateinit var calendarClient: GoogleCalendarApiClient
     @Inject lateinit var microsoftTodoClient: MicrosoftTodoApiClient
+    @Inject lateinit var lumiHomeRepository: LumiHomeRepository
     @Inject lateinit var smartThingsRepository: SmartThingsClimateRepository
     @Inject lateinit var idleModeController: IdleModeController
     @Inject lateinit var dashboardRepository: DashboardRepository
     @Inject lateinit var weatherClient: OpenMeteoWeatherClient
     @Inject lateinit var spotifyLocalBridge: SpotifyLocalMediaBridge
+    @Inject lateinit var spotifyLyricsClient: SpotifyLyricsClient
 
     private val batteryPctState = mutableIntStateOf(-1)
     private val windowFocusNonce = mutableIntStateOf(0)
@@ -173,10 +186,47 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val weather by weatherClient.state.collectAsStateWithLifecycle()
+            val homeState by lumiHomeRepository.state.collectAsStateWithLifecycle()
+            val stState by smartThingsRepository.state.collectAsStateWithLifecycle()
+            val allRestEntities = remember(homeState.entities, stState.entities) {
+                homeState.entities + stState.entities
+            }
+            val quickDevices = remember(allRestEntities) {
+                val lights = allRestEntities
+                    .filter { it.domain in setOf("light", "switch") && it.available }
+                    .sortedWith(compareByDescending<com.personalcontrol.center.feature.lumihome.HomeEntity> { it.on }.thenBy { it.name })
+                    .take(2)
+                val climates = allRestEntities
+                    .filter { it.domain == "climate" && it.available }
+                    .sortedWith(compareByDescending<com.personalcontrol.center.feature.lumihome.HomeEntity> { it.climateOn }.thenBy { it.name })
+                    .take(2)
+                (lights + climates).map { entity ->
+                    RestQuickDevice(
+                        id = entity.id,
+                        name = entity.name,
+                        domain = entity.domain,
+                        isOn = if (entity.domain == "climate") entity.climateOn else entity.on,
+                        available = entity.available,
+                    )
+                }
+            }
+            val restProfilePhoto = remember(isIdleLocked) {
+                val b64 = getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
+                    .getString("profile_avatar_b64", null)
+                    ?.takeIf { it.isNotBlank() }
+                b64?.let { encoded ->
+                    runCatching {
+                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }.getOrNull()
+                }
+            }
             val restLastTouch = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
             val restDimStage = remember { mutableIntStateOf(0) }
+            val restBrightnessOverride = remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
             LaunchedEffect(isIdleLocked, prefs.oledBurnInProtection) {
                 restDimStage.intValue = 0
+                if (!isIdleLocked) restBrightnessOverride.value = null
                 if (!isIdleLocked || !prefs.oledBurnInProtection) return@LaunchedEffect
                 restLastTouch.longValue = SystemClock.elapsedRealtime()
                 while (true) {
@@ -190,12 +240,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            val restBrightness = when (if (prefs.oledBurnInProtection) restDimStage.intValue else 0) {
-                1 -> 0.12f
-                2 -> 0.06f
-                3 -> 0.03f
-                else -> 0.35f
-            }
+            val restBrightness = restBrightnessOverride.value
+                ?: if (prefs.autoNightDimEnabled) prefs.nightBrightness
+                else when (if (prefs.oledBurnInProtection) restDimStage.intValue else 0) {
+                    1 -> 0.12f
+                    2 -> 0.06f
+                    3 -> 0.03f
+                    else -> 0.35f
+                }
             val currentHour = remember { mutableIntStateOf(LocalTime.now().hour) }
 
             LaunchedEffect(prefs.idleTimeout) {
@@ -247,6 +299,34 @@ class MainActivity : ComponentActivity() {
             val animatingWake = isIdleLocked || panelScale != 1f || panelAlpha != 1f
 
             val restWallpaper = rememberRestWallpaper(prefs)
+            val restTrack = restSnapshot?.spotify
+            val restLyricsKey = restTrack?.let { "${it.trackName}|${it.artistName}|${it.albumName}|${it.durationMs}" }.orEmpty()
+            val restLyricsState by produceState<TrackLyricsState>(
+                initialValue = TrackLyricsState.Idle,
+                isIdleLocked,
+                prefs.restDisplayMode,
+                prefs.restMusicLyricsEnabled,
+                restLyricsKey,
+            ) {
+                val track = restTrack
+                if (
+                    isIdleLocked &&
+                    prefs.restDisplayMode == RestDisplayMode.MUSIC &&
+                    prefs.restMusicLyricsEnabled &&
+                    track != null &&
+                    track.trackName.isNotBlank()
+                ) {
+                    value = TrackLyricsState.Loading
+                    value = spotifyLyricsClient.fetchLyrics(
+                        trackName = track.trackName,
+                        artistName = track.artistName,
+                        albumName = track.albumName,
+                        durationMs = track.durationMs,
+                    )
+                } else {
+                    value = TrackLyricsState.Idle
+                }
+            }
             CompositionLocalProvider(LocalRestWallpaper provides restWallpaper) {
             PersonalControlTheme(
                 themeStyle = prefs.themeStyle,
@@ -304,6 +384,13 @@ class MainActivity : ComponentActivity() {
                         batteryPct = batteryPct,
                         weather = weather,
                         playback = restSnapshot?.spotify,
+                        lyricsEnabled = prefs.restMusicLyricsEnabled,
+                        lyricsState = restLyricsState,
+                        onToggleLyrics = { enabled ->
+                            lifecycleScope.launch {
+                                preferencesDataStore.setRestMusicLyricsEnabled(enabled)
+                            }
+                        },
                         events = restSnapshot?.calendarEvents.orEmpty(),
                         onSpotifyControl = { command ->
                             val action = when (command) {
@@ -317,11 +404,64 @@ class MainActivity : ComponentActivity() {
                                 if (local.isFailure && spotifyClient.isConfigured()) spotifyClient.sendControl(action)
                             }
                         },
+                        onSpotifySeek = { positionMs ->
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val local = spotifyLocalBridge.seekTo(positionMs)
+                                if (local.isFailure && spotifyClient.isConfigured()) {
+                                    spotifyClient.seekTo(positionMs)
+                                }
+                            }
+                        },
                         onWake = {
                             if (idleModeController.wakeUp()) {
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     syncEngine.syncAllConnected()
                                 }
+                            }
+                        },
+                        profilePhoto = restProfilePhoto,
+                        quickDevices = quickDevices,
+                        brightness = restBrightnessOverride.value ?: prefs.manualBrightness,
+                        nightModeEnabled = prefs.autoNightDimEnabled,
+                        onSelectBackground = { bg ->
+                            lifecycleScope.launch { preferencesDataStore.setRestBackground(bg) }
+                        },
+                        onToggleDevice = { quick ->
+                            val entity = allRestEntities.firstOrNull { it.id == quick.id }
+                            if (entity != null) {
+                                val targetService = if (quick.isOn) "turn_off" else "turn_on"
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    if (stState.entities.any { it.id == entity.id }) {
+                                        smartThingsRepository.command(entity, targetService, kotlinx.serialization.json.JsonObject(emptyMap()))
+                                    } else {
+                                        lumiHomeRepository.service(entity.domain, targetService, listOf(entity.id))
+                                    }
+                                }
+                            }
+                        },
+                        onBrightnessChange = { value ->
+                            val clamped = value.coerceIn(0.05f, 1f)
+                            restBrightnessOverride.value = clamped
+                            restLastTouch.longValue = SystemClock.elapsedRealtime()
+                            restDimStage.intValue = 0
+                            lifecycleScope.launch {
+                                preferencesDataStore.setBrightnessMode(BrightnessMode.MANUAL)
+                                preferencesDataStore.setManualBrightness(clamped)
+                            }
+                        },
+                        onNightModeToggle = { enabled ->
+                            restBrightnessOverride.value = null
+                            lifecycleScope.launch {
+                                preferencesDataStore.setAutoNightDim(enabled)
+                            }
+                        },
+                        onNavigateModule = { module ->
+                            if (idleModeController.wakeUp()) {
+                                lifecycleScope.launch(Dispatchers.IO) { syncEngine.syncAllConnected() }
+                            }
+                            when (module) {
+                                "painel" -> navController.navigate(AppDestination.LumiPanel) { launchSingleTop = true }
+                                else -> navController.navigate(AppDestination.LumiModule(module)) { launchSingleTop = true }
                             }
                         },
                         modifier = Modifier.fillMaxSize(),

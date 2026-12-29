@@ -133,7 +133,8 @@ internal fun HomeCameraStream(entity: HomeEntity, snapshot: ImageBitmap?, vm: Lu
 @OptIn(UnstableApi::class)
 @Composable
 internal fun LivePlayer(key: Any, source: () -> MediaSource, modifier: Modifier = Modifier, muted: Boolean = false,
-                        startTimeoutMs: Long = 45_000, local: Boolean = false, onPlaying: () -> Unit = {}, onError: () -> Unit) {
+                        startTimeoutMs: Long = 45_000, local: Boolean = false, centerCrop: Boolean = false,
+                        onPlaying: () -> Unit = {}, onError: () -> Unit) {
     val context = LocalContext.current
     val currentOnPlaying by rememberUpdatedState(onPlaying)
     val currentOnError by rememberUpdatedState(onError)
@@ -182,6 +183,22 @@ internal fun LivePlayer(key: Any, source: () -> MediaSource, modifier: Modifier 
         player.prepare()
         onStopOrDispose { player.stop() }
     }
-    AndroidView(factory = { TextureView(it) }, update = { player.setVideoTextureView(it) },
-        modifier = modifier.aspectRatio(ratio))
+    if (centerCrop) {
+        BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+            val containerRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else ratio
+            val videoModifier = if (containerRatio >= ratio) {
+                Modifier.fillMaxWidth().wrapContentHeight(unbounded = true).aspectRatio(ratio)
+            } else {
+                Modifier.fillMaxHeight().wrapContentWidth(unbounded = true).aspectRatio(ratio)
+            }
+            AndroidView(
+                factory = { TextureView(it) },
+                update = { player.setVideoTextureView(it) },
+                modifier = videoModifier,
+            )
+        }
+    } else {
+        AndroidView(factory = { TextureView(it) }, update = { player.setVideoTextureView(it) },
+            modifier = modifier.aspectRatio(ratio))
+    }
 }

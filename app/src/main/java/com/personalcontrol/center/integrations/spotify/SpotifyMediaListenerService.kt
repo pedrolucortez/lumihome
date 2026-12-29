@@ -10,7 +10,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 /**
- * Listens to active Android media sessions (prioritizing Spotify) and Gmail alert headers
+ * Listens to active Android media sessions (Spotify only) and Gmail alert headers
  * in memory via Notification Access. Does not upload or persist notification content.
  */
 @AndroidEntryPoint

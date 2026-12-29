@@ -112,37 +112,62 @@ object AppBackupCrypto {
     }
 
     fun decryptPayload(bytes: ByteArray, password: String): AppBackupPayload {
-        if (password.isEmpty()) throw IllegalArgumentException(INVALID_MSG)
+        if (bytes.isEmpty()) throw IllegalArgumentException("O arquivo selecionado está vazio (0 bytes).")
+        if (password.isEmpty()) throw IllegalArgumentException("Informe a senha do backup.")
+        val rawEnvelope = bytes.toString(Charsets.UTF_8).trimStart('\uFEFF').trim()
         val envelope = runCatching {
-            json.decodeFromString(EncryptedBackupEnvelope.serializer(), bytes.toString(Charsets.UTF_8))
-        }.getOrElse { throw IllegalArgumentException(INVALID_MSG, it) }
+            json.decodeFromString(EncryptedBackupEnvelope.serializer(), rawEnvelope)
+        }.getOrElse {
+            throw IllegalArgumentException("Arquivo inválido: não é um backup .lumi (${bytes.size} bytes).", it)
+        }
 
         if (envelope.magic != MAGIC || envelope.kdf != KDF_ALGO || envelope.iterations !in 10_000..1_000_000) {
-            throw IllegalArgumentException(INVALID_MSG)
+            throw IllegalArgumentException("Arquivo de backup incompatível ou corrompido.")
         }
 
         val decoder = Base64.getDecoder()
-        val salt = runCatching { decoder.decode(envelope.salt) }.getOrElse { throw IllegalArgumentException(INVALID_MSG, it) }
-        val iv = runCatching { decoder.decode(envelope.iv) }.getOrElse { throw IllegalArgumentException(INVALID_MSG, it) }
-        val cipherBytes = runCatching { decoder.decode(envelope.ciphertext) }.getOrElse { throw IllegalArgumentException(INVALID_MSG, it) }
+        val salt = runCatching { decoder.decode(envelope.salt) }
+            .getOrElse { throw IllegalArgumentException("Arquivo de backup corrompido (cabeçalho inválido).", it) }
+        val iv = runCatching { decoder.decode(envelope.iv) }
+            .getOrElse { throw IllegalArgumentException("Arquivo de backup corrompido (cabeçalho inválido).", it) }
+        val cipherBytes = runCatching { decoder.decode(envelope.ciphertext) }
+            .getOrElse { throw IllegalArgumentException("Arquivo de backup corrompido (cabeçalho inválido).", it) }
         if (salt.size < 8 || iv.size != IV_BYTES || cipherBytes.isEmpty()) {
-            throw IllegalArgumentException(INVALID_MSG)
+            throw IllegalArgumentException("Arquivo de backup corrompido (cabeçalho inválido).")
         }
 
-        val key = deriveKey(password, salt, envelope.iterations)
-        val plainBytes = try {
+        fun tryDecrypt(candidate: String): ByteArray {
+            val key = deriveKey(candidate, salt, envelope.iterations)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            cipher.doFinal(cipherBytes)
+            return cipher.doFinal(cipherBytes)
+        }
+
+        val plainBytes = try {
+            tryDecrypt(password)
         } catch (e: AEADBadTagException) {
-            throw IllegalArgumentException(INVALID_MSG, e)
+            val trimmed = password.trim()
+            if (trimmed != password && trimmed.isNotEmpty()) {
+                try {
+                    tryDecrypt(trimmed)
+                } catch (retryError: AEADBadTagException) {
+                    throw IllegalArgumentException(WRONG_PASSWORD_MSG, retryError)
+                }
+            } else {
+                throw IllegalArgumentException(WRONG_PASSWORD_MSG, e)
+            }
         } catch (e: Exception) {
-            throw IllegalArgumentException(INVALID_MSG, e)
+            throw IllegalArgumentException("Falha ao descriptografar o backup (${e.javaClass.simpleName}).", e)
         }
 
         return runCatching {
             json.decodeFromString(AppBackupPayload.serializer(), plainBytes.toString(Charsets.UTF_8))
-        }.getOrElse { throw IllegalArgumentException(INVALID_MSG, it) }
+        }.getOrElse {
+            throw IllegalArgumentException(
+                "Backup descriptografado, mas falha ao ler os dados internos (${it.javaClass.simpleName}).",
+                it,
+            )
+        }
     }
 
     private fun deriveKey(password: String, salt: ByteArray, iterations: Int): SecretKeySpec {
@@ -155,5 +180,5 @@ object AppBackupCrypto {
         }
     }
 
-    private const val INVALID_MSG = "Senha incorreta ou arquivo de backup inválido."
+    private const val WRONG_PASSWORD_MSG = "Senha incorreta para este backup .lumi."
 }

@@ -77,20 +77,48 @@ internal fun StopwatchTile(tools: LumiToolsController, modifier: Modifier) {
         ).padding(10.dp)) {
         LumiLabel("Cronômetro", 13, ink, true)
         StopwatchDisplay(tools, Modifier.align(Alignment.Center), ink)
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(ink.copy(alpha = .07f)).border(1.dp, ink.copy(alpha = .16f), RoundedCornerShape(20.dp))
-            .padding(7.dp), contentAlignment = Alignment.Center) {
-            LumiLabel(if (state.running) "Ⅱ  Pausar" else "▷  Iniciar", 12, ink.copy(alpha = .85f), true)
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (state.running) ink.copy(alpha = .10f) else Color(0xFF3B82F6).copy(alpha = 0.10f))
+                .border(
+                    1.dp,
+                    if (state.running) ink.copy(alpha = .20f) else Color(0xFF93C5FD).copy(alpha = 0.32f),
+                    RoundedCornerShape(20.dp),
+                )
+                .padding(7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LumiLabel(
+                if (state.running) "Ⅱ  Pausar" else "▷  Iniciar",
+                12,
+                if (state.running) ink.copy(alpha = .90f) else Color.White,
+                true,
+            )
         }
     }
 }
 
 @Composable
 internal fun CalculatorTile(modifier: Modifier, onOpen: () -> Unit) {
-    Box(modifier.clip(toolShape).background(LumiSurface).border(1.dp, toolEdge, toolShape)
-        .clickable(onClick = onOpen).padding(10.dp)) {
-        LumiLabel("Calculadora", 13, LumiText, true)
-        Icon(Icons.Rounded.Calculate, null, Modifier.align(Alignment.Center).size(30.dp), tint = LocalCardStyle.current.accent)
+    Box(
+        modifier
+            .clip(toolShape)
+            .background(LumiSurface)
+            .border(1.dp, toolEdge, toolShape)
+            .clickable(onClick = onOpen)
+            .padding(10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Rounded.Calculate, null, Modifier.size(26.dp), tint = LocalCardStyle.current.accent)
+            LumiLabel("Calculadora", 15, LumiText, true)
+        }
     }
 }
 

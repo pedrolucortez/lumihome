@@ -36,6 +36,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.personalcontrol.center.R
@@ -58,6 +60,10 @@ internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
     var selected by remember { mutableStateOf<String?>(null) }
     val player = players.firstOrNull { it.id == selected }
     val playback = snapshot.spotify
+    var hasNotificationAccess by remember { mutableStateOf(vm.hasMediaNotificationAccess()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasNotificationAccess = vm.hasMediaNotificationAccess()
+    }
     var sourceMenu by remember { mutableStateOf(false) }
     var volumeMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -81,11 +87,16 @@ internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
     }
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         Column(Modifier.fillMaxSize().padding(12.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                WeatherPill(weather, { onModule("clima") }, Modifier.align(Alignment.CenterStart), showRange = false)
-                HomeTabs("musica", onPanel = { onModule("painel") }, onTimer = { onModule("timer") }, onMusic = {}, onHome = onHome)
-                SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
-            }
+            LumiMainHeader(
+                selectedTab = "musica",
+                vm = vm,
+                onPanel = { onModule("painel") },
+                onHome = onHome,
+                onTimer = { onModule("timer") },
+                onMusic = {},
+                onWeather = { onModule("clima") },
+                onSettings = { onModule("config") },
+            )
             Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.align(Alignment.CenterStart).size(36.dp).clickable { vm.openSpotifyApp() },
                     contentAlignment = Alignment.Center) {
@@ -131,6 +142,12 @@ internal fun LumiMusicScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
                         fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!artist.isNullOrBlank()) Text(artist, color = Color.White.copy(alpha = .8f), fontFamily = UrbanistFamily,
                         fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!hasNotificationAccess && player == null) {
+                        Spacer(Modifier.height(6.dp))
+                        LumiChip("Ativar acesso a notificações", selected = true, icon = Icons.Rounded.NotificationsActive) {
+                            vm.openMediaNotificationAccessSettings()
+                        }
+                    }
                 }
             }
             Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 320.dp).fillMaxWidth(),

@@ -47,20 +47,25 @@ data class TapoCamera(val name: String, val host: String, val username: String, 
 }
 
 @Composable
-internal fun TapoCameras(vm: LumiHomeViewModel) {
+internal fun TapoCameras(vm: LumiHomeViewModel, modifier: Modifier = Modifier) {
     var revision by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var playing by remember { mutableStateOf<TapoCamera?>(null) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         repeat(2) { index ->
             val camera = remember(revision, index) { vm.tapoCamera(index) }
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (camera == null) {
-                    CameraTile("Tapo ${index + 1}", index, null, Modifier.fillMaxWidth(),
+                    CameraTile("Tapo ${index + 1}", index, null, Modifier.fillMaxSize(),
                         status = "Não configurada") { editing = index }
                 } else {
                     // A câmera aceita poucas conexões: o cartão para enquanto a tela cheia está aberta.
-                    TapoLiveTile(camera, index, active = playing == null && editing == null) { playing = camera }
+                    TapoLiveTile(
+                        camera = camera,
+                        index = index,
+                        active = playing == null && editing == null,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { playing = camera }
                 }
                 Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(28.dp)
                     .clip(CircleShape).background(LumiSurface)
@@ -88,7 +93,13 @@ internal fun TapoCameras(vm: LumiHomeViewModel) {
 /** Cartão com vídeo ao vivo sem som, em baixa resolução. Reconecta sozinho se a câmera cair. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun TapoLiveTile(camera: TapoCamera, index: Int, active: Boolean, onClick: () -> Unit) {
+private fun TapoLiveTile(
+    camera: TapoCamera,
+    index: Int,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     var attempt by remember(camera) { mutableIntStateOf(0) }
     var playing by remember(camera, attempt, active) { mutableStateOf(false) }
     var failed by remember(camera, attempt, active) { mutableStateOf(false) }
@@ -99,16 +110,17 @@ private fun TapoLiveTile(camera: TapoCamera, index: Int, active: Boolean, onClic
         }
     }
     CameraTile(
-        camera.name, index, null, Modifier.fillMaxWidth(),
+        camera.name, index, null, modifier,
         status = if (playing) "Ao vivo" else if (failed) "Sem conexão · tentando de novo" else "Conectando…",
         video = {
             if (active && !failed) LivePlayer(
                 key = camera to attempt,
                 source = { tapoSource(camera, "stream2") },
-                modifier = Modifier.fillMaxWidth().wrapContentHeight(unbounded = true),
+                modifier = Modifier.fillMaxSize(),
                 muted = true,
                 startTimeoutMs = 15_000,
                 local = true,
+                centerCrop = true,
                 onPlaying = { playing = true },
                 onError = { playing = false; failed = true },
             )

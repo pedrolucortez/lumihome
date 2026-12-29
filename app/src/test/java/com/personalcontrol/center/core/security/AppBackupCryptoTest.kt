@@ -68,7 +68,7 @@ class AppBackupCryptoTest {
         val encrypted = AppBackupCrypto.encryptPayload(samplePayload, "correta")
         val err = runCatching { AppBackupCrypto.decryptPayload(encrypted, "errada") }.exceptionOrNull()
         assertTrue(err is IllegalArgumentException)
-        assertEquals("Senha incorreta ou arquivo de backup inválido.", err?.message)
+        assertEquals("Senha incorreta para este backup .lumi.", err?.message)
     }
 
     @Test
@@ -78,7 +78,29 @@ class AppBackupCryptoTest {
         val tampered = text.replace("LUMI_BACKUP_V1", "LUMI_BACKUP_X1").toByteArray(Charsets.UTF_8)
         val err = runCatching { AppBackupCrypto.decryptPayload(tampered, "minhaSenha") }.exceptionOrNull()
         assertTrue(err is IllegalArgumentException)
-        assertEquals("Senha incorreta ou arquivo de backup inválido.", err?.message)
+        assertEquals("Arquivo de backup incompatível ou corrompido.", err?.message)
+    }
+
+    @Test
+    fun emptyFileReportsExplicitError() {
+        val err = runCatching { AppBackupCrypto.decryptPayload(ByteArray(0), "1234") }.exceptionOrNull()
+        assertTrue(err is IllegalArgumentException)
+        assertEquals("O arquivo selecionado está vazio (0 bytes).", err?.message)
+    }
+
+    @Test
+    fun decryptHandlesBomAndOuterWhitespace() {
+        val encrypted = AppBackupCrypto.encryptPayload(samplePayload, "senhaSegura123")
+        val withBom = ("\uFEFF  " + encrypted.toString(Charsets.UTF_8) + "\n").toByteArray(Charsets.UTF_8)
+        val decrypted = AppBackupCrypto.decryptPayload(withBom, "senhaSegura123")
+        assertEquals(samplePayload, decrypted)
+    }
+
+    @Test
+    fun trailingSpaceInPasswordFallsBackToTrim() {
+        val encrypted = AppBackupCrypto.encryptPayload(samplePayload, "senhaSegura123")
+        val decrypted = AppBackupCrypto.decryptPayload(encrypted, "senhaSegura123 ")
+        assertEquals(samplePayload, decrypted)
     }
 
     @Test

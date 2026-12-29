@@ -30,6 +30,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.personalcontrol.center.core.design.*
@@ -112,29 +113,33 @@ internal fun MesaDashboardContent(
                         Instant.ofEpochMilli(it.startTimeMs).atZone(if (it.isAllDay) ZoneOffset.UTC else ZoneId.systemDefault()).toLocalDate()
                     } ?: LocalDate.now()
                     val pending = state.snapshot.reminders.withoutPasswordList().filterNot { it.isCompleted }
+                    val spacious = maxWidth >= 600.dp
+                    val rowGap = if (spacious) 12.dp else 10.dp
+                    val shortcutHeight = if (spacious) 88.dp else 68.dp
+                    val playerHeight = if (maxWidth >= 470.dp) shortcutHeight * 2 + rowGap else 140.dp
                     if (maxWidth >= 470.dp) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(rowGap)) {
                             MesaHomePlayer(state.snapshot.spotify, now, vm::onSpotifyControlRequested, vm::openSpotifyApp,
-                                { navigate(MesaDestination.PLAYER) }, Modifier.weight(1.4f).height(112.dp))
-                            Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                { navigate(MesaDestination.PLAYER) }, Modifier.weight(1.4f).height(playerHeight), spacious = spacious)
+                            Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(rowGap)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(rowGap)) {
                                     MesaShortcut("Redmine", "$open abertas · %.1fh/%.0fh".format(state.snapshot.redmineLoggedTodayHours, state.snapshot.redmineDailyHoursGoal),
-                                        Icons.Rounded.Assignment, Modifier.weight(1f), redmineLogo = true, hasUpdates = indicators.hasChanges(MesaIndicator.REDMINE)) {
+                                        Icons.Rounded.Assignment, Modifier.weight(1f), height = shortcutHeight, redmineLogo = true, hasUpdates = indicators.hasChanges(MesaIndicator.REDMINE)) {
                                         indicators.markViewed(MesaIndicator.REDMINE); onRedmine(null)
                                     }
                                     MesaShortcut(next?.title ?: "Agenda", next?.let { if (it.isAllDay) "Dia todo" else formatMesa(it.startTimeMs, "dd/MM · HH:mm") } ?: "Sem eventos",
-                                        Icons.Rounded.CalendarMonth, Modifier.weight(1f), dateBadge = calendarDate, hasUpdates = indicators.hasChanges(MesaIndicator.CALENDAR)) {
+                                        Icons.Rounded.CalendarMonth, Modifier.weight(1f), height = shortcutHeight, dateBadge = calendarDate, hasUpdates = indicators.hasChanges(MesaIndicator.CALENDAR)) {
                                         indicators.markViewed(MesaIndicator.CALENDAR)
                                         indicators.markViewed(MesaIndicator.REMINDERS)
                                         navigate(MesaDestination.AGENDA)
                                     }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(rowGap)) {
                                     MesaShortcut("Senha Mestre", password?.title ?: "Sem senha", Icons.Rounded.Key,
-                                        Modifier.weight(1f)) { onReminders() }
+                                        Modifier.weight(1f), height = shortcutHeight) { onReminders() }
                                     MesaShortcut("Lembretes", pending.firstOrNull()?.title ?: "Tudo concluído",
                                         if (pending.isEmpty()) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                                        Modifier.weight(1f), onAdd = vm::openQuickAddReminder, hasUpdates = indicators.hasChanges(MesaIndicator.REMINDERS)) {
+                                        Modifier.weight(1f), height = shortcutHeight, onAdd = vm::openQuickAddReminder, hasUpdates = indicators.hasChanges(MesaIndicator.REMINDERS)) {
                                         indicators.markViewed(MesaIndicator.CALENDAR)
                                         indicators.markViewed(MesaIndicator.REMINDERS)
                                         navigate(MesaDestination.AGENDA)
@@ -143,24 +148,24 @@ internal fun MesaDashboardContent(
                             }
                         }
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
                             MesaHomePlayer(state.snapshot.spotify, now, vm::onSpotifyControlRequested, vm::openSpotifyApp,
-                                { navigate(MesaDestination.PLAYER) }, Modifier.fillMaxWidth().height(112.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MesaShortcut("Redmine", "$open abertas", Icons.Rounded.Assignment, Modifier.weight(1f), redmineLogo = true, hasUpdates = indicators.hasChanges(MesaIndicator.REDMINE)) {
+                                { navigate(MesaDestination.PLAYER) }, Modifier.fillMaxWidth().height(playerHeight), spacious = false)
+                            Row(horizontalArrangement = Arrangement.spacedBy(rowGap)) {
+                                MesaShortcut("Redmine", "$open abertas", Icons.Rounded.Assignment, Modifier.weight(1f), height = shortcutHeight, redmineLogo = true, hasUpdates = indicators.hasChanges(MesaIndicator.REDMINE)) {
                                         indicators.markViewed(MesaIndicator.REDMINE); onRedmine(null)
                                     }
-                                MesaShortcut(next?.title ?: "Agenda", "Hoje", Icons.Rounded.CalendarMonth, Modifier.weight(1f), dateBadge = calendarDate, hasUpdates = indicators.hasChanges(MesaIndicator.CALENDAR)) {
+                                MesaShortcut(next?.title ?: "Agenda", "Hoje", Icons.Rounded.CalendarMonth, Modifier.weight(1f), height = shortcutHeight, dateBadge = calendarDate, hasUpdates = indicators.hasChanges(MesaIndicator.CALENDAR)) {
                                         indicators.markViewed(MesaIndicator.CALENDAR)
                                         indicators.markViewed(MesaIndicator.REMINDERS)
                                         navigate(MesaDestination.AGENDA)
                                     }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MesaShortcut("Senha Mestre", password?.title ?: "Sem senha", Icons.Rounded.Key, Modifier.weight(1f)) { onReminders() }
+                            Row(horizontalArrangement = Arrangement.spacedBy(rowGap)) {
+                                MesaShortcut("Senha Mestre", password?.title ?: "Sem senha", Icons.Rounded.Key, Modifier.weight(1f), height = shortcutHeight) { onReminders() }
                                 MesaShortcut("Lembretes", pending.firstOrNull()?.title ?: "Tudo concluído",
                                         if (pending.isEmpty()) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
-                                    Modifier.weight(1f), onAdd = vm::openQuickAddReminder, hasUpdates = indicators.hasChanges(MesaIndicator.REMINDERS)) {
+                                    Modifier.weight(1f), height = shortcutHeight, onAdd = vm::openQuickAddReminder, hasUpdates = indicators.hasChanges(MesaIndicator.REMINDERS)) {
                                         indicators.markViewed(MesaIndicator.CALENDAR)
                                         indicators.markViewed(MesaIndicator.REMINDERS)
                                         navigate(MesaDestination.AGENDA)
@@ -191,26 +196,30 @@ internal fun MesaStatus(now: Long, battery: Int, online: Boolean, showTime: Bool
 
 @Composable
 private fun MesaShortcut(title: String, subtitle: String, icon: ImageVector, modifier: Modifier,
+                         height: Dp = 68.dp,
                          onAdd: (() -> Unit)? = null, redmineLogo: Boolean = false, dateBadge: LocalDate? = null,
                          hasUpdates: Boolean = false, onClick: () -> Unit) {
     val accent = MesaColors.Green
-    Row(modifier.height(52.dp).drawWithContent {
+    val spacious = height >= 76.dp
+    Row(modifier.height(height).drawWithContent {
         drawContent()
         if (hasUpdates) drawCircle(accent, radius = 4.dp.toPx(),
             center = Offset(size.width - 9.dp.toPx(), 9.dp.toPx()))
     }.clip(RoundedCornerShape(15.dp)).background(MesaColors.Panel)
-        .border(1.dp, MesaColors.Border, RoundedCornerShape(15.dp)).clickable(onClick = onClick).padding(9.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(MesaColors.Track)
-            .border(0.6.dp, MesaColors.Border, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+        .border(1.dp, MesaColors.Border, RoundedCornerShape(15.dp)).clickable(onClick = onClick)
+        .padding(horizontal = if (spacious) 14.dp else 10.dp, vertical = if (spacious) 12.dp else 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (spacious) 12.dp else 9.dp)) {
+        val badgeCorner = RoundedCornerShape(if (spacious) 11.dp else 9.dp)
+        Box(Modifier.size(if (spacious) 42.dp else 34.dp).clip(badgeCorner).background(MesaColors.Track)
+            .border(0.6.dp, MesaColors.Border, badgeCorner), contentAlignment = Alignment.Center) {
             when {
-                redmineLogo -> Icon(painterResource(R.drawable.ic_redmine_logo), "Redmine", Modifier.size(20.dp), tint = Color.Unspecified)
+                redmineLogo -> Icon(painterResource(R.drawable.ic_redmine_logo), "Redmine", Modifier.size(if (spacious) 26.dp else 21.dp), tint = Color.Unspecified)
                 dateBadge != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     MesaText(dateBadge.format(java.time.format.DateTimeFormatter.ofPattern("EEE", Locale.forLanguageTag("pt-BR")))
-                        .trimEnd('.').uppercase(Locale.forLanguageTag("pt-BR")), 8, MesaColors.Amber, true)
-                    MesaText(dateBadge.dayOfMonth.toString(), 13, MesaColors.Text, true)
+                        .trimEnd('.').uppercase(Locale.forLanguageTag("pt-BR")), if (spacious) 9 else 8, MesaColors.Amber, true)
+                    MesaText(dateBadge.dayOfMonth.toString(), if (spacious) 16 else 13, MesaColors.Text, true)
                 }
-                else -> Icon(icon, null, Modifier.size(17.dp), tint = when (icon) {
+                else -> Icon(icon, null, Modifier.size(if (spacious) 22.dp else 18.dp), tint = when (icon) {
                     Icons.Rounded.Key -> MesaColors.Amber
                     Icons.Rounded.CheckCircle -> MesaColors.Success
                     Icons.Rounded.WarningAmber -> MesaColors.Amber
@@ -218,13 +227,13 @@ private fun MesaShortcut(title: String, subtitle: String, icon: ImageVector, mod
                 })
             }
         }
-        Column(Modifier.weight(1f)) {
-            MesaText(title, 14, bold = true)
-            MesaText(subtitle, 11, MesaColors.Muted)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            MesaText(title, if (spacious) 15 else 14, bold = true)
+            MesaText(subtitle, if (spacious) 12 else 11, MesaColors.Muted)
         }
         if (onAdd != null) {
-            Icon(Icons.Rounded.Add, "Novo lembrete", Modifier.size(24.dp).clip(CircleShape)
-                .background(MesaColors.Track).clickable(onClick = onAdd).padding(4.dp), tint = MesaColors.Text)
+            Icon(Icons.Rounded.Add, "Novo lembrete", Modifier.size(if (spacious) 30.dp else 26.dp).clip(CircleShape)
+                .background(MesaColors.Track).clickable(onClick = onAdd).padding(if (spacious) 6.dp else 5.dp), tint = MesaColors.Text)
         }
     }
 }
@@ -232,7 +241,8 @@ private fun MesaShortcut(title: String, subtitle: String, icon: ImageVector, mod
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MesaHomePlayer(playback: SpotifyPlayback?, now: Long, control: (String) -> Unit,
-                           openSpotify: () -> Unit, openPlayer: () -> Unit, modifier: Modifier) {
+                           openSpotify: () -> Unit, openPlayer: () -> Unit, modifier: Modifier,
+                           spacious: Boolean = false) {
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
     val latestControl by rememberUpdatedState(control)
     var progressNow by remember(playback?.syncedAt, playback?.isPlaying) { mutableLongStateOf(now) }
@@ -245,6 +255,8 @@ private fun MesaHomePlayer(playback: SpotifyPlayback?, now: Long, control: (Stri
         }
     }
     val toggle = { control(if (playback?.isPlaying == true) "pausar" else "tocar") }
+    val controlBtnSize = if (spacious) 36.dp else 32.dp
+    val controlIconSize = if (spacious) 20.dp else 18.dp
     Column(modifier.clip(RoundedCornerShape(15.dp)).background(MesaColors.Panel)
         .border(1.dp, MesaColors.Border, RoundedCornerShape(15.dp))
         .combinedClickable(onClick = toggle, onLongClick = openSpotify)
@@ -258,22 +270,22 @@ private fun MesaHomePlayer(playback: SpotifyPlayback?, now: Long, control: (Stri
                     else if (distance < -threshold) latestControl("próxima faixa")
                 },
             )
-        }.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        }.padding(if (spacious) 16.dp else 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MesaArtwork(playback, Modifier.size(52.dp).combinedClickable(onClick = openPlayer, onLongClick = openSpotify))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                MesaText(playback?.trackName ?: "Sem reprodução", 14, bold = true)
-                MesaText(playback?.artistName ?: "Spotify", 12, MesaColors.Muted)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MesaControl(Icons.Rounded.SkipPrevious, "Faixa anterior") { control("faixa anterior") }
+            horizontalArrangement = Arrangement.spacedBy(if (spacious) 14.dp else 10.dp)) {
+            MesaArtwork(playback, Modifier.size(if (spacious) 88.dp else 64.dp).combinedClickable(onClick = openPlayer, onLongClick = openSpotify))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (spacious) 6.dp else 4.dp)) {
+                MesaText(playback?.trackName ?: "Sem reprodução", if (spacious) 16 else 14, bold = true)
+                MesaText(playback?.artistName ?: "Spotify", if (spacious) 13 else 12, MesaColors.Muted)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (spacious) 10.dp else 8.dp)) {
+                    MesaControl(Icons.Rounded.SkipPrevious, "Faixa anterior", buttonSize = controlBtnSize, iconSize = controlIconSize) { control("faixa anterior") }
                     MesaControl(if (playback?.isPlaying == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (playback?.isPlaying == true) "Pausar" else "Tocar", primary = true, onClick = toggle)
-                    MesaControl(Icons.Rounded.SkipNext, "Próxima faixa") { control("próxima faixa") }
+                        if (playback?.isPlaying == true) "Pausar" else "Tocar", primary = true, buttonSize = controlBtnSize, iconSize = controlIconSize, onClick = toggle)
+                    MesaControl(Icons.Rounded.SkipNext, "Próxima faixa", buttonSize = controlBtnSize, iconSize = controlIconSize) { control("próxima faixa") }
                 }
             }
         }
-        MesaProgress(playback, progressNow)
+        MesaProgress(playback, progressNow, barHeight = if (spacious) 6.dp else 5.dp)
     }
 }
 
@@ -299,20 +311,21 @@ private fun MesaControls(playback: SpotifyPlayback?, control: (String) -> Unit) 
 }
 
 @Composable
-private fun MesaControl(icon: ImageVector, label: String, primary: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.padding(horizontal = 3.dp).size(30.dp).clip(CircleShape)
+private fun MesaControl(icon: ImageVector, label: String, primary: Boolean = false,
+                        buttonSize: Dp = 30.dp, iconSize: Dp = 17.dp, onClick: () -> Unit) {
+    Box(Modifier.padding(horizontal = 3.dp).size(buttonSize).clip(CircleShape)
         .background(if (primary) MesaColors.Green else Color.Transparent).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(17.dp), tint = if (primary) MesaColors.OnGreen else MesaColors.Text)
+        Icon(icon, label, Modifier.size(iconSize), tint = if (primary) MesaColors.OnGreen else MesaColors.Text)
     }
 }
 
 @Composable
-private fun MesaProgress(playback: SpotifyPlayback?, now: Long) {
+private fun MesaProgress(playback: SpotifyPlayback?, now: Long, barHeight: Dp = 5.dp) {
     val duration = playback?.durationMs?.coerceAtLeast(1) ?: 1
     val elapsed = if (playback == null) 0 else (playback.progressMs +
         if (playback.isPlaying) (now - playback.syncedAt).coerceAtLeast(0) else 0).coerceIn(0, duration)
-    Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(MesaColors.Track)) {
+    Box(Modifier.fillMaxWidth().height(barHeight).clip(CircleShape).background(MesaColors.Track)) {
         Box(Modifier.fillMaxWidth((elapsed.toFloat() / duration).coerceIn(0f, 1f)).fillMaxHeight()
             .background(MesaColors.Green, CircleShape))
     }

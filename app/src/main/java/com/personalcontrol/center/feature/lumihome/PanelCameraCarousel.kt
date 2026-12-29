@@ -17,9 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -37,26 +39,43 @@ internal data class PanelCameraSource(
 
 /** Mantém os cliques internos e reconhece apenas deslocamentos horizontais. */
 @Composable
-internal fun Modifier.panelSwipe(previous: () -> Unit, next: () -> Unit): Modifier {
+internal fun Modifier.panelSwipe(
+    previous: () -> Unit,
+    next: () -> Unit,
+    canSwitch: Boolean = true,
+): Modifier {
     val prev by rememberUpdatedState(previous)
     val following by rememberUpdatedState(next)
-    val threshold = with(LocalDensity.current) { 40.dp.toPx() }
+    val enabled by rememberUpdatedState(canSwitch)
+    val haptic = LocalHapticFeedback.current
+    val threshold = with(LocalDensity.current) { 36.dp.toPx() }
     // Sem setas na tela, o leitor de tela oferece as mesmas ações.
     return semantics {
-        customActions = listOf(
-            CustomAccessibilityAction("Anterior") { prev(); true },
-            CustomAccessibilityAction("Próximo") { following(); true },
-        )
+        if (canSwitch) {
+            customActions = listOf(
+                CustomAccessibilityAction("Anterior") { prev(); true },
+                CustomAccessibilityAction("Próximo") { following(); true },
+            )
+        }
     }.pointerInput(threshold) {
         var distance = 0f
         detectHorizontalDragGestures(
             onDragStart = { distance = 0f },
             onDragCancel = { distance = 0f },
             onDragEnd = {
-                if (distance >= threshold) prev() else if (distance <= -threshold) following()
+                if (enabled && distance >= threshold) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    prev()
+                } else if (enabled && distance <= -threshold) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    following()
+                }
                 distance = 0f
             },
-            onHorizontalDrag = { _, amount -> distance += amount },
+            onHorizontalDrag = { change, amount ->
+                change.consume()
+                distance += amount
+            },
         )
     }
 }
@@ -91,8 +110,17 @@ internal fun PanelCameraCarousel(cameras: List<PanelCameraSource>, vm: LumiHomeV
     LaunchedEffect(videoFailed) {
         if (videoFailed) { delay(15_000); attempt++; videoFailed = false }
     }
-    Box(modifier.panelCard(CardStyle().background).panelSwipe({ move(-1) }, { move(1) }).clickable(onClick = open),
-        contentAlignment = Alignment.Center) {
+    Box(
+        modifier
+            .panelCard(CardStyle().background)
+            .clickable(onClick = open)
+            .panelSwipe(
+                previous = { move(-1) },
+                next = { move(1) },
+                canSwitch = cameras.size > 1,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
         if (shot != null) Image(shot!!, camera?.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else if (camera?.tapo == null) Icon(Icons.Rounded.VideocamOff, null, Modifier.size(25.dp), tint = Color.White.copy(alpha = .7f))
         val tapo = camera?.tapo
@@ -104,8 +132,18 @@ internal fun PanelCameraCarousel(cameras: List<PanelCameraSource>, vm: LumiHomeV
         LumiLabel(camera?.name ?: "Câmeras", 11, Color.White, modifier = Modifier.align(Alignment.BottomStart)
             .padding(6.dp).background(Color.Black.copy(alpha = .55f)).padding(3.dp))
         if (cameras.size > 1) {
-            PageDots(index, cameras.size, Color.White, Modifier.align(Alignment.TopEnd).padding(8.dp)
-                .clip(CircleShape).background(Color.Black.copy(alpha = .45f)).padding(horizontal = 6.dp, vertical = 4.dp))
+            PageDots(
+                index,
+                cameras.size,
+                Color.White,
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = .45f))
+                    .clickable { move(1) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
         }
     }
 }

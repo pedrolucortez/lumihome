@@ -151,19 +151,23 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
             }
             Column(
                 Modifier.fillMaxWidth().weight(1f).then(
-                    if (section == "agenda" || section == "casa") Modifier else Modifier.verticalScroll(rememberScrollState())
+                    if (section == "agenda" || section == "casa" || section == "cameras") Modifier else Modifier.verticalScroll(rememberScrollState())
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
             when (section) {
                 "casa" -> {
                     val room = module.substringAfter(':', "")
-                    val entities = remember(connection.entities, room, homeConfig) {
-                        (if (room.isNotBlank()) roomEntities(connection.entities, room, homeConfig)
-                        else connection.entities.filter { it.domain in houseDomains }).sortedBy { it.name }
+                    val entities = remember(connection.entities) {
+                        connection.entities.filter { it.domain in houseDomains }.sortedBy { it.name }
                     }
                     if (entities.isEmpty()) ConnectionHint(connection) { onModule("config:conexoes") }
-                    LumiDeviceGrid(entities, viewModel)
+                    LumiDeviceGrid(
+                        entities = entities,
+                        vm = viewModel,
+                        config = homeConfig,
+                        initialRoom = room.takeIf { it.isNotBlank() },
+                    )
                 }
                 "automacoes" -> {
                     val automations = connection.entities.filter { it.domain == "automation" }.sortedBy { it.name }
@@ -186,17 +190,66 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                     }
                 }
                 "cameras" -> {
-                    TapoCameras(viewModel)
                     val cameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
-                    if (cameras.isEmpty()) {
-                        LumiLabel("Para exibir câmeras adicionais do Home Assistant, configure a conexão em Configurações → Conexões.", 12, Color.White)
-                    } else {
-                        cameras.chunked(2).forEachIndexed { row, pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                pair.forEachIndexed { col, camera ->
-                                    key(camera.id) { CameraCard(camera, row * 2 + col, viewModel, Modifier.weight(1f)) }
+                    val haRows = cameras.chunked(2)
+                    val totalRows = 1 + haRows.size
+                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                        when {
+                            cameras.isEmpty() -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TapoCameras(viewModel, Modifier.fillMaxWidth().weight(1f))
+                                    LumiLabel(
+                                        "Para exibir câmeras adicionais do Home Assistant, configure a conexão em Configurações → Conexões.",
+                                        12,
+                                        Color.White.copy(alpha = 0.78f),
+                                    )
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                            totalRows <= 2 -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TapoCameras(viewModel, Modifier.fillMaxWidth().weight(1f))
+                                    haRows.forEachIndexed { row, pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            pair.forEachIndexed { col, camera ->
+                                                key(camera.id) {
+                                                    CameraCard(camera, row * 2 + col, viewModel, Modifier.weight(1f).fillMaxHeight())
+                                                }
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                            else -> {
+                                val rowHeight = ((maxHeight - 8.dp) / 2f).coerceAtLeast(220.dp)
+                                Column(
+                                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TapoCameras(viewModel, Modifier.fillMaxWidth().height(rowHeight))
+                                    haRows.forEachIndexed { row, pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().height(rowHeight),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            pair.forEachIndexed { col, camera ->
+                                                key(camera.id) {
+                                                    CameraCard(camera, row * 2 + col, viewModel, Modifier.weight(1f).fillMaxHeight())
+                                                }
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -285,8 +338,9 @@ private fun CameraCard(entity: HomeEntity, index: Int, vm: LumiHomeViewModel, mo
                 LivePlayer(
                     key = stream,
                     source = { hlsSource(stream) },
-                    modifier = Modifier.fillMaxWidth().wrapContentHeight(unbounded = true),
+                    modifier = Modifier.fillMaxSize(),
                     muted = true,
+                    centerCrop = true,
                     onPlaying = { playing = true },
                     onError = { playing = false; failed = true },
                 )
@@ -302,7 +356,7 @@ private fun CameraCard(entity: HomeEntity, index: Int, vm: LumiHomeViewModel, mo
 internal fun CameraTile(name: String, index: Int, bitmap: androidx.compose.ui.graphics.ImageBitmap?,
                        modifier: Modifier, status: String? = null, video: (@Composable () -> Unit)? = null,
                        onClick: (() -> Unit)?) {
-    Box(modifier.height(160.dp).clip(RoundedCornerShape(20.dp)).background(LumiCard)
+    Box(modifier.heightIn(min = 160.dp).clip(RoundedCornerShape(20.dp)).background(LumiCard)
         .border(1.dp, LumiBorder, RoundedCornerShape(20.dp))
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         if (bitmap != null) Image(bitmap, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

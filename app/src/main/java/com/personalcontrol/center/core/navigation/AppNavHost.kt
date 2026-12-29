@@ -4,7 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.navigation.NavBackStackEntry
 import androidx.compose.animation.core.animateFloatAsState
@@ -33,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalcontrol.center.feature.lumihome.LumiHomeViewModel
 import com.personalcontrol.center.feature.lumihome.LumiCenterPanel
 import com.personalcontrol.center.feature.lumihome.LumiHomeScreen
+import com.personalcontrol.center.feature.lumihome.LumiPrimaryPagerScreen
 import com.personalcontrol.center.feature.lumihome.LumiStyledScreen
 import com.personalcontrol.center.feature.lumihome.LumiModuleScreen
 import com.personalcontrol.center.feature.lumihome.MuseScreenCardOverlay
@@ -60,6 +64,8 @@ fun AppNavHost(
     modifier: Modifier = Modifier,
 ) {
     val lumi: LumiHomeViewModel = hiltViewModel()
+    var primaryPage by rememberSaveable { mutableIntStateOf(0) }
+    var primaryPageNonce by rememberSaveable { mutableIntStateOf(0) }
     val animations = LocalAnimationsEnabled.current && !LocalReducedMotion.current
     val currentEntry by navController.currentBackStackEntryAsState()
     val lastEntry = remember { arrayOfNulls<NavBackStackEntry>(1) }
@@ -75,34 +81,40 @@ fun AppNavHost(
         animationSpec = tween(if (animations) 420 else 150, easing = LumiSpringCurve),
         label = "Lumi wallpaper visibility",
     )
-    fun goHome() {
-        navController.navigate(AppDestination.LumiHome) {
-            popUpTo<AppDestination.LumiPanel> { inclusive = false }
-            launchSingleTop = true
-        }
-    }
-    fun goPanel() {
+    fun goPrimaryTab(page: Int) {
+        primaryPage = page.coerceIn(0, 3)
+        primaryPageNonce += 1
         if (navController.currentDestination?.hasRoute<AppDestination.LumiPanel>() == true) return
         if (!navController.popBackStack<AppDestination.LumiPanel>(inclusive = false)) {
             navController.navigate(AppDestination.LumiPanel) { launchSingleTop = true }
         }
     }
+    fun goHome() = goPrimaryTab(1)
+    fun goPanel() = goPrimaryTab(0)
     LaunchedEffect(homeIntentNonce) {
         if (homeIntentNonce > 0) goPanel()
     }
     fun goModule(module: String) {
-        if (module == "painel") {
-            goPanel()
-            return
+        when (module) {
+            "painel" -> { goPrimaryTab(0); return }
+            "timer" -> { goPrimaryTab(2); return }
+            "musica" -> { goPrimaryTab(3); return }
+            "trabalho" -> {
+                navController.navigate(AppDestination.Dashboard) { launchSingleTop = true }
+                return
+            }
+            "redmine" -> {
+                navController.navigate(AppDestination.Dashboard) { launchSingleTop = true }
+                navController.navigate(AppDestination.Redmine(null)) { launchSingleTop = true }
+                return
+            }
         }
-        val primary = module in setOf("timer", "musica")
         val current = navController.currentBackStackEntry?.let {
             runCatching { it.toRoute<AppDestination.LumiModule>().module }.getOrNull()
         }
         val houseSections = setOf("casa", "automacoes", "cameras", "rotinas")
         navController.navigate(AppDestination.LumiModule(module)) {
-            if (primary) popUpTo<AppDestination.LumiPanel> { inclusive = false }
-            else if (current?.substringBefore(':') in houseSections && module.substringBefore(':') in houseSections) {
+            if (current?.substringBefore(':') in houseSections && module.substringBefore(':') in houseSections) {
                 navController.currentDestination?.id?.let { id -> popUpTo(id) { inclusive = true } }
             }
             launchSingleTop = true
@@ -151,7 +163,16 @@ fun AppNavHost(
         composable<AppDestination.LumiPanel> {
             BackHandler(enabled = true) { /* Mantém o painel aberto como tela inicial. */ }
             LumiMotionLayer(depth = depthMotion, motion = animations) {
-                LumiStyledScreen(lumi) { LumiCenterPanel(lumi, onModule = ::goModule, onHome = ::goHome) }
+                LumiStyledScreen(lumi) {
+                    LumiPrimaryPagerScreen(
+                        vm = lumi,
+                        targetPage = primaryPage,
+                        pageRequestNonce = primaryPageNonce,
+                        onPageSettled = { primaryPage = it },
+                        onModule = ::goModule,
+                        onWork = { navController.navigate(AppDestination.Dashboard) { launchSingleTop = true } },
+                    )
+                }
             }
         }
         composable<AppDestination.LumiHome> {

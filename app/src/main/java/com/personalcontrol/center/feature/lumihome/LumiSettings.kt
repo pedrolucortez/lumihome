@@ -15,14 +15,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -60,6 +65,7 @@ internal enum class SettingsSection(
     val id: String, val group: String, val title: String, val detail: String, val icon: ImageVector,
 ) {
     CARDS("cards", "Painel", "Cor dos cards", "Cor e opacidade dos cards e botões em todas as telas.", Icons.Rounded.Palette),
+    PROFILE("perfil", "Painel", "Perfil e cabeçalho", "Foto de perfil e título exibidos no cabeçalho.", Icons.Rounded.AccountCircle),
     WIDGETS("widgets", "Painel", "Widgets", "O que aparece nos quatro cards de baixo do Painel.", Icons.Rounded.Dashboard),
     WALLPAPER("fundo", "Painel", "Papel de parede", "Fundo de todas as telas do Lumi Home.", Icons.Rounded.Wallpaper),
     SCREEN("tela", "Aparelho", "Tela e brilho", "Brilho, energia e animações.", Icons.Rounded.BrightnessMedium),
@@ -86,16 +92,19 @@ internal fun LumiSettings(
 ) {
     var section by rememberSaveable(initial) { mutableStateOf(SettingsSection.from(initial)) }
     BoxWithConstraints(modifier) {
-        if (maxWidth >= 560.dp) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.width(188.dp).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(LumiSurface)
-                .border(1.dp, LumiBorder, RoundedCornerShape(20.dp)).verticalScroll(rememberScrollState()).padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SettingsSection.entries.groupBy { it.group }.forEach { (group, items) ->
-                    LumiLabel(group, 11, LumiMuted, modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp))
-                    items.forEach { SectionRow(it, it == section) { section = it } }
+        if (maxWidth >= 560.dp) {
+            val sidebarWidth = (maxWidth * 0.27f).coerceIn(240.dp, 290.dp)
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.width(sidebarWidth).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(LumiSurface)
+                    .border(1.dp, LumiBorder, RoundedCornerShape(20.dp)).verticalScroll(rememberScrollState()).padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsSection.entries.groupBy { it.group }.forEach { (group, items) ->
+                        LumiLabel(group, 11, LumiMuted, modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp))
+                        items.forEach { SectionRow(it, it == section) { section = it } }
+                    }
                 }
+                SectionContent(section, vm, onAppSettings, Modifier.weight(1f).fillMaxHeight(), onOpenModule)
             }
-            SectionContent(section, vm, onAppSettings, Modifier.weight(1f).fillMaxHeight(), onOpenModule)
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SettingsSection.entries.forEach { LumiChip(it.title, it == section, it.icon) { section = it } }
@@ -135,6 +144,7 @@ private fun SectionContent(
                 LumiLabel(section.detail, 12, LumiMuted, modifier = Modifier.weight(1f, fill = false))
             }
             when (section) {
+                SettingsSection.PROFILE -> ProfileSettingsPanel(vm)
                 SettingsSection.CARDS -> PanelCardSettings(vm)
                 SettingsSection.WIDGETS -> { LiveHome(vm); PanelWidgetSettings(vm) }
                 SettingsSection.WALLPAPER -> PanelWallpaperSettings(vm)
@@ -258,18 +268,94 @@ private fun LauncherSettingsPanel() {
 }
 
 @Composable
+private fun ProfileSettingsPanel(vm: LumiHomeViewModel) {
+    val profilePhoto by vm.profilePhoto.collectAsStateWithLifecycle()
+    val config by vm.config.collectAsStateWithLifecycle()
+    var titleInput by rememberSaveable(config.homeTitle) { mutableStateOf(config.homeTitle) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.setProfilePhoto(uri)
+    }
+
+    LumiPanel {
+        LumiLabel("Foto de perfil", 16, bold = true)
+        LumiLabel("Exibida no canto direito do cabeçalho. Ao tocar na foto, as configurações são abertas.", 12, LumiMuted)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(LumiCard)
+                    .border(1.dp, LumiBorder, androidx.compose.foundation.shape.CircleShape)
+                    .clickable { photoPicker.launch("image/*") },
+                contentAlignment = Alignment.Center,
+            ) {
+                val photo = profilePhoto
+                if (photo != null) {
+                    Image(
+                        bitmap = photo,
+                        contentDescription = "Foto de perfil",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Icon(Icons.Rounded.Person, "Sem foto de perfil", Modifier.size(36.dp), tint = LumiMuted)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LumiChip("Escolher foto", selected = true, icon = Icons.Rounded.Photo) {
+                    photoPicker.launch("image/*")
+                }
+                if (profilePhoto != null) {
+                    LumiChip("Remover foto", icon = Icons.Rounded.Delete) {
+                        vm.clearProfilePhoto()
+                    }
+                }
+            }
+        }
+    }
+
+    LumiPanel {
+        LumiLabel("Título do cabeçalho", 16, bold = true)
+        OutlinedTextField(
+            value = titleInput,
+            onValueChange = { titleInput = it },
+            label = { Text("Nome exibido (ex.: Minha Casa)") },
+            singleLine = true,
+            colors = lumiFieldColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        LumiChip("Salvar título", selected = true, icon = Icons.Rounded.Check) {
+            val clean = titleInput.trim().ifBlank { "Minha Casa" }
+            vm.updateConfig { it.copy(homeTitle = clean) }
+            vm.notify("Título atualizado")
+        }
+    }
+}
+
+@Composable
 private fun BackupSettingsPanel(vm: LumiHomeViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var exportPassword by remember { mutableStateOf("") }
-    var exportConfirm by remember { mutableStateOf("") }
+    var exportPassword by rememberSaveable { mutableStateOf("") }
+    var exportConfirm by rememberSaveable { mutableStateOf("") }
+    var exportPasswordVisible by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var exportIsError by remember { mutableStateOf(false) }
 
-    var importPassword by remember { mutableStateOf("") }
+    var importPassword by rememberSaveable { mutableStateOf("") }
+    var importPasswordVisible by remember { mutableStateOf(false) }
     var importStatus by remember { mutableStateOf<String?>(null) }
     var importIsError by remember { mutableStateOf(false) }
+
+    val passwordKeyboard = KeyboardOptions(
+        keyboardType = KeyboardType.Password,
+        autoCorrectEnabled = false,
+        capitalization = KeyboardCapitalization.None,
+    )
 
     var busy by remember { mutableStateOf(false) }
 
@@ -314,11 +400,12 @@ private fun BackupSettingsPanel(vm: LumiHomeViewModel) {
         importStatus = "Restaurando backup…"
         importIsError = false
         scope.launch {
+            var readSize = -1
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     val input = context.contentResolver.openInputStream(uri)
                         ?: error("Não foi possível ler o arquivo selecionado.")
-                    input.use { it.readBytes() }
+                    input.use { it.readBytes() }.also { readSize = it.size }
                 }
             }.mapCatching { bytes ->
                 vm.importBackup(bytes, pwd).getOrThrow()
@@ -332,6 +419,7 @@ private fun BackupSettingsPanel(vm: LumiHomeViewModel) {
                     "${summary.remindersCount} lembretes."
                 vm.notify("Backup restaurado com sucesso")
             }.onFailure { err ->
+                android.util.Log.w("AppBackup", "Falha ao importar ($readSize bytes): ${err.message}")
                 importIsError = true
                 importStatus = err.message ?: "Falha ao importar backup."
             }
@@ -351,7 +439,17 @@ private fun BackupSettingsPanel(vm: LumiHomeViewModel) {
             value = exportPassword,
             onValueChange = { exportPassword = it; exportStatus = null },
             label = { Text("Senha do backup (mín. 4 caracteres)") },
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (exportPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = passwordKeyboard,
+            trailingIcon = {
+                IconButton(onClick = { exportPasswordVisible = !exportPasswordVisible }) {
+                    Icon(
+                        if (exportPasswordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (exportPasswordVisible) "Ocultar senha" else "Mostrar senha",
+                        tint = LumiMuted,
+                    )
+                }
+            },
             singleLine = true,
             colors = lumiFieldColors(),
             modifier = Modifier.fillMaxWidth(),
@@ -360,7 +458,8 @@ private fun BackupSettingsPanel(vm: LumiHomeViewModel) {
             value = exportConfirm,
             onValueChange = { exportConfirm = it; exportStatus = null },
             label = { Text("Confirmar senha") },
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (exportPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = passwordKeyboard,
             singleLine = true,
             colors = lumiFieldColors(),
             modifier = Modifier.fillMaxWidth(),
@@ -399,7 +498,17 @@ private fun BackupSettingsPanel(vm: LumiHomeViewModel) {
             value = importPassword,
             onValueChange = { importPassword = it; importStatus = null },
             label = { Text("Senha do backup") },
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (importPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = passwordKeyboard,
+            trailingIcon = {
+                IconButton(onClick = { importPasswordVisible = !importPasswordVisible }) {
+                    Icon(
+                        if (importPasswordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (importPasswordVisible) "Ocultar senha" else "Mostrar senha",
+                        tint = LumiMuted,
+                    )
+                }
+            },
             singleLine = true,
             colors = lumiFieldColors(),
             modifier = Modifier.fillMaxWidth(),
@@ -428,6 +537,11 @@ private fun RestSettings(settings: SettingsViewModel = hiltViewModel()) {
         ChoiceRow(IdleTimeout.entries, prefs.idleTimeout, { it.label }) { settings.setIdleTimeout(it) }
         LumiLabel("Mostrar", 16, bold = true)
         ChoiceRow(RestDisplayMode.entries, prefs.restDisplayMode, { it.label }) { settings.setRestDisplayMode(it) }
+        SwitchRow(
+            "Exibir letra da música",
+            "Mostra a letra sincronizada do Spotify na tela Música do modo descanso.",
+            prefs.restMusicLyricsEnabled,
+        ) { settings.setRestMusicLyricsEnabled(it) }
         LumiLabel("Tamanho da hora no descanso", 16, bold = true)
         ChoiceRow(com.personalcontrol.center.core.datastore.RestTimeSize.entries, prefs.restTimeSize, { it.label }) { settings.setRestTimeSize(it) }
         LumiChip("Testar agora", icon = Icons.Rounded.PlayArrow) { settings.triggerIdleStandbyTest() }

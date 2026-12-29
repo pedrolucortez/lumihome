@@ -205,6 +205,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setIdleTimeout(timeout) }
     fun setRestDisplayMode(mode: com.personalcontrol.center.core.datastore.RestDisplayMode) =
         viewModelScope.launch { preferencesDataStore.setRestDisplayMode(mode) }
+    fun setRestMusicLyricsEnabled(enabled: Boolean) =
+        viewModelScope.launch { preferencesDataStore.setRestMusicLyricsEnabled(enabled) }
     fun setRestTimeSize(size: com.personalcontrol.center.core.datastore.RestTimeSize) =
         viewModelScope.launch { preferencesDataStore.setRestTimeSize(size) }
     fun setRestRandomEnabled(enabled: Boolean) =

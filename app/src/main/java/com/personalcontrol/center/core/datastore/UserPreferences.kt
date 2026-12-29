@@ -49,7 +49,8 @@ enum class IdleTimeout(val label: String, val durationMs: Long) {
 }
 
 enum class RestDisplayMode(val label: String) {
-    BACKGROUND("Descanso"),
+    BACKGROUND("Padrão"),
+    MUSIC("Música"),
     CLOCK("Relógio"),
 }
 
@@ -150,6 +151,7 @@ data class UserPreferences(
     val restChangeInterval: RestChangeInterval = RestChangeInterval.FIVE_MINUTES,
     val restRandomBackgrounds: Set<RestBackground> = RestBackground.entries.toSet(),
     val restDisplayMode: RestDisplayMode = RestDisplayMode.BACKGROUND,
+    val restMusicLyricsEnabled: Boolean = true,
     val restTimeSize: RestTimeSize = RestTimeSize.LARGE,
     val idleTimeout: IdleTimeout = IdleTimeout.ONE_HOUR,
     val ecoModeEnabled: Boolean = false,
