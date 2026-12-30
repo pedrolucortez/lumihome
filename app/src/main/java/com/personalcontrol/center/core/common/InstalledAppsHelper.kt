@@ -24,8 +24,18 @@ object InstalledAppsHelper {
     const val MAX_GROUP_APPS = 4
     private const val GROUP_SEPARATOR = ","
     private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val labelCache = ConcurrentHashMap<String, String>()
+    @Volatile private var cachedApps: List<InstalledAppInfo>? = null
 
-    fun loadLaunchableApps(context: Context): List<InstalledAppInfo> {
+    fun getCachedLaunchableApps(): List<InstalledAppInfo>? = cachedApps
+
+    fun loadLaunchableApps(context: Context, forceRefresh: Boolean = false): List<InstalledAppInfo> {
+        if (!forceRefresh) {
+            cachedApps?.let { return it }
+        } else {
+            iconCache.clear()
+            labelCache.clear()
+        }
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val activities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -35,7 +45,7 @@ object InstalledAppsHelper {
             pm.queryIntentActivities(intent, 0)
         }
         val selfPkg = context.packageName
-        return activities
+        val loaded = activities
             .mapNotNull { resolveInfo ->
                 val pkg = resolveInfo.activityInfo?.packageName?.takeIf { it.isNotBlank() && it != selfPkg }
                     ?: return@mapNotNull null
@@ -43,14 +53,25 @@ object InstalledAppsHelper {
                     .getOrNull()
                     ?.takeIf { it.isNotBlank() }
                     ?: pkg.substringAfterLast('.')
+                labelCache[pkg] = label
                 InstalledAppInfo(packageName = pkg, label = label)
             }
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
+        cachedApps = loaded
+        return loaded
+    }
+
+    fun warmUpCache(context: Context) {
+        val apps = loadLaunchableApps(context, forceRefresh = false)
+        apps.take(40).forEach { app ->
+            loadAppIcon(context, app.packageName)
+        }
     }
 
     fun loadAppLabel(context: Context, packageName: String): String? {
         if (packageName.isBlank()) return null
+        labelCache[packageName]?.let { return it }
         val pm = context.packageManager
         return runCatching {
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -60,7 +81,9 @@ object InstalledAppsHelper {
                 pm.getApplicationInfo(packageName, 0)
             }
             pm.getApplicationLabel(info).toString().trim().takeIf { it.isNotBlank() }
-        }.getOrNull()
+        }.getOrNull()?.also { label ->
+            labelCache[packageName] = label
+        }
     }
 
     fun cachedIcon(packageName: String): ImageBitmap? = iconCache[packageName]

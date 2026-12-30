@@ -1,24 +1,54 @@
 package com.personalcontrol.center.core.design
 
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioManager
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import com.personalcontrol.center.core.common.rememberMediaVolumeController
+import androidx.compose.foundation.layout.widthIn
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import androidx.core.content.ContextCompat
+import android.os.Build
+import android.util.Base64
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +73,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -53,11 +84,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,6 +102,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -76,13 +113,21 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
+import com.personalcontrol.center.R
 import com.personalcontrol.center.core.common.TimeFormatters
+import com.personalcontrol.center.core.common.VoiceCapture
+import com.personalcontrol.center.core.common.VoicePhase
 import com.personalcontrol.center.core.datastore.RestBackground
 import com.personalcontrol.center.core.datastore.RestDisplayMode
 import com.personalcontrol.center.core.datastore.RestTimeSize
 import com.personalcontrol.center.domain.model.CalendarEvent
 import com.personalcontrol.center.domain.model.SpotifyPlayback
+import com.personalcontrol.center.integrations.muse.gadget.MuseConnectionStatus
+import com.personalcontrol.center.integrations.muse.gadget.MuseGadgetUiState
+import com.personalcontrol.center.integrations.muse.gadget.MuseScreenCard
 import com.personalcontrol.center.integrations.spotify.LrcParser
 import com.personalcontrol.center.integrations.spotify.TrackLyricsState
 import com.personalcontrol.center.integrations.weather.WeatherConditionKind
@@ -93,8 +138,10 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class RestQuickDevice(
     val id: String,
@@ -156,8 +203,15 @@ fun IdleStandbyOverlay(
     onSelectBackground: (RestBackground) -> Unit = {},
     onToggleDevice: (RestQuickDevice) -> Unit = {},
     onBrightnessChange: (Float) -> Unit = {},
+    onBrightnessPreview: (Float) -> Unit = onBrightnessChange,
+    onBrightnessCommit: (Float) -> Unit = onBrightnessChange,
     onNightModeToggle: (Boolean) -> Unit = {},
     onNavigateModule: (String) -> Unit = {},
+    museState: MuseGadgetUiState = MuseGadgetUiState(),
+    onMuseCardButton: (String, String) -> Unit = { _, _ -> },
+    onMuseDismissCard: () -> Unit = {},
+    onSendMuseMessage: suspend (String) -> Result<Unit> = { Result.failure(IllegalStateException("Muse indisponível")) },
+    onOpenMuseChat: () -> Unit = {},
 ) {
     var drawerOpen by remember { mutableStateOf(false) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -286,7 +340,7 @@ fun IdleStandbyOverlay(
                 .pointerInput(visible, drawerOpen, wakeThreshold) {
                     if (!visible || drawerOpen) return@pointerInput
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = true)
+                        val down = awaitFirstDown(requireUnconsumed = false)
                         var overY = 0f
                         val drag = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
                             change.consume()
@@ -323,17 +377,31 @@ fun IdleStandbyOverlay(
                 val targetMode = allDisplayModes[page]
                 val targetClockMode = targetMode == RestDisplayMode.CLOCK
                 val targetMusicMode = targetMode == RestDisplayMode.MUSIC
+                val targetMuseMode = targetMode == RestDisplayMode.MUSE
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            val scale = 1f - pageOffset * 0.025f
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = 1f - pageOffset * 0.16f
-                        },
+                        .then(
+                            if (pageOffset > 0.001f) {
+                                Modifier.graphicsLayer {
+                                    val scale = 1f - pageOffset * 0.025f
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = 1f - pageOffset * 0.16f
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
-                    if (targetMusicMode) {
+                    if (targetMuseMode) {
+                        RestMuseBackdrop(
+                            museState = museState,
+                            protectOled = protectOled && !drawerOpen,
+                            driftX = driftX,
+                            driftY = driftY,
+                        )
+                    } else if (targetMusicMode) {
                         RestMusicBackdrop(
                             playback = playback,
                             fallbackBackground = background,
@@ -409,8 +477,8 @@ fun IdleStandbyOverlay(
                             .fillMaxSize()
                             .offset(x = (driftX * 4).dp, y = (driftY * 3).dp),
                     ) {
-                        // Foto de perfil (Configurações) — canto superior direito (oculto no modo Música)
-                        if (!targetMusicMode) {
+                        // Foto de perfil (Configurações) — canto superior direito (oculto nos modos Música e Muse)
+                        if (!targetMusicMode && !targetMuseMode) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -455,8 +523,35 @@ fun IdleStandbyOverlay(
                             )
                         }
 
+                        // Modo Muse em tela cheia (palco livre da Muse + toque para ouvir/enviar com animações)
+                        if (targetMuseMode) {
+                            RestMuseContent(
+                                clockText = clockText,
+                                shortDate = shortDate,
+                                weather = weather,
+                                museState = museState,
+                                isPageActive = visible && !drawerOpen && pagerState.currentPage == page,
+                                onInteraction = onInteraction,
+                                onSendMessage = onSendMuseMessage,
+                                onCardButton = { id, label ->
+                                    onInteraction()
+                                    onMuseCardButton(id, label)
+                                },
+                                onDismissCard = {
+                                    onInteraction()
+                                    onMuseDismissCard()
+                                },
+                                onOpenChat = {
+                                    onInteraction()
+                                    drawerOpen = false
+                                    onOpenMuseChat()
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
                         // Bloco inferior esquerdo: clima, data, hora grande e setinhas de papel de parede
-                        if (!targetClockMode && !targetMusicMode) {
+                        if (!targetClockMode && !targetMusicMode && !targetMuseMode) {
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
@@ -527,8 +622,8 @@ fun IdleStandbyOverlay(
                             }
                         }
 
-                        // Player compacto Liquid Glass no canto inferior direito apenas quando estiver tocando (fora do modo Música)
-                        if (!targetMusicMode && playback?.isPlaying == true) {
+                        // Player compacto Liquid Glass no canto inferior direito apenas quando estiver tocando (fora dos modos Música e Muse)
+                        if (!targetMusicMode && !targetMuseMode && playback?.isPlaying == true) {
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
@@ -723,7 +818,8 @@ fun IdleStandbyOverlay(
                     onToggleLyrics = onToggleLyrics,
                     onSelectBackground = onSelectBackground,
                     onToggleDevice = onToggleDevice,
-                    onBrightnessChange = onBrightnessChange,
+                    onBrightnessPreview = onBrightnessPreview,
+                    onBrightnessCommit = onBrightnessCommit,
                     onInteraction = onInteraction,
                     onOpenSettings = {
                         drawerOpen = false
@@ -750,56 +846,19 @@ private fun RestQuickMenuDrawer(
     onToggleLyrics: (Boolean) -> Unit,
     onSelectBackground: (RestBackground) -> Unit,
     onToggleDevice: (RestQuickDevice) -> Unit,
-    onBrightnessChange: (Float) -> Unit,
+    onBrightnessPreview: (Float) -> Unit,
+    onBrightnessCommit: (Float) -> Unit,
     onInteraction: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var localBrightness by remember(brightness) { mutableFloatStateOf(brightness.coerceIn(0.05f, 1f)) }
-    val audioManager = remember(context) {
-        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    }
-    val maxVolume = remember(audioManager) {
-        audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
-    }
-    var localVolume by remember(audioManager) {
-        mutableFloatStateOf(audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f)
-    }
-    var lastNonZeroVolume by remember {
-        mutableFloatStateOf(localVolume.coerceAtLeast(1f))
-    }
-
-    DisposableEffect(context, audioManager) {
-        if (audioManager == null) return@DisposableEffect onDispose {}
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val streamType = intent?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) ?: -1
-                if (streamType == -1 || streamType == AudioManager.STREAM_MUSIC) {
-                    val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
-                    localVolume = current
-                    if (current >= 1f) lastNonZeroVolume = current
-                }
-            }
-        }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
+    var localBrightness by remember { mutableFloatStateOf(brightness.coerceIn(0.05f, 1f)) }
+    var draggingBrightness by remember { mutableStateOf(false) }
+    LaunchedEffect(brightness, draggingBrightness) {
+        if (!draggingBrightness) {
+            localBrightness = brightness.coerceIn(0.05f, 1f)
         }
     }
-
-    fun applyVolume(value: Float) {
-        val clamped = value.coerceIn(0f, maxVolume.toFloat())
-        val rounded = clamped.roundToInt()
-        localVolume = clamped
-        if (rounded > 0) lastNonZeroVolume = rounded.toFloat()
-        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, rounded, 0)
-        onInteraction()
-    }
+    val volumeController = rememberMediaVolumeController(onUserInteraction = onInteraction)
 
     Column(
         modifier = Modifier
@@ -842,7 +901,7 @@ private fun RestQuickMenuDrawer(
                 }
             }
 
-            // Trocar modo de tela
+            // Trocar modo de tela (grade 2×2)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DrawerSectionTitle("Trocar modo de tela")
                 Row(
@@ -861,12 +920,23 @@ private fun RestQuickMenuDrawer(
                         active = displayMode == RestDisplayMode.MUSIC,
                         modifier = Modifier.weight(1f),
                     ) { onSelectDisplayMode(RestDisplayMode.MUSIC) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     QuickModeButton(
                         label = "Relógio",
                         icon = Icons.Rounded.Schedule,
                         active = displayMode == RestDisplayMode.CLOCK,
                         modifier = Modifier.weight(1f),
                     ) { onSelectDisplayMode(RestDisplayMode.CLOCK) }
+                    QuickModeButton(
+                        label = "Muse",
+                        icon = Icons.Rounded.AutoAwesome,
+                        active = displayMode == RestDisplayMode.MUSE,
+                        modifier = Modifier.weight(1f),
+                    ) { onSelectDisplayMode(RestDisplayMode.MUSE) }
                 }
                 Row(
                     modifier = Modifier
@@ -1043,8 +1113,13 @@ private fun RestQuickMenuDrawer(
                         Slider(
                             value = localBrightness,
                             onValueChange = {
+                                draggingBrightness = true
                                 localBrightness = it
-                                onBrightnessChange(it)
+                                onBrightnessPreview(it)
+                            },
+                            onValueChangeFinished = {
+                                draggingBrightness = false
+                                onBrightnessCommit(localBrightness)
                             },
                             valueRange = 0.05f..1f,
                             colors = SliderDefaults.colors(
@@ -1059,8 +1134,10 @@ private fun RestQuickMenuDrawer(
                             color = RestMuted,
                             fontFamily = UrbanistFamily,
                             fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.width(34.dp),
+                            modifier = Modifier.widthIn(min = 42.dp),
                         )
                     }
                     Row(
@@ -1068,12 +1145,12 @@ private fun RestQuickMenuDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        val isMuted = volumeController.isMuted
                         val volumeIcon = when {
-                            localVolume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeOff
-                            localVolume / maxVolume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                            isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+                            volumeController.volume / volumeController.maxVolume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
                             else -> Icons.AutoMirrored.Rounded.VolumeUp
                         }
-                        val isMuted = localVolume < 0.5f
                         Icon(
                             imageVector = volumeIcon,
                             contentDescription = if (isMuted) "Ativar som" else "Silenciar",
@@ -1081,14 +1158,13 @@ private fun RestQuickMenuDrawer(
                             modifier = Modifier
                                 .size(20.dp)
                                 .clip(CircleShape)
-                                .clickable {
-                                    if (isMuted) applyVolume(lastNonZeroVolume) else applyVolume(0f)
-                                },
+                                .clickable { volumeController.toggleMute() },
                         )
                         Slider(
-                            value = localVolume,
-                            onValueChange = { applyVolume(it) },
-                            valueRange = 0f..maxVolume.toFloat(),
+                            value = volumeController.volume,
+                            onValueChange = volumeController::onVolumeDrag,
+                            onValueChangeFinished = volumeController::onVolumeDragFinished,
+                            valueRange = 0f..volumeController.maxVolume.toFloat(),
                             colors = SliderDefaults.colors(
                                 thumbColor = RestCyan,
                                 activeTrackColor = RestCyan,
@@ -1097,12 +1173,14 @@ private fun RestQuickMenuDrawer(
                             modifier = Modifier.weight(1f).height(28.dp),
                         )
                         Text(
-                            text = "${((localVolume / maxVolume) * 100f).roundToInt()}%",
+                            text = "${volumeController.percent}%",
                             color = RestMuted,
                             fontFamily = UrbanistFamily,
                             fontSize = 11.sp,
+                            maxLines = 1,
+                            softWrap = false,
                             textAlign = TextAlign.End,
-                            modifier = Modifier.width(34.dp),
+                            modifier = Modifier.widthIn(min = 42.dp),
                         )
                     }
                 }
@@ -1275,54 +1353,7 @@ private fun RestMusicContent(
     onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var now by remember(playback?.syncedAt) { mutableLongStateOf(System.currentTimeMillis()) }
-    var scrubbingFraction by remember(playback?.trackId) { mutableStateOf<Float?>(null) }
-    var optimisticSeekMs by remember(playback?.trackId, playback?.syncedAt) { mutableStateOf<Long?>(null) }
-    var optimisticSeekAt by remember(playback?.trackId, playback?.syncedAt) { mutableLongStateOf(0L) }
-
-    LaunchedEffect(playback?.trackId, playback?.isPlaying, playback?.syncedAt, lyricsEnabled) {
-        val track = playback ?: return@LaunchedEffect
-        val tickMs = if (lyricsEnabled) 250L else 1_000L
-        while (track.isPlaying && now - track.syncedAt + track.progressMs < track.durationMs) {
-            delay(tickMs)
-            now = System.currentTimeMillis()
-        }
-    }
-    val durationMs = playback?.durationMs?.coerceAtLeast(0L) ?: 0L
-    val liveElapsedMs = if (playback != null) {
-        val basePos = optimisticSeekMs ?: playback.progressMs
-        val baseAt = if (optimisticSeekMs != null) optimisticSeekAt else playback.syncedAt
-        (basePos + if (playback.isPlaying) (now - baseAt).coerceAtLeast(0L) else 0L)
-            .coerceIn(0L, durationMs)
-    } else 0L
-    val previewFraction = scrubbingFraction
-    val displayFraction = previewFraction
-        ?: if (durationMs > 0L) (liveElapsedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    val displayElapsedMs = if (previewFraction != null && durationMs > 0L) {
-        (previewFraction * durationMs).toLong().coerceIn(0L, durationMs)
-    } else liveElapsedMs
-    val isPlaying = playback?.isPlaying == true
-
-    fun handleScrub(fraction: Float) {
-        scrubbingFraction = fraction.coerceIn(0f, 1f)
-        onInteraction()
-    }
-
-    fun handleScrubEnd(fraction: Float) {
-        val clamped = fraction.coerceIn(0f, 1f)
-        scrubbingFraction = null
-        if (durationMs > 0L) {
-            val targetMs = (clamped * durationMs).toLong().coerceIn(0L, durationMs)
-            val stamp = System.currentTimeMillis()
-            optimisticSeekMs = targetMs
-            optimisticSeekAt = stamp
-            now = stamp
-            onInteraction()
-            onSpotifySeek(targetMs)
-        }
-    }
-
-    BoxWithConstraints(modifier) {
+    Box(modifier) {
         // Hora, clima e data no canto superior direito
         Column(
             modifier = Modifier
@@ -1366,490 +1397,829 @@ private fun RestMusicContent(
             }
         }
 
-        if (lyricsEnabled) {
-            val leftWidth = (maxWidth * 0.36f).coerceIn(280.dp, 400.dp)
-            val coverSize = minOf(maxHeight * 0.38f, 200.dp).coerceIn(136.dp, 200.dp)
-            val centerGap = (maxWidth * 0.11f).coerceIn(64.dp, 140.dp)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 76.dp, end = 24.dp, top = 84.dp, bottom = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(centerGap),
-            ) {
-                // Coluna esquerda: capa em cima + metadados, progresso interativo e controles
-                Column(
-                    modifier = Modifier.width(leftWidth),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(coverSize)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val artUrl = playback?.albumArtUrl
-                        if (!artUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = artUrl,
-                                contentDescription = "Capa do álbum",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(Icons.Rounded.MusicNote, null, Modifier.size(coverSize * 0.36f), tint = RestWhite.copy(alpha = 0.7f))
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-
-                    val album = playback?.albumName?.takeIf { it.isNotBlank() }
-                    if (album != null) {
-                        Text(
-                            text = album,
-                            color = RestWhite.copy(alpha = 0.80f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(
-                        text = playback?.trackName?.takeIf { it.isNotBlank() } ?: "Sem reprodução",
-                        color = RestWhite,
-                        fontFamily = UrbanistFamily,
-                        fontSize = 32.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val artist = playback?.artistName?.takeIf { it.isNotBlank() }
-                    if (artist != null) {
-                        Text(
-                            text = artist,
-                            color = RestWhite,
-                            fontFamily = UrbanistFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(
-                        text = "Spotify",
-                        color = RestWhite.copy(alpha = 0.76f),
-                        fontFamily = UrbanistFamily,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-
-                    RestMusicSeekBar(
-                        fraction = displayFraction,
-                        isDragging = previewFraction != null,
-                        enabled = durationMs > 0L,
-                        onScrub = ::handleScrub,
-                        onScrubEnd = ::handleScrubEnd,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = formatTrackTime(displayElapsedMs),
-                            color = RestWhite.copy(alpha = 0.82f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 11.sp,
-                        )
-                        Text(
-                            text = formatTrackTime(durationMs),
-                            color = RestWhite.copy(alpha = 0.82f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 11.sp,
-                        )
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // Controles Liquid Glass
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RestMusicCircleButton(
-                            icon = Icons.Rounded.SkipPrevious,
-                            label = "Faixa anterior",
-                            size = 38.dp,
-                            iconSize = 20.dp,
-                        ) { onSpotifyControl("faixa anterior") }
-                        RestMusicCircleButton(
-                            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            label = if (isPlaying) "Pausar" else "Tocar",
-                            size = 46.dp,
-                            iconSize = 24.dp,
-                            primary = true,
-                        ) { onSpotifyControl(if (isPlaying) "pausar" else "tocar") }
-                        RestMusicCircleButton(
-                            icon = Icons.Rounded.SkipNext,
-                            label = "Próxima faixa",
-                            size = 38.dp,
-                            iconSize = 20.dp,
-                        ) { onSpotifyControl("próxima faixa") }
-                    }
-                }
-
-                // Coluna direita: letra sincronizada (6 linhas)
-                RestSyncedLyricsPane(
-                    lyricsState = lyricsState,
-                    elapsedMs = displayElapsedMs,
-                    hasTrack = !playback?.trackName.isNullOrBlank(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(top = 12.dp, bottom = 12.dp),
-                )
-            }
-        } else {
-            val coverSize = minOf(maxHeight * 0.48f, maxWidth * 0.28f).coerceIn(136.dp, 240.dp)
-
-            // Capa + informações + barra de progresso interativa + controles no centro-esquerda
-            Row(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 32.dp, end = 32.dp, top = 28.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(coverSize)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val artUrl = playback?.albumArtUrl
-                    if (!artUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = artUrl,
-                            contentDescription = "Capa do álbum",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(Icons.Rounded.MusicNote, null, Modifier.size(coverSize * 0.36f), tint = RestWhite.copy(alpha = 0.7f))
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    val album = playback?.albumName?.takeIf { it.isNotBlank() }
-                    if (album != null) {
-                        Text(
-                            text = album,
-                            color = RestWhite.copy(alpha = 0.82f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(
-                        text = playback?.trackName?.takeIf { it.isNotBlank() } ?: "Sem reprodução",
-                        color = RestWhite,
-                        fontFamily = UrbanistFamily,
-                        fontSize = 36.sp,
-                        lineHeight = 40.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val artist = playback?.artistName?.takeIf { it.isNotBlank() }
-                    if (artist != null) {
-                        Text(
-                            text = artist,
-                            color = RestWhite,
-                            fontFamily = UrbanistFamily,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(
-                        text = "Spotify",
-                        color = RestWhite.copy(alpha = 0.78f),
-                        fontFamily = UrbanistFamily,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-
-                    RestMusicSeekBar(
-                        fraction = displayFraction,
-                        isDragging = previewFraction != null,
-                        enabled = durationMs > 0L,
-                        onScrub = ::handleScrub,
-                        onScrubEnd = ::handleScrubEnd,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = formatTrackTime(displayElapsedMs),
-                            color = RestWhite.copy(alpha = 0.82f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 11.sp,
-                        )
-                        Text(
-                            text = formatTrackTime(durationMs),
-                            color = RestWhite.copy(alpha = 0.82f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 11.sp,
-                        )
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    // Controles Liquid Glass
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RestMusicCircleButton(
-                            icon = Icons.Rounded.SkipPrevious,
-                            label = "Faixa anterior",
-                            size = 38.dp,
-                            iconSize = 20.dp,
-                        ) { onSpotifyControl("faixa anterior") }
-                        RestMusicCircleButton(
-                            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            label = if (isPlaying) "Pausar" else "Tocar",
-                            size = 46.dp,
-                            iconSize = 24.dp,
-                            primary = true,
-                        ) { onSpotifyControl(if (isPlaying) "pausar" else "tocar") }
-                        RestMusicCircleButton(
-                            icon = Icons.Rounded.SkipNext,
-                            label = "Próxima faixa",
-                            size = 38.dp,
-                            iconSize = 20.dp,
-                        ) { onSpotifyControl("próxima faixa") }
-                    }
-                }
-            }
-        }
+        MusicPlayerStage(
+            playback = playback,
+            lyricsEnabled = lyricsEnabled,
+            lyricsState = lyricsState,
+            onSpotifyControl = onSpotifyControl,
+            onSpotifySeek = onSpotifySeek,
+            onInteraction = onInteraction,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
 @Composable
-private fun RestMusicSeekBar(
-    fraction: Float,
-    isDragging: Boolean,
-    enabled: Boolean,
-    onScrub: (Float) -> Unit,
-    onScrubEnd: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val clamped = fraction.coerceIn(0f, 1f)
-    val density = LocalDensity.current
-    val thumbSize = if (isDragging) 15.dp else 12.dp
-    val trackHeight = if (isDragging) 6.dp else 4.dp
-    var barWidthPx by remember { mutableFloatStateOf(1f) }
-    var lastDragFraction by remember { mutableFloatStateOf(clamped) }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(26.dp)
-            .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures { offset ->
-                    val target = (offset.x / barWidthPx).coerceIn(0f, 1f)
-                    onScrubEnd(target)
-                }
-            }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        val target = (offset.x / barWidthPx).coerceIn(0f, 1f)
-                        lastDragFraction = target
-                        onScrub(target)
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        val target = (change.position.x / barWidthPx).coerceIn(0f, 1f)
-                        lastDragFraction = target
-                        onScrub(target)
-                    },
-                    onDragEnd = {
-                        onScrubEnd(lastDragFraction)
-                    },
-                    onDragCancel = {
-                        onScrubEnd(lastDragFraction)
-                    },
-                )
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(trackHeight)
-                .clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = 0.25f)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(clamped)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White),
-            )
-        }
-        if (enabled) {
-            val thumbPx = with(density) { thumbSize.toPx() }
-            val offsetX = ((barWidthPx - thumbPx) * clamped).coerceAtLeast(0f).roundToInt()
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(offsetX, 0) }
-                    .size(thumbSize)
-                    .clip(CircleShape)
-                    .background(Color.White),
-            )
-        }
-    }
-}
-
-@Composable
-private fun RestSyncedLyricsPane(
-    lyricsState: TrackLyricsState,
-    elapsedMs: Long,
-    hasTrack: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        when {
-            !hasTrack -> Text(
-                text = "Reproduza uma música no Spotify para ver a letra",
-                color = RestMuted,
-                fontFamily = UrbanistFamily,
-                fontSize = 16.sp,
-            )
-            lyricsState is TrackLyricsState.Loading -> Text(
-                text = "Buscando letra…",
-                color = RestMuted,
-                fontFamily = UrbanistFamily,
-                fontSize = 16.sp,
-            )
-            lyricsState is TrackLyricsState.Loaded && lyricsState.instrumental -> Text(
-                text = "Música instrumental",
-                color = RestWhite.copy(alpha = 0.78f),
-                fontFamily = UrbanistFamily,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            lyricsState is TrackLyricsState.Loaded && lyricsState.syncedLines.isNotEmpty() -> {
-                val lines = lyricsState.syncedLines
-                val activeIndex = LrcParser.activeLineIndex(lines, elapsedMs)
-                val window = LrcParser.visibleWindow(lines.size, activeIndex, above = 2, below = 3)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    for (index in window) {
-                        val line = lines[index]
-                        val isActive = index == activeIndex
-                        val distance = if (activeIndex < 0) 2 else abs(index - activeIndex)
-                        val alpha = when {
-                            isActive -> 1f
-                            distance == 1 -> 0.64f
-                            else -> 0.50f
-                        }
-                        Text(
-                            text = line.text,
-                            color = RestWhite.copy(alpha = alpha),
-                            fontFamily = UrbanistFamily,
-                            fontSize = if (isActive) 23.sp else 17.sp,
-                            lineHeight = if (isActive) 30.sp else 23.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-            lyricsState is TrackLyricsState.Loaded && lyricsState.plainLines.isNotEmpty() -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    itemsIndexed(lyricsState.plainLines) { _, line ->
-                        Text(
-                            text = line,
-                            color = RestWhite.copy(alpha = 0.84f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 18.sp,
-                            lineHeight = 24.sp,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-            else -> Text(
-                text = "Letra não encontrada para esta faixa",
-                color = RestMuted,
-                fontFamily = UrbanistFamily,
-                fontSize = 16.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RestMusicCircleButton(
-    icon: ImageVector,
-    label: String,
-    size: androidx.compose.ui.unit.Dp,
-    iconSize: androidx.compose.ui.unit.Dp,
-    primary: Boolean = false,
-    onClick: () -> Unit,
+private fun RestMuseBackdrop(
+    museState: MuseGadgetUiState,
+    protectOled: Boolean,
+    driftX: Float,
+    driftY: Float,
 ) {
     Box(
         modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(if (primary) RestGlassActiveFill else RestGlassItemFill)
-            .border(
-                width = if (primary) 1.5.dp else 1.dp,
-                color = if (primary) RestGlassActiveBorder else RestGlassBorder,
-                shape = CircleShape,
+            .fillMaxSize()
+            .background(Color.Black),
+    )
+}
+
+private fun decodeDataImage(uri: String): ImageBitmap? {
+    if (!uri.startsWith("data:image/", ignoreCase = true)) return null
+    val commaIdx = uri.indexOf(',')
+    if (commaIdx <= 0 || commaIdx >= uri.lastIndex) return null
+    val meta = uri.substring(0, commaIdx)
+    if (!meta.contains(";base64", ignoreCase = true)) return null
+    return runCatching {
+        val bytes = Base64.decode(uri.substring(commaIdx + 1), Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
+}
+
+private val CANVAS_HTTPS_ORIGIN_REGEX = Regex("""https://([A-Za-z0-9.-]+(?::\d+)?)""", RegexOption.IGNORE_CASE)
+
+private fun resolveCanvasBaseUrl(html: String): String {
+    val host = CANVAS_HTTPS_ORIGIN_REGEX.find(html)?.groupValues?.getOrNull(1)
+    return if (!host.isNullOrBlank()) "https://$host/" else "https://muse.ai/"
+}
+
+@Composable
+private fun MuseCanvasWebView(
+    html: String,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            WebView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                setBackgroundColor(android.graphics.Color.BLACK)
+                overScrollMode = WebView.OVER_SCROLL_NEVER
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
+                isClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                setOnTouchListener { _, _ -> false }
+                settings.apply {
+                    javaScriptEnabled = true
+                    loadsImagesAutomatically = true
+                    blockNetworkImage = false
+                    domStorageEnabled = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    loadWithOverviewMode = true
+                    useWideViewPort = true
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        isAlgorithmicDarkeningAllowed = false
+                    }
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                        consoleMessage?.let {
+                            Log.d("MuseCanvasWebView", "${it.messageLevel()}: ${it.message()} (line ${it.lineNumber()})")
+                        }
+                        return true
+                    }
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?,
+                    ) {
+                        Log.w("MuseCanvasWebView", "Resource error ${error?.errorCode}: ${error?.description} (${request?.url})")
+                    }
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        errorResponse: WebResourceResponse?,
+                    ) {
+                        Log.w("MuseCanvasWebView", "HTTP ${errorResponse?.statusCode} for ${request?.url}")
+                    }
+                }
+                tag = html
+                loadDataWithBaseURL(resolveCanvasBaseUrl(html), html, "text/html", "UTF-8", null)
+            }
+        },
+        update = { webView ->
+            if (webView.tag != html) {
+                webView.tag = html
+                webView.loadDataWithBaseURL(resolveCanvasBaseUrl(html), html, "text/html", "UTF-8", null)
+            }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.destroy()
+        },
+    )
+}
+
+@Composable
+private fun RestMuseVoiceWave(
+    level: Float,
+    isProcessing: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val barCount = 22
+    val infinite = rememberInfiniteTransition(label = "museVoiceWave")
+    val phase by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isProcessing) 900 else 1_100, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "museVoicePhase",
+    )
+    val smoothLevel by animateFloatAsState(
+        targetValue = if (isProcessing) 0.45f else level.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 100),
+        label = "museVoiceSmoothLevel",
+    )
+
+    Canvas(modifier = modifier) {
+        val step = size.width / barCount
+        val barWidth = (step * 0.46f).coerceIn(2.dp.toPx(), 4.dp.toPx())
+        val minH = 4.dp.toPx()
+        val maxH = size.height * 0.88f
+        val cy = size.height / 2f
+        for (i in 0 until barCount) {
+            val norm = (i.toFloat() / (barCount - 1)) - 0.5f
+            val envelope = 1f - abs(norm) * 1.45f
+            val wave = 0.5f + 0.5f * sin(phase + i * 0.55f)
+            val amp = ((0.16f + smoothLevel * 0.84f) * wave * envelope.coerceAtLeast(0.25f)).coerceIn(0.08f, 1f)
+            val barH = minH + (maxH - minH) * amp
+            val x = i * step + (step - barWidth) / 2f
+            drawRoundRect(
+                color = if (isProcessing) Color(0xFF818CF8).copy(alpha = 0.65f + amp * 0.35f)
+                else Color(0xFF67E8F9).copy(alpha = 0.60f + amp * 0.40f),
+                topLeft = Offset(x, cy - barH / 2f),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
             )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, label, Modifier.size(iconSize), tint = RestWhite)
+        }
     }
 }
 
-private fun formatTrackTime(ms: Long): String {
-    val totalSeconds = (ms / 1_000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+@Composable
+private fun RestMuseContent(
+    clockText: String,
+    shortDate: String,
+    weather: WeatherSnapshot?,
+    museState: MuseGadgetUiState,
+    isPageActive: Boolean,
+    onInteraction: () -> Unit,
+    onSendMessage: suspend (String) -> Result<Unit>,
+    onCardButton: (String, String) -> Unit,
+    onDismissCard: () -> Unit,
+    onOpenChat: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val voiceCapture = remember(context) { VoiceCapture(context.applicationContext, continuous = true) }
+    DisposableEffect(voiceCapture) {
+        onDispose { voiceCapture.release() }
+    }
+
+    val voiceState = voiceCapture.state
+    var sendingVoice by remember { mutableStateOf(false) }
+    var lastSpokenText by remember { mutableStateOf<String?>(null) }
+    var voiceFeedback by remember { mutableStateOf<String?>(null) }
+    var feedbackToken by remember { mutableIntStateOf(0) }
+
+    val isListeningOrStarting = voiceState.phase == VoicePhase.STARTING || voiceState.phase == VoicePhase.LISTENING
+    val isVoiceProcessing = voiceState.phase == VoicePhase.PROCESSING
+    val isVoiceActive = isListeningOrStarting || isVoiceProcessing
+
+    fun showVoiceError(message: String) {
+        voiceFeedback = message
+        feedbackToken += 1
+    }
+
+    fun beginListening() {
+        if (!voiceCapture.isAvailable()) {
+            showVoiceError("Reconhecimento de voz indisponível neste aparelho.")
+            return
+        }
+        voiceFeedback = null
+        onInteraction()
+        voiceCapture.start()
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) beginListening()
+        else showVoiceError("Permita o uso do microfone para falar com a Muse.")
+    }
+
+    fun toggleVoiceByTap() {
+        if (sendingVoice || isVoiceProcessing) return
+        if (isListeningOrStarting) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onInteraction()
+            voiceCapture.stop()
+        } else {
+            if (!museState.canChat) {
+                showVoiceError("Conecte a Muse em Configurações para enviar mensagens.")
+                return
+            }
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) beginListening()
+            else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LaunchedEffect(isPageActive) {
+        if (!isPageActive) {
+            voiceCapture.cancel()
+        }
+    }
+
+    LaunchedEffect(isVoiceActive, sendingVoice) {
+        while (isVoiceActive || sendingVoice) {
+            onInteraction()
+            delay(4_000L)
+        }
+    }
+
+    LaunchedEffect(feedbackToken) {
+        if (feedbackToken == 0) return@LaunchedEffect
+        delay(4_000L)
+        voiceFeedback = null
+    }
+
+    LaunchedEffect(voiceState.phase, voiceState.text, voiceState.error) {
+        when (voiceState.phase) {
+            VoicePhase.RESULT -> {
+                val spoken = voiceState.text.trim()
+                voiceCapture.cancel()
+                if (spoken.isNotEmpty()) {
+                    lastSpokenText = spoken
+                    sendingVoice = true
+                    onInteraction()
+                    scope.launch {
+                        onSendMessage(spoken)
+                            .onFailure { err ->
+                                showVoiceError(err.message ?: "Falha ao enviar mensagem para a Muse.")
+                            }
+                        sendingVoice = false
+                    }
+                }
+            }
+            VoicePhase.ERROR -> {
+                showVoiceError(voiceState.error ?: "Não consegui ouvir.")
+                voiceCapture.cancel()
+            }
+            else -> Unit
+        }
+    }
+
+    val activeCard = museState.activeCard
+    val liveReply = museState.streamingReply?.takeIf { it.isNotBlank() }
+    val activityText = museState.agentActivity?.takeIf { it.isNotBlank() }
+    val accent = when {
+        isVoiceActive -> Color(0xFF67E8F9)
+        sendingVoice || activityText != null -> Color(0xFF818CF8)
+        liveReply != null || activeCard != null -> Color(0xFF34D399)
+        else -> Color(0xFF4FD1C5)
+    }
+    val statusDotColor = when {
+        museState.isConnected || museState.metaApiConfigured -> Color(0xFF34D399)
+        museState.connectionStatus == MuseConnectionStatus.ERROR -> Color(0xFFF87171)
+        museState.paired -> Color(0xFFFBBF24)
+        else -> Color(0xFF94A3B8)
+    }
+
+    val idleInfinite = rememberInfiniteTransition(label = "museEmblemIdle")
+    val emblemBreath by idleInfinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3_600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "museEmblemScale",
+    )
+
+    Box(modifier) {
+        // 1. Camada visual controlada 100% pela própria Muse (HTML/SVG/imagem/card)
+        // WebView fullscreen fica fora de AnimatedContent/graphicsLayer para compor corretamente sem tela preta.
+        if (activeCard != null && activeCard.html != null && activeCard.fullscreen) {
+            MuseCanvasWebView(
+                html = activeCard.html,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            AnimatedContent(
+                targetState = activeCard,
+                transitionSpec = {
+                    (fadeIn(tween(380, easing = FastOutSlowInEasing)) +
+                        scaleIn(tween(380, easing = FastOutSlowInEasing), initialScale = 0.96f)) togetherWith
+                        (fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+                            scaleOut(tween(260, easing = FastOutSlowInEasing), targetScale = 0.98f))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "museCanvasContent",
+            ) { card ->
+                if (card != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 32.dp, vertical = 72.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RestMuseStageCard(
+                            card = card,
+                            accent = accent,
+                            onButton = onCardButton,
+                            onDismiss = onDismissCard,
+                        )
+                    }
+                } else {
+                    // Estado livre aguardando o visual/olhinhos enviados pela própria Muse
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .graphicsLayer {
+                                        scaleX = emblemBreath
+                                        scaleY = emblemBreath
+                                    }
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.05f))
+                                    .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_brand_muse),
+                                    contentDescription = "Muse",
+                                    modifier = Modifier.size(52.dp),
+                                    tint = Color.Unspecified,
+                                )
+                            }
+                            Text(
+                                text = when {
+                                    isListeningOrStarting -> "Ouvindo… toque na tela para enviar"
+                                    sendingVoice || isVoiceProcessing -> "Enviando para a Muse…"
+                                    museState.connectionStatus == MuseConnectionStatus.ERROR -> "Sessão Muse expirada · abra Configurações → Muse"
+                                    museState.paired && !museState.canChat -> "Reconectando à Muse…"
+                                    !museState.canChat -> "Conecte a Muse em Configurações"
+                                    else -> "Toque na tela para falar com a Muse"
+                                },
+                                color = RestWhite.copy(alpha = 0.72f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 15.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Camada transparente de toque para iniciar/parar escuta (não consome down, preservando swipe para cima e HorizontalPager)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(2f)
+                .pointerInput(isPageActive, museState.canChat, isListeningOrStarting, isVoiceProcessing, sendingVoice) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startPos = down.position
+                        val slop = viewConfiguration.touchSlop
+                        var moved = false
+                        var cancelled = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) {
+                                cancelled = true
+                                break
+                            }
+                            if ((change.position - startPos).getDistance() > slop) {
+                                moved = true
+                                break
+                            }
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                        }
+                        if (!moved && !cancelled) {
+                            toggleVoiceByTap()
+                        }
+                    }
+                },
+        )
+
+        // 4. Relógio, clima, data e pílula de status da Muse no canto superior direito
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .zIndex(10f)
+                .padding(top = 18.dp, end = 24.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = clockText,
+                color = RestWhite,
+                fontFamily = UrbanistFamily,
+                fontSize = 52.sp,
+                lineHeight = 52.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = (-1.0).sp,
+                maxLines = 1,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (weather != null) {
+                    Icon(restWeatherIcon(weather), null, Modifier.size(15.dp), tint = RestAmber)
+                    Text(
+                        text = "${weather.tempC}°",
+                        color = RestWhite,
+                        fontFamily = UrbanistFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text("·", color = RestMuted, fontSize = 13.sp)
+                }
+                Text(
+                    text = shortDate,
+                    color = RestWhite.copy(alpha = 0.88f),
+                    fontFamily = UrbanistFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(RestGlassFill)
+                    .border(1.dp, RestGlassBorder, RoundedCornerShape(50))
+                    .clickable(onClick = onOpenChat)
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(statusDotColor))
+                Text(
+                    text = museState.museName?.let { "$it · ${museState.headerStatusLabel}" }
+                        ?: "Muse · ${museState.headerStatusLabel}",
+                    color = RestWhite,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        // 5. Dock inferior Liquid Glass (ondas sonoras ao ouvir / resposta ao vivo / aviso)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(10f)
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AnimatedVisibility(
+                visible = voiceFeedback != null,
+                enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(220)) + slideOutVertically { it / 2 },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xE03A1B1E))
+                        .border(1.dp, Color(0xFFF87171).copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = voiceFeedback.orEmpty(),
+                        color = RestWhite,
+                        fontFamily = UrbanistFamily,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isVoiceActive || sendingVoice,
+                enter = fadeIn(tween(240)) + slideInVertically { it / 2 } + scaleIn(tween(240), initialScale = 0.94f),
+                exit = fadeOut(tween(200)) + slideOutVertically { it / 2 } + scaleOut(tween(200), targetScale = 0.96f),
+            ) {
+                val orbScale by animateFloatAsState(
+                    targetValue = if (isListeningOrStarting) 1f + voiceState.level.coerceIn(0f, 1f) * 0.24f else 1f,
+                    animationSpec = tween(durationMillis = 120),
+                    label = "voiceOrbScale",
+                )
+                Row(
+                    modifier = Modifier
+                        .widthIn(min = 300.dp, max = 660.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(RestGlassDrawerFill)
+                        .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(28.dp))
+                        .clickable { toggleVoiceByTap() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.size(46.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Anel sônico reativo ao volume da voz
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .graphicsLayer {
+                                    scaleX = orbScale
+                                    scaleY = orbScale
+                                }
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.22f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.90f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (sendingVoice || isVoiceProcessing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color(0xFF041016),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Rounded.Mic,
+                                    contentDescription = "Ouvindo",
+                                    modifier = Modifier.size(20.dp),
+                                    tint = Color(0xFF041016),
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        RestMuseVoiceWave(
+                            level = voiceState.level,
+                            isProcessing = sendingVoice || isVoiceProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(24.dp),
+                        )
+                        Text(
+                            text = when {
+                                sendingVoice || isVoiceProcessing -> lastSpokenText?.let { "Enviando: \"$it\"" } ?: "Enviando para a Muse…"
+                                voiceState.partial.isNotBlank() -> voiceState.partial
+                                else -> "Ouvindo… toque na tela para parar e enviar"
+                            },
+                            color = RestWhite.copy(alpha = 0.92f),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (!sendingVoice) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(RestGlassItemFill)
+                                .border(1.dp, RestGlassItemBorder, CircleShape)
+                                .clickable { voiceCapture.cancel() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Close, "Cancelar escuta", Modifier.size(17.dp), tint = RestWhite)
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !isVoiceActive && !sendingVoice && (activityText != null || liveReply != null),
+                enter = fadeIn(tween(240)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(200)) + slideOutVertically { it / 2 },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 260.dp, max = 660.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(RestGlassDrawerFill)
+                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                        .clickable(onClick = onOpenChat)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (activityText != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.8.dp,
+                                color = accent,
+                            )
+                            Text(
+                                text = activityText,
+                                color = accent,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (liveReply != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 160.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Text(
+                                text = liveReply,
+                                color = RestWhite,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RestMuseStageCard(
+    card: MuseScreenCard,
+    accent: Color,
+    onButton: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 680.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(RestGlassFill)
+            .border(1.dp, accent.copy(alpha = 0.48f), RoundedCornerShape(24.dp))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (card.title.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = card.title,
+                    color = RestWhite,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(RestGlassItemFill)
+                        .border(1.dp, RestGlassItemBorder, CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Close, "Dispensar card", Modifier.size(18.dp), tint = RestWhite)
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(RestGlassItemFill)
+                        .border(1.dp, RestGlassItemBorder, CircleShape)
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Close, "Dispensar card", Modifier.size(18.dp), tint = RestWhite)
+                }
+            }
+        }
+
+        card.html?.let { html ->
+            MuseCanvasWebView(
+                html = html,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 180.dp, max = 300.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+            )
+        }
+
+        card.imageUrl?.let { imgUrl ->
+            val dataBitmap = remember(imgUrl) { decodeDataImage(imgUrl) }
+            if (dataBitmap != null) {
+                Image(
+                    bitmap = dataBitmap,
+                    contentDescription = card.title.ifBlank { "Muse" },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                )
+            } else {
+                AsyncImage(
+                    model = imgUrl,
+                    contentDescription = card.title.ifBlank { "Muse" },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                )
+            }
+        }
+
+        if (card.text.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = card.text,
+                    color = RestWhite.copy(alpha = 0.94f),
+                    fontFamily = UrbanistFamily,
+                    fontSize = 18.sp,
+                    lineHeight = 25.sp,
+                )
+            }
+        }
+
+        if (card.buttons.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                card.buttons.take(4).forEach { btn ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.24f))
+                            .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(50))
+                            .clickable { onButton(btn.id, btn.label) }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = btn.label,
+                            color = RestWhite,
+                            fontFamily = UrbanistFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

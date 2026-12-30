@@ -128,10 +128,18 @@ internal fun LumiToolScreen(
 ) {
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val navConfig by vm.config.collectAsStateWithLifecycle()
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 BackAction(Modifier.align(Alignment.CenterStart), onBack)
-                HomeTabs("", onPanel = { onModule("painel") }, onTimer = { onModule("timer") },
-                    onMusic = { onModule("musica") }, onHome = onHome)
+                HomeTabs(
+                    selected = "",
+                    onPanel = { onModule("painel") },
+                    onTimer = { onModule("timer") },
+                    onMusic = { onModule("musica") },
+                    onHome = onHome,
+                    tabs = navConfig.resolvedTabs(),
+                    onSelectTab = { id -> onModule("tab:$id") },
+                )
                 SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
             }
             CalculatorScreen(vm.tools, Modifier.fillMaxWidth().weight(1f))

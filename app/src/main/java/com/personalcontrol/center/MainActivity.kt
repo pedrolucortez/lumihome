@@ -36,6 +36,7 @@ import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
 import com.personalcontrol.center.integrations.spotify.TrackLyricsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -68,12 +69,14 @@ import com.personalcontrol.center.feature.lumihome.LumiHomeRepository
 import com.personalcontrol.center.feature.lumihome.SmartThingsClimateRepository
 import com.personalcontrol.center.feature.lumihome.climateOn
 import com.personalcontrol.center.integrations.calendar.GoogleCalendarApiClient
+import com.personalcontrol.center.integrations.muse.gadget.MuseGadgetManager
 import com.personalcontrol.center.integrations.reminders.MicrosoftTodoApiClient
 import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import javax.inject.Inject
 
@@ -94,6 +97,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var weatherClient: OpenMeteoWeatherClient
     @Inject lateinit var spotifyLocalBridge: SpotifyLocalMediaBridge
     @Inject lateinit var spotifyLyricsClient: SpotifyLyricsClient
+    @Inject lateinit var museGadgetManager: MuseGadgetManager
 
     private val batteryPctState = mutableIntStateOf(-1)
     private val windowFocusNonce = mutableIntStateOf(0)
@@ -210,15 +214,17 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            val restProfilePhoto = remember(isIdleLocked) {
-                val b64 = getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
-                    .getString("profile_avatar_b64", null)
-                    ?.takeIf { it.isNotBlank() }
-                b64?.let { encoded ->
-                    runCatching {
-                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                    }.getOrNull()
+            val restProfilePhoto by produceState<ImageBitmap?>(initialValue = null, isIdleLocked) {
+                value = withContext(Dispatchers.IO) {
+                    val b64 = getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
+                        .getString("profile_avatar_b64", null)
+                        ?.takeIf { it.isNotBlank() }
+                    b64?.let { encoded ->
+                        runCatching {
+                            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }.getOrNull()
+                    }
                 }
             }
             val restLastTouch = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -264,26 +270,36 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(
                 prefs.standByModeEnabled,
                 prefs.ecoModeEnabled,
+                prefs.lockLandscapeInStandBy,
+                allowScreenOffOnBattery,
+                windowFocusNonce.intValue,
+            ) {
+                DevicePowerController.applyWindowChrome(
+                    activity = this@MainActivity,
+                    preferences = prefs,
+                    allowScreenOffOnBattery = allowScreenOffOnBattery,
+                )
+            }
+
+            val hasManualRestBrightness = restBrightnessOverride.value != null
+            LaunchedEffect(
                 prefs.brightnessMode,
                 prefs.manualBrightness,
                 prefs.nightBrightness,
                 prefs.autoNightDimEnabled,
-                prefs.lockLandscapeInStandBy,
                 isIdleLocked,
-                allowScreenOffOnBattery,
                 restBrightness,
-                prefs.oledBurnInProtection,
+                hasManualRestBrightness,
                 currentHour.intValue,
-                windowFocusNonce.intValue,
             ) {
-                DevicePowerController.applyWindowPreferences(
-                    activity = this@MainActivity,
+                val targetBrightness = DevicePowerController.resolveTargetBrightness(
                     preferences = prefs,
                     isIdleLocked = isIdleLocked,
-                    allowScreenOffOnBattery = allowScreenOffOnBattery,
                     currentHour = currentHour.intValue,
                     idleBrightness = restBrightness,
+                    hasManualIdleOverride = hasManualRestBrightness,
                 )
+                DevicePowerController.applyWindowBrightness(this@MainActivity, targetBrightness)
             }
 
             val panelScale by animateFloatAsState(
@@ -299,6 +315,10 @@ class MainActivity : ComponentActivity() {
             val animatingWake = isIdleLocked || panelScale != 1f || panelAlpha != 1f
 
             val restWallpaper = rememberRestWallpaper(prefs)
+            val museState by museGadgetManager.state.collectAsStateWithLifecycle()
+            LaunchedEffect(isIdleLocked, prefs.restDisplayMode) {
+                museGadgetManager.updateStandbyState(isIdleLocked, prefs.restDisplayMode.name.lowercase())
+            }
             val restTrack = restSnapshot?.spotify
             val restLyricsKey = restTrack?.let { "${it.trackName}|${it.artistName}|${it.albumName}|${it.durationMs}" }.orEmpty()
             val restLyricsState by produceState<TrackLyricsState>(
@@ -420,6 +440,16 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         profilePhoto = restProfilePhoto,
+                        museState = museState,
+                        onMuseCardButton = { id, label -> museGadgetManager.pressCardButton(id, label) },
+                        onMuseDismissCard = { museGadgetManager.dismissCard() },
+                        onSendMuseMessage = { text -> museGadgetManager.sendChat(text) },
+                        onOpenMuseChat = {
+                            if (idleModeController.wakeUp()) {
+                                lifecycleScope.launch(Dispatchers.IO) { syncEngine.syncAllConnected() }
+                            }
+                            navController.navigate(AppDestination.LumiModule("muse")) { launchSingleTop = true }
+                        },
                         quickDevices = quickDevices,
                         brightness = restBrightnessOverride.value ?: prefs.manualBrightness,
                         nightModeEnabled = prefs.autoNightDimEnabled,
@@ -439,14 +469,20 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
-                        onBrightnessChange = { value ->
+                        onBrightnessPreview = { value ->
+                            val clamped = value.coerceIn(0.05f, 1f)
+                            restBrightnessOverride.value = clamped
+                            restLastTouch.longValue = SystemClock.elapsedRealtime()
+                            restDimStage.intValue = 0
+                            DevicePowerController.applyWindowBrightness(this@MainActivity, clamped)
+                        },
+                        onBrightnessCommit = { value ->
                             val clamped = value.coerceIn(0.05f, 1f)
                             restBrightnessOverride.value = clamped
                             restLastTouch.longValue = SystemClock.elapsedRealtime()
                             restDimStage.intValue = 0
                             lifecycleScope.launch {
-                                preferencesDataStore.setBrightnessMode(BrightnessMode.MANUAL)
-                                preferencesDataStore.setManualBrightness(clamped)
+                                preferencesDataStore.setManualBrightnessWithMode(clamped)
                             }
                         },
                         onNightModeToggle = { enabled ->

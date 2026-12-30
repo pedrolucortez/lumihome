@@ -2,7 +2,9 @@ package com.personalcontrol.center.integrations.muse.gadget
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Log
 import com.personalcontrol.center.BuildConfig
 import com.personalcontrol.center.core.database.MuseAlertEntity
@@ -17,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,10 +27,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -96,13 +103,25 @@ class MuseGadgetManager @Inject constructor(
     @Volatile private var identity: MuseIdentity? = null
     @Volatile private var sdkToken: String? = null
     @Volatile private var allowHomeControl = false
+    @Volatile private var standbyActive = false
+    @Volatile private var restDisplayMode = "background"
     @Volatile private var activeSession: MuseLinkSession? = null
 
     private var connectionJob: Job? = null
+    private var tokenRefreshJob: Job? = null
     private var subscribeJob: Job? = null
     private var cardExpiryJob: Job? = null
     private var bleTransport: MuseBlePeripheralTransport? = null
     private var bleController: MuseBleSetupController? = null
+    private val refreshMutex = Mutex()
+    private val reconnectSignal = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var networkCallbackRegistered = false
+
+    private sealed interface RefreshOutcome {
+        data class Refreshed(val data: MusePairingData) : RefreshOutcome
+        data class TransientFailure(val status: Int?) : RefreshOutcome
+        data class AuthRejected(val status: Int?, val detail: String? = null) : RefreshOutcome
+    }
 
     private val streamingBuffers = LinkedHashMap<String, StringBuilder>()
 
@@ -112,6 +131,13 @@ class MuseGadgetManager @Inject constructor(
         commandHandler.onShowCard = ::showCard
         commandHandler.onClearCard = ::dismissCard
         commandHandler.connectionStatusProvider = { _state.value.connectionStatus.name.lowercase() }
+        commandHandler.standbyActiveProvider = { standbyActive }
+        commandHandler.restDisplayModeProvider = { restDisplayMode }
+    }
+
+    fun updateStandbyState(isStandby: Boolean, mode: String) {
+        standbyActive = isStandby
+        restDisplayMode = mode
     }
 
     fun start() {
@@ -119,7 +145,42 @@ class MuseGadgetManager @Inject constructor(
         started = true
         // Restore Bluetooth adapter name if a previous run exited mid-pairing.
         MuseBluetoothName.giveBack(context)
+        registerNetworkCallback()
         scope.launch { loadAndConnect() }
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(
+                request,
+                object : ConnectivityManager.NetworkCallback() {
+                    @Volatile private var initialDelivered = false
+
+                    override fun onAvailable(network: Network) {
+                        if (!initialDelivered) {
+                            initialDelivered = true
+                            return
+                        }
+                        reconnectSignal.trySend(Unit)
+                    }
+                },
+            )
+            networkCallbackRegistered = true
+        }.onFailure { err ->
+            Log.w(TAG, "Unable to register network callback: ${err.message}")
+        }
+    }
+
+    fun reconnectNow() {
+        reconnectSignal.trySend(Unit)
+        if (pairingData != null && connectionJob?.isActive != true) {
+            startConnectionLoop()
+        }
     }
 
     fun reloadFromStorage() {
@@ -154,6 +215,8 @@ class MuseGadgetManager @Inject constructor(
                 }
         }.getOrDefault(emptyList())
 
+        val persistedCard = loadStandbyCard()
+
         identity = loadedIdentity.forPairing(loadedPairing)
         pairingData = loadedPairing
         sdkToken = loadedSdk
@@ -167,6 +230,7 @@ class MuseGadgetManager @Inject constructor(
                 metaApiConfigured = metaApiConfigured,
                 metaModel = metaModel,
                 allowHomeControl = loadedAllowHome,
+                activeCard = it.activeCard ?: persistedCard,
                 chatMessages = if (it.chatMessages.isNotEmpty()) it.chatMessages else persistedChat,
                 connectionStatus = if (loadedPairing != null) MuseConnectionStatus.CONNECTING else MuseConnectionStatus.UNPAIRED,
                 statusDetail = when {
@@ -475,6 +539,7 @@ class MuseGadgetManager @Inject constructor(
         disconnectSession()
         scope.launch {
             credentials.clearAll(CredentialKeys.MUSE_GADGET_PAIRING_JSON)
+            clearStandbyCardFile()
         }
         _state.update {
             it.copy(
@@ -493,9 +558,14 @@ class MuseGadgetManager @Inject constructor(
 
     private fun startConnectionLoop() {
         connectionJob?.cancel()
+        tokenRefreshJob?.cancel()
         val runGen = pairingGeneration
+        startProactiveTokenRefreshLoop(runGen)
         connectionJob = scope.launch {
             var backoffMs = 2_000L
+            var forceRefreshNext = false
+            var consecutiveAuthFailures = 0
+
             while (runGen == pairingGeneration) {
                 val current = pairingData ?: break
                 val id = identity ?: break
@@ -506,7 +576,7 @@ class MuseGadgetManager @Inject constructor(
                             statusDetail = "Sem conexão com a internet",
                         )
                     }
-                    delay(5_000L)
+                    awaitReconnectOrDelay(5_000L)
                     continue
                 }
 
@@ -517,21 +587,116 @@ class MuseGadgetManager @Inject constructor(
                     )
                 }
 
-                val activePairing = maybeRefreshToken(current, id)
-                if (activePairing == null) {
-                    delay(backoffMs)
-                    backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
-                    continue
+                val activePairing = when (val refresh = maybeRefreshToken(current, id, force = forceRefreshNext)) {
+                    is RefreshOutcome.Refreshed -> {
+                        forceRefreshNext = false
+                        consecutiveAuthFailures = 0
+                        refresh.data
+                    }
+                    is RefreshOutcome.TransientFailure -> {
+                        _state.update {
+                            it.copy(
+                                connectionStatus = MuseConnectionStatus.RECONNECTING,
+                                statusDetail = "Aguardando renovação do token Muse…",
+                            )
+                        }
+                        awaitReconnectOrDelay(backoffMs)
+                        backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                        continue
+                    }
+                    is RefreshOutcome.AuthRejected -> {
+                        if (!forceRefreshNext) {
+                            // Keep trying with the current access token first in case it is still valid.
+                            current
+                        } else {
+                            consecutiveAuthFailures += 1
+                            forceRefreshNext = true
+                            val expired = consecutiveAuthFailures >= 3
+                            _state.update {
+                                it.copy(
+                                    connectionStatus = if (expired) MuseConnectionStatus.ERROR else MuseConnectionStatus.RECONNECTING,
+                                    statusDetail = if (expired) {
+                                        buildAuthExpiredDetail(refresh.status, refresh.detail)
+                                    } else {
+                                        "Sessão Muse recusada (HTTP ${refresh.status ?: 401}). Tentando reconectar…"
+                                    },
+                                )
+                            }
+                            if (expired) {
+                                awaitReconnectOrDelay(LONG_AUTH_BACKOFF_MS)
+                            } else {
+                                awaitReconnectOrDelay(backoffMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                            }
+                            continue
+                        }
+                    }
                 }
 
                 val apiRoot = MuseServerHosts.resolveApiRoot(activePairing.apiUrlV2)
                 var vmResult = cloudApi.fetchVms(activePairing.accessToken, apiRoot)
-                if (vmResult.status == 401) {
-                    val refreshed = refreshNow(activePairing, id) ?: break
-                    vmResult = cloudApi.fetchVms(refreshed.accessToken, apiRoot)
-                    if (vmResult.status == 401) {
-                        unpair("Sessão Muse expirada. Pareie novamente.")
-                        break
+                if (vmResult.status == 401 || vmResult.status == 403) {
+                    when (val forced = refreshNow(activePairing, id, force = true)) {
+                        is RefreshOutcome.Refreshed -> {
+                            consecutiveAuthFailures = 0
+                            forceRefreshNext = false
+                            vmResult = cloudApi.fetchVms(forced.data.accessToken, apiRoot)
+                        }
+                        is RefreshOutcome.TransientFailure -> {
+                            _state.update {
+                                it.copy(
+                                    connectionStatus = MuseConnectionStatus.RECONNECTING,
+                                    statusDetail = "Aguardando renovação do token Muse…",
+                                )
+                            }
+                            awaitReconnectOrDelay(backoffMs)
+                            backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                            continue
+                        }
+                        is RefreshOutcome.AuthRejected -> {
+                            consecutiveAuthFailures += 1
+                            forceRefreshNext = true
+                            val expired = consecutiveAuthFailures >= 3
+                            _state.update {
+                                it.copy(
+                                    connectionStatus = if (expired) MuseConnectionStatus.ERROR else MuseConnectionStatus.RECONNECTING,
+                                    statusDetail = if (expired) {
+                                        buildAuthExpiredDetail(forced.status, forced.detail)
+                                    } else {
+                                        "Sessão Muse recusada (HTTP ${forced.status ?: 401}). Tentando reconectar…"
+                                    },
+                                )
+                            }
+                            if (expired) {
+                                awaitReconnectOrDelay(LONG_AUTH_BACKOFF_MS)
+                            } else {
+                                awaitReconnectOrDelay(backoffMs)
+                                backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                            }
+                            continue
+                        }
+                    }
+                    if (vmResult.status == 401 || vmResult.status == 403) {
+                        consecutiveAuthFailures += 1
+                        forceRefreshNext = true
+                        val expired = consecutiveAuthFailures >= 3
+                        _state.update {
+                            it.copy(
+                                connectionStatus = if (expired) MuseConnectionStatus.ERROR else MuseConnectionStatus.RECONNECTING,
+                                statusDetail = if (expired) {
+                                    buildAuthExpiredDetail(vmResult.status, vmResult.errorDetail)
+                                } else {
+                                    "Sessão Muse recusada (HTTP ${vmResult.status}). Tentando reconectar…"
+                                },
+                            )
+                        }
+                        if (expired) {
+                            awaitReconnectOrDelay(LONG_AUTH_BACKOFF_MS)
+                        } else {
+                            awaitReconnectOrDelay(backoffMs)
+                            backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
+                        }
+                        continue
                     }
                 }
                 val vm = pickVm(vmResult.vms, activePairing.preferredVmId)
@@ -542,14 +707,14 @@ class MuseGadgetManager @Inject constructor(
                             statusDetail = "Nenhuma VM disponível (HTTP ${vmResult.status ?: 0})",
                         )
                     }
-                    delay(backoffMs)
+                    awaitReconnectOrDelay(backoffMs)
                     backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
                     continue
                 }
 
                 val vmSessionId = vm.sessionId()
                 if (vmSessionId.isEmpty()) {
-                    delay(backoffMs)
+                    awaitReconnectOrDelay(backoffMs)
                     backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
                     continue
                 }
@@ -570,6 +735,7 @@ class MuseGadgetManager @Inject constructor(
                     isOwned = { runGen == pairingGeneration && pairingData != null },
                     onRegistered = { museName ->
                         backoffMs = 2_000L
+                        consecutiveAuthFailures = 0
                         _state.update {
                             it.copy(
                                 connectionStatus = MuseConnectionStatus.CONNECTED,
@@ -599,16 +765,17 @@ class MuseGadgetManager @Inject constructor(
                             )
                         }
                         cloudApi.wakeVm(activePairing.accessToken, vmSessionId, apiRoot)
-                        delay(5_000L)
+                        awaitReconnectOrDelay(5_000L)
                     }
                     MuseSessionOutcome.AUTH_REJECTED, MuseSessionOutcome.FORBIDDEN -> {
+                        forceRefreshNext = true
                         _state.update {
                             it.copy(
                                 connectionStatus = MuseConnectionStatus.RECONNECTING,
                                 statusDetail = "Renovando sessão Muse…",
                             )
                         }
-                        delay(3_000L)
+                        awaitReconnectOrDelay(3_000L)
                     }
                     MuseSessionOutcome.CLOSED -> {
                         _state.update {
@@ -617,7 +784,7 @@ class MuseGadgetManager @Inject constructor(
                                 statusDetail = "Reconectando em ${backoffMs / 1000}s…",
                             )
                         }
-                        delay(backoffMs)
+                        awaitReconnectOrDelay(backoffMs)
                         backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
                     }
                 }
@@ -625,36 +792,90 @@ class MuseGadgetManager @Inject constructor(
         }
     }
 
-    private suspend fun maybeRefreshToken(current: MusePairingData, id: MuseIdentity): MusePairingData? {
-        val ageMs = System.currentTimeMillis() - current.refreshedAtMs
-        if (current.refreshedAtMs > 0L && ageMs < TOKEN_REFRESH_AGE_MS) return current
-        return refreshNow(current, id) ?: current
+    private suspend fun awaitReconnectOrDelay(delayMs: Long) {
+        withTimeoutOrNull(delayMs) {
+            reconnectSignal.receive()
+        }
     }
 
-    private suspend fun refreshNow(current: MusePairingData, id: MuseIdentity): MusePairingData? {
-        val apiRoot = MuseServerHosts.resolveApiRoot(current.apiUrlV2)
+    private fun buildAuthExpiredDetail(status: Int?, detail: String?): String {
+        val code = status ?: 401
+        val clean = detail?.trim()?.takeIf { it.isNotEmpty() && it.length <= 80 }
+        return if (clean != null) {
+            "Sessão Muse expirada (HTTP $code: $clean). Toque em Revalidar para parear novamente via Bluetooth."
+        } else {
+            "Sessão Muse expirada (HTTP $code). Toque em Revalidar para parear novamente via Bluetooth."
+        }
+    }
+
+    private fun startProactiveTokenRefreshLoop(runGen: Long) {
+        tokenRefreshJob?.cancel()
+        tokenRefreshJob = scope.launch {
+            while (runGen == pairingGeneration) {
+                delay(TOKEN_CHECK_INTERVAL_MS)
+                val current = pairingData ?: break
+                val id = identity ?: break
+                if (activeSession?.isRegistered != true) continue
+                if (!isOnline()) continue
+                val ageMs = System.currentTimeMillis() - current.refreshedAtMs
+                if (current.refreshedAtMs <= 0L || ageMs >= TOKEN_REFRESH_AGE_MS) {
+                    runCatching { refreshNow(current, id, force = false) }
+                        .onFailure { err -> Log.w(TAG, "Proactive token refresh failed: ${err.message}") }
+                }
+            }
+        }
+    }
+
+    private suspend fun maybeRefreshToken(
+        current: MusePairingData,
+        id: MuseIdentity,
+        force: Boolean = false,
+    ): RefreshOutcome {
+        if (!force) {
+            val ageMs = System.currentTimeMillis() - current.refreshedAtMs
+            if (current.refreshedAtMs > 0L && ageMs < TOKEN_REFRESH_AGE_MS) {
+                return RefreshOutcome.Refreshed(current)
+            }
+        }
+        return refreshNow(current, id, force = force)
+    }
+
+    private suspend fun refreshNow(
+        current: MusePairingData,
+        id: MuseIdentity,
+        force: Boolean = false,
+    ): RefreshOutcome = refreshMutex.withLock {
+        val latest = pairingData ?: current
+        if (!force) {
+            val ageMs = System.currentTimeMillis() - latest.refreshedAtMs
+            if (latest.refreshedAtMs > 0L && ageMs < MIN_REFRESH_INTERVAL_MS) {
+                return@withLock RefreshOutcome.Refreshed(latest)
+            }
+        }
+        val apiRoot = MuseServerHosts.resolveApiRoot(latest.apiUrlV2)
         val result = cloudApi.refreshDeviceToken(
-            refreshToken = current.refreshToken,
+            refreshToken = latest.refreshToken,
             deviceId = id.deviceId,
             apiRoot = apiRoot,
             sdkToken = sdkToken,
         )
         val tokens = result.tokens
         if (tokens != null) {
-            val updated = current.copy(
+            val updated = latest.copy(
                 accessToken = tokens.accessToken,
                 refreshToken = tokens.refreshToken,
                 refreshedAtMs = System.currentTimeMillis(),
             )
             savePairing(updated)
-            return updated
+            return@withLock RefreshOutcome.Refreshed(updated)
         }
-        if (result.status == 401) {
-            unpair("Token Muse recusado. Pareie novamente.")
-            return null
+        if (result.status == 401 || result.status == 403) {
+            val detailSuffix = result.errorDetail?.let { " ($it)" }.orEmpty()
+            Log.w(TAG, "Token refresh rejected (HTTP ${result.status})$detailSuffix; keeping pairing for retry")
+            return@withLock RefreshOutcome.AuthRejected(result.status, result.errorDetail)
         }
         Log.w(TAG, "Token refresh deferred (HTTP ${result.status ?: -1})")
-        return current
+        return@withLock RefreshOutcome.TransientFailure(result.status)
     }
 
     private fun pickVm(vms: List<MuseVm>, preferredId: String): MuseVm? {
@@ -799,7 +1020,12 @@ class MuseGadgetManager @Inject constructor(
     fun showCard(card: MuseScreenCard) {
         cardExpiryJob?.cancel()
         _state.update { it.copy(activeCard = card) }
-        val expiresAt = card.expiresAtMs ?: return
+        val expiresAt = card.expiresAtMs
+        if (expiresAt == null) {
+            scope.launch { saveStandbyCard(card) }
+            return
+        }
+        scope.launch { clearStandbyCardFile() }
         val delayMs = (expiresAt - System.currentTimeMillis()).coerceAtLeast(1_000L)
         cardExpiryJob = scope.launch {
             delay(delayMs)
@@ -811,6 +1037,28 @@ class MuseGadgetManager @Inject constructor(
         cardExpiryJob?.cancel()
         cardExpiryJob = null
         _state.update { it.copy(activeCard = null) }
+        scope.launch { clearStandbyCardFile() }
+    }
+
+    private fun standbyCardFile(): File = File(context.filesDir, "muse_standby_card.json")
+
+    private fun loadStandbyCard(): MuseScreenCard? = runCatching {
+        val file = standbyCardFile()
+        if (!file.exists()) return null
+        val card = json.decodeFromString<MuseScreenCard>(file.readText())
+        val expires = card.expiresAtMs
+        if (expires != null && expires <= System.currentTimeMillis()) {
+            file.delete()
+            null
+        } else card
+    }.getOrNull()
+
+    private fun saveStandbyCard(card: MuseScreenCard) {
+        runCatching { standbyCardFile().writeText(json.encodeToString(card)) }
+    }
+
+    private fun clearStandbyCardFile() {
+        runCatching { standbyCardFile().delete() }
     }
 
     private fun upsertMessage(msg: MuseChatMessage) {
@@ -851,6 +1099,8 @@ class MuseGadgetManager @Inject constructor(
     private fun disconnectSession() {
         connectionJob?.cancel()
         connectionJob = null
+        tokenRefreshJob?.cancel()
+        tokenRefreshJob = null
         subscribeJob?.cancel()
         subscribeJob = null
         val session = activeSession
@@ -871,7 +1121,10 @@ class MuseGadgetManager @Inject constructor(
 
     companion object {
         private const val TAG = "MuseGadgetManager"
-        private const val TOKEN_REFRESH_AGE_MS = 3L * 60L * 60L * 1000L
+        private const val TOKEN_REFRESH_AGE_MS = 2L * 60L * 60L * 1000L
+        private const val TOKEN_CHECK_INTERVAL_MS = 15L * 60L * 1000L
+        private const val MIN_REFRESH_INTERVAL_MS = 60_000L
         private const val MAX_BACKOFF_MS = 30_000L
+        private const val LONG_AUTH_BACKOFF_MS = 15L * 60L * 1000L
     }
 }

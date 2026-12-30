@@ -52,6 +52,7 @@ enum class RestDisplayMode(val label: String) {
     BACKGROUND("Padrão"),
     MUSIC("Música"),
     CLOCK("Relógio"),
+    MUSE("Muse"),
 }
 
 enum class RestTimeSize(val label: String, val fontSizeSp: Int) {

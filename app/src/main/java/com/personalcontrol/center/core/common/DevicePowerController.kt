@@ -8,6 +8,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.UserPreferences
+import kotlin.math.abs
 
 /**
  * Controls per-window StandBy behavior (keep screen on, per-window brightness,
@@ -28,13 +29,49 @@ object DevicePowerController {
         false
     }
 
-    fun applyWindowPreferences(
+    fun resolveTargetBrightness(
+        preferences: UserPreferences,
+        isIdleLocked: Boolean,
+        currentHour: Int,
+        idleBrightness: Float,
+        hasManualIdleOverride: Boolean = false,
+    ): Float {
+        val nightScheduleActive = preferences.autoNightDimEnabled &&
+            isWithinNightSchedule(currentHour, preferences.nightStartHour, preferences.nightEndHour)
+        return when {
+            isIdleLocked -> if (hasManualIdleOverride) {
+                idleBrightness.coerceIn(0.05f, 1.0f)
+            } else {
+                idleBrightness.coerceIn(0.03f, 0.35f)
+            }
+            nightScheduleActive -> preferences.nightBrightness.coerceIn(0.03f, 0.5f)
+            preferences.brightnessMode == BrightnessMode.AUTO -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            preferences.brightnessMode == BrightnessMode.MANUAL -> preferences.manualBrightness.coerceIn(0.05f, 1.0f)
+            else -> preferences.nightBrightness.coerceIn(0.03f, 0.5f)
+        }
+    }
+
+    /** Lightweight per-window brightness update that avoids touching system bars, flags, or insets. */
+    fun applyWindowBrightness(activity: Activity, targetBrightness: Float) {
+        val window = activity.window
+        val layoutParams = window.attributes
+        val current = layoutParams.screenBrightness
+        val same = if (targetBrightness < 0f && current < 0f) {
+            true
+        } else {
+            abs(current - targetBrightness) <= 0.001f
+        }
+        if (!same) {
+            layoutParams.screenBrightness = targetBrightness
+            window.attributes = layoutParams
+        }
+    }
+
+    /** Applies keep-screen-on flag, cutout mode, orientation lock, and immersive bars. */
+    fun applyWindowChrome(
         activity: Activity,
         preferences: UserPreferences,
-        isIdleLocked: Boolean = false,
         allowScreenOffOnBattery: Boolean = false,
-        currentHour: Int = java.time.LocalTime.now().hour,
-        idleBrightness: Float = 0.35f,
     ) {
         val window = activity.window
 
@@ -52,27 +89,8 @@ object DevicePowerController {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val layoutParams = window.attributes
         val targetCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        var attrsChanged = false
         if (layoutParams.layoutInDisplayCutoutMode != targetCutoutMode) {
             layoutParams.layoutInDisplayCutoutMode = targetCutoutMode
-            attrsChanged = true
-        }
-
-        // Per-window brightness (ultra-low during Idle Standby, optional scheduled night dim)
-        val nightScheduleActive = preferences.autoNightDimEnabled &&
-            isWithinNightSchedule(currentHour, preferences.nightStartHour, preferences.nightEndHour)
-        val targetBrightness = when {
-            isIdleLocked -> idleBrightness.coerceIn(0.03f, 0.35f)
-            nightScheduleActive -> preferences.nightBrightness.coerceIn(0.03f, 0.5f)
-            preferences.brightnessMode == BrightnessMode.AUTO -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            preferences.brightnessMode == BrightnessMode.MANUAL -> preferences.manualBrightness.coerceIn(0.05f, 1.0f)
-            else -> preferences.nightBrightness.coerceIn(0.03f, 0.5f)
-        }
-        if (layoutParams.screenBrightness != targetBrightness) {
-            layoutParams.screenBrightness = targetBrightness
-            attrsChanged = true
-        }
-        if (attrsChanged) {
             window.attributes = layoutParams
         }
 
@@ -93,5 +111,25 @@ object DevicePowerController {
         } else {
             insetsController.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    fun applyWindowPreferences(
+        activity: Activity,
+        preferences: UserPreferences,
+        isIdleLocked: Boolean = false,
+        allowScreenOffOnBattery: Boolean = false,
+        currentHour: Int = java.time.LocalTime.now().hour,
+        idleBrightness: Float = 0.35f,
+        hasManualIdleOverride: Boolean = false,
+    ) {
+        applyWindowChrome(activity, preferences, allowScreenOffOnBattery)
+        val targetBrightness = resolveTargetBrightness(
+            preferences = preferences,
+            isIdleLocked = isIdleLocked,
+            currentHour = currentHour,
+            idleBrightness = idleBrightness,
+            hasManualIdleOverride = hasManualIdleOverride,
+        )
+        applyWindowBrightness(activity, targetBrightness)
     }
 }

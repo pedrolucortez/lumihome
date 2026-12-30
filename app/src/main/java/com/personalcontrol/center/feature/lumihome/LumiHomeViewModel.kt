@@ -1,14 +1,26 @@
 package com.personalcontrol.center.feature.lumihome
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.personalcontrol.center.core.common.AmbientNoisePlayer
+import com.personalcontrol.center.core.common.AmbientSound
+import com.personalcontrol.center.core.common.BrazilRadioCategory
+import com.personalcontrol.center.core.common.BrazilRadioPlayer
+import com.personalcontrol.center.core.common.BrazilRadioStation
 import com.personalcontrol.center.data.repository.DashboardRepository
+import com.personalcontrol.center.data.repository.RedmineRepository
 import com.personalcontrol.center.data.repository.ReminderRepository
 import com.personalcontrol.center.domain.model.Reminder
 import com.personalcontrol.center.domain.model.ReminderPriority
+import com.personalcontrol.center.integrations.news.RssNewsClient
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -24,6 +36,8 @@ import com.personalcontrol.center.integrations.recipes.RecipesClient
 import com.personalcontrol.center.integrations.spotify.SpotifyApiClient
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
 import com.personalcontrol.center.integrations.spotify.SpotifyLocalMediaBridge
+import com.personalcontrol.center.integrations.spotify.SpotifyLyricsClient
+import com.personalcontrol.center.integrations.spotify.TrackLyricsState
 import com.personalcontrol.center.integrations.weather.OpenMeteoWeatherClient
 import com.personalcontrol.center.core.security.AppBackupManager
 import com.personalcontrol.center.core.security.BackupSummary
@@ -66,6 +80,7 @@ class LumiHomeViewModel @Inject constructor(
     private val weatherClient: OpenMeteoWeatherClient,
     private val spotify: SpotifyApiClient,
     private val localSpotify: SpotifyLocalMediaBridge,
+    private val spotifyLyricsClient: SpotifyLyricsClient,
     private val userPreferences: UserPreferencesDataStore,
     private val idleModeController: IdleModeController,
     private val quotesClient: MarketQuotesClient,
@@ -75,6 +90,10 @@ class LumiHomeViewModel @Inject constructor(
     val oauthManager: OAuthCallbackManager,
     val museGadget: MuseGadgetManager,
     val pomodoro: com.personalcontrol.center.core.common.PomodoroController,
+    private val redmineRepository: RedmineRepository,
+    private val rssNewsClient: RssNewsClient,
+    private val ambientNoisePlayer: AmbientNoisePlayer,
+    private val brazilRadioPlayer: BrazilRadioPlayer,
     @ApplicationContext context: Context,
 ) : ViewModel() {
     internal val tools = LumiToolsController(context)
@@ -94,8 +113,14 @@ class LumiHomeViewModel @Inject constructor(
     val quotes = quotesClient.state
     val recipes = recipesClient.state
     val weather = weatherClient.state
+    val rssNews = rssNewsClient.state
+    val ambientNoise = ambientNoisePlayer.state
+    val brazilRadio = brazilRadioPlayer.state
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
+    private val photoFrameDir = File(appContext.filesDir, "photo_frame").apply { mkdirs() }
+    private val _localFramePhotos = MutableStateFlow(loadLocalFramePhotos())
+    val localFramePhotos = _localFramePhotos.asStateFlow()
     private val _profile = MutableStateFlow(prefs.getString("profile", "Pedro") ?: "Pedro")
     val profile = _profile.asStateFlow()
     private val _profilePhoto = MutableStateFlow(loadProfilePhoto())
@@ -179,6 +204,7 @@ class LumiHomeViewModel @Inject constructor(
     fun reloadUiPrefsFromStorage() {
         _profile.value = prefs.getString("profile", "Pedro") ?: "Pedro"
         _profilePhoto.value = loadProfilePhoto()
+        _localFramePhotos.value = loadLocalFramePhotos()
         _habits.value = prefs.getStringSet(todayKey(), emptySet()).orEmpty().toSet()
         _routines.value = listOf("Pedro", "Paulo").associateWith { loadRoutines(it) }
         _routineDone.value = loadRoutineDone()
@@ -229,6 +255,119 @@ class LumiHomeViewModel @Inject constructor(
         notify("Foto de perfil removida")
     }
 
+    private fun loadLocalFramePhotos(): List<String> {
+        val raw = prefs.getString("photo_frame_paths", null)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                array.optString(i).takeIf { it.isNotBlank() && File(it).exists() }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistLocalFramePhotos(paths: List<String>) {
+        val array = JSONArray()
+        paths.forEach { array.put(it) }
+        prefs.edit().putString("photo_frame_paths", array.toString()).apply()
+        _localFramePhotos.value = paths
+    }
+
+    fun addFramePhotos(uris: List<Uri>) = viewModelScope.launch(Dispatchers.IO) {
+        if (uris.isEmpty()) return@launch
+        photoFrameDir.mkdirs()
+        val added = mutableListOf<String>()
+        for (uri in uris) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                val longest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+                var sample = 1
+                while (longest / sample > 1440) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val decoded = appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                } ?: error("Imagem inválida")
+                val targetFile = File(photoFrameDir, "frame_${UUID.randomUUID()}.jpg")
+                targetFile.outputStream().use { out ->
+                    decoded.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                }
+                decoded.recycle()
+                added += targetFile.absolutePath
+            }
+        }
+        if (added.isNotEmpty()) {
+            persistLocalFramePhotos(_localFramePhotos.value + added)
+            notify(if (added.size == 1) "1 foto adicionada à moldura" else "${added.size} fotos adicionadas à moldura")
+        } else {
+            notify("Não foi possível importar as fotos selecionadas")
+        }
+    }
+
+    fun removeFramePhoto(path: String) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching { File(path).delete() }
+        persistLocalFramePhotos(_localFramePhotos.value.filterNot { it == path })
+    }
+
+    fun clearFramePhotos() = viewModelScope.launch(Dispatchers.IO) {
+        runCatching { photoFrameDir.listFiles()?.forEach { it.delete() } }
+        persistLocalFramePhotos(emptyList())
+        notify("Fotos da moldura removidas")
+    }
+
+    fun refreshNews(feed: String = rssNewsClient.state.value.feed, force: Boolean = false) =
+        viewModelScope.launch { rssNewsClient.refresh(feed, force) }
+
+    fun toggleAmbientSound(sound: AmbientSound? = null) = ambientNoisePlayer.toggle(sound)
+    fun selectAmbientSound(sound: AmbientSound) = ambientNoisePlayer.selectSound(sound)
+    fun nextAmbientStation() = ambientNoisePlayer.nextStation()
+    fun setAmbientVolume(volume: Float) = ambientNoisePlayer.setVolume(volume)
+
+    fun ensureBrazilRadioLoaded() = brazilRadioPlayer.ensureLoaded()
+    fun selectBrazilRadioCategory(category: BrazilRadioCategory, force: Boolean = false) =
+        brazilRadioPlayer.selectCategory(category, force)
+    fun searchBrazilRadio(query: String) = brazilRadioPlayer.search(query)
+    fun playBrazilRadioStation(station: BrazilRadioStation) = brazilRadioPlayer.playStation(station)
+    fun toggleBrazilRadio() = brazilRadioPlayer.togglePlayPause()
+    fun nextBrazilRadioStation() = brazilRadioPlayer.nextStation()
+    fun previousBrazilRadioStation() = brazilRadioPlayer.previousStation()
+    fun toggleBrazilRadioFavorite(station: BrazilRadioStation) = brazilRadioPlayer.toggleFavorite(station)
+    fun setBrazilRadioVolume(volume: Float) = brazilRadioPlayer.setVolume(volume)
+
+    fun logRedmineQuickTime(issueId: Int, hours: Double, comment: String = "Lançamento rápido pelo painel") =
+        viewModelScope.launch {
+            redmineRepository.logTime(issueId, hours, comment)
+                .onSuccess {
+                    val label = if (hours == 0.5) "30 min" else if (hours == 1.0) "1h" else "${hours}h"
+                    notify("+$label lançado na #$issueId")
+                }
+                .onFailure { notify(it.message ?: "Falha ao lançar horas no Redmine") }
+        }
+
+    fun openSpotifyUri(rawUri: String) {
+        val uriStr = rawUri.trim()
+        if (uriStr.isEmpty()) {
+            openSpotifyApp()
+            return
+        }
+        val parsed = runCatching { Uri.parse(uriStr) }.getOrNull() ?: run {
+            notify("Link do Spotify inválido")
+            return
+        }
+        val targeted = Intent(Intent.ACTION_VIEW, parsed).apply {
+            setPackage("com.spotify.music")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching { appContext.startActivity(targeted) }.isSuccess ||
+            runCatching {
+                appContext.startActivity(
+                    Intent(Intent.ACTION_VIEW, parsed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.isSuccess
+        if (!opened) notify("Não foi possível abrir no Spotify")
+    }
+
     suspend fun exportBackup(password: String): Result<Pair<ByteArray, BackupSummary>> =
         backupManager.exportToBytes(password)
 
@@ -272,8 +411,7 @@ class LumiHomeViewModel @Inject constructor(
     }
     fun enterRestMode() = idleModeController.enterIdleNow()
     fun setManualBrightness(value: Float) = viewModelScope.launch {
-        userPreferences.setBrightnessMode(BrightnessMode.MANUAL)
-        userPreferences.setManualBrightness(value.coerceIn(0.05f, 1f))
+        userPreferences.setManualBrightnessWithMode(value.coerceIn(0.05f, 1f))
     }
     fun refresh() = viewModelScope.launch { home.refresh() }
     suspend fun savedUrl() = home.savedUrl()
@@ -456,6 +594,17 @@ class LumiHomeViewModel @Inject constructor(
         if (localSpotify.hasActiveSession() && localSpotify.seekTo(positionMs).isSuccess) return@launch
         if (spotify.isConfigured()) spotify.seekTo(positionMs).onFailure { notify("Não foi possível avançar a faixa") }
         else notify("Sessão Spotify indisponível")
+    }
+
+    suspend fun fetchLyrics(
+        trackName: String,
+        artistName: String,
+        albumName: String,
+        durationMs: Long,
+    ): TrackLyricsState = spotifyLyricsClient.fetchLyrics(trackName, artistName, albumName, durationMs)
+
+    fun setMusicLyricsEnabled(enabled: Boolean) = viewModelScope.launch {
+        userPreferences.setRestMusicLyricsEnabled(enabled)
     }
 
     /** Foto atual da câmera, já reduzida e decodificada fora da thread da interface. */

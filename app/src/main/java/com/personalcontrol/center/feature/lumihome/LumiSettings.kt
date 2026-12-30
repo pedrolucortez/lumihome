@@ -49,7 +49,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personalcontrol.center.core.common.DevicePowerController
 import com.personalcontrol.center.core.common.HomeLauncherHelper
+import com.personalcontrol.center.core.common.findActivity
 import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.IdleTimeout
 import com.personalcontrol.center.core.datastore.RestBackground
@@ -194,14 +196,40 @@ private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, o
 @Composable
 private fun ScreenSettings(settings: SettingsViewModel = hiltViewModel()) {
     val prefs = rememberPreferences(settings)
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    var localBrightness by remember { mutableFloatStateOf(prefs.manualBrightness.coerceIn(0.05f, 1f)) }
+    var draggingBrightness by remember { mutableStateOf(false) }
+    LaunchedEffect(prefs.manualBrightness, draggingBrightness) {
+        if (!draggingBrightness) {
+            localBrightness = prefs.manualBrightness.coerceIn(0.05f, 1f)
+        }
+    }
     LauncherSettingsPanel()
     LumiPanel {
         LumiLabel("Brilho", 16, bold = true)
         LumiLabel("Vale só para o aplicativo, sem mudar o brilho do aparelho.", 12, LumiMuted)
         ChoiceRow(BrightnessMode.entries, prefs.brightnessMode, { it.label }) { settings.setBrightnessMode(it) }
-        if (prefs.brightnessMode == BrightnessMode.MANUAL) Slider(prefs.manualBrightness, { settings.setManualBrightness(it) },
-            valueRange = .05f..1f, colors = SliderDefaults.colors(thumbColor = LumiPrimary,
-                activeTrackColor = LumiPrimary, inactiveTrackColor = LumiBorder))
+        if (prefs.brightnessMode == BrightnessMode.MANUAL) {
+            Slider(
+                value = localBrightness,
+                onValueChange = {
+                    draggingBrightness = true
+                    localBrightness = it
+                    activity?.let { act -> DevicePowerController.applyWindowBrightness(act, it) }
+                },
+                onValueChangeFinished = {
+                    draggingBrightness = false
+                    settings.setManualBrightness(localBrightness)
+                },
+                valueRange = .05f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = LumiPrimary,
+                    activeTrackColor = LumiPrimary,
+                    inactiveTrackColor = LumiBorder,
+                ),
+            )
+        }
         SwitchRow("Escurecer à noite", "Reduz o brilho das 22h às 7h.", prefs.autoNightDimEnabled) { settings.setAutoNightDim(it) }
     }
     LumiPanel {

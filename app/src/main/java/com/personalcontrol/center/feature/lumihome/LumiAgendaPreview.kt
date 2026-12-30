@@ -27,6 +27,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private val agendaLocaleBr = Locale.forLanguageTag("pt-BR")
+private val agendaMonthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", agendaLocaleBr)
+private val agendaDayMonthFormatter = DateTimeFormatter.ofPattern("d MMM", agendaLocaleBr)
+private val agendaTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", agendaLocaleBr)
+
 @Composable
 internal fun LumiAgendaPreview(
     snapshot: DashboardSnapshot,
@@ -41,7 +46,6 @@ internal fun LumiAgendaPreview(
             addingReminder = false
         }
     }
-    val locale = Locale.forLanguageTag("pt-BR")
     val today = Instant.ofEpochMilli(currentTime()).atZone(ZoneId.systemDefault()).toLocalDate()
     val month = YearMonth.from(today)
     val first = month.atDay(1)
@@ -67,7 +71,7 @@ internal fun LumiAgendaPreview(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
                         LumiLabel("Agenda", 13, ink, true)
-                        LumiLabel(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)), 10, accent)
+                        LumiLabel(month.format(agendaMonthYearFormatter), 10, accent)
                     }
                     Spacer(Modifier.height(3.dp))
                     Row(Modifier.fillMaxWidth()) {
@@ -96,7 +100,7 @@ internal fun LumiAgendaPreview(
                     }
                     if (events.isEmpty()) LumiLabel("Sem compromissos hoje", 11, muted)
                     events.forEach { event ->
-                        val time = if (event.isAllDay) "Dia todo" else DateTimeFormatter.ofPattern("HH:mm", locale)
+                        val time = if (event.isAllDay) "Dia todo" else agendaTimeFormatter
                             .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(event.startTimeMs))
                         LumiLabel("$time · ${event.title}", 11, ink)
                     }
@@ -132,10 +136,10 @@ internal fun LumiAgendaPreview(
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    LumiLabel(today.format(DateTimeFormatter.ofPattern("d MMM", locale)), 18, accent, true)
+                    LumiLabel(today.format(agendaDayMonthFormatter), 18, accent, true)
                     val firstEvent = events.firstOrNull()
                     if (firstEvent != null) {
-                        val time = if (firstEvent.isAllDay) "Dia todo" else DateTimeFormatter.ofPattern("HH:mm", locale)
+                        val time = if (firstEvent.isAllDay) "Dia todo" else agendaTimeFormatter
                             .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(firstEvent.startTimeMs))
                         LumiLabel("$time · ${firstEvent.title}", 11, ink)
                     } else {

@@ -124,8 +124,8 @@ private fun ChipEditor(chip: QuickChip, exists: Boolean, connection: HomeConnect
         entitiesForChip(connection.entities, query, chip.actions.keys)
     }
     DialogStyle { Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LazyColumn(Modifier.fillMaxSize().background(LumiBg).imePadding().padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(18.dp).lumiGlassModalSurface().imePadding().padding(horizontal = 18.dp),
+            contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {

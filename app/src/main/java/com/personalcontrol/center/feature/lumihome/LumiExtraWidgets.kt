@@ -22,10 +22,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
+import com.personalcontrol.center.core.common.DevicePowerController
+import com.personalcontrol.center.core.common.findActivity
+import com.personalcontrol.center.core.common.rememberMediaVolumeController
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -61,9 +67,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.personalcontrol.center.core.common.PomodoroPreset
 
 private val extraQuoteGreen = Color(0xFF4ADE80)
 private val extraQuoteRed = Color(0xFFF87171)
@@ -88,7 +98,7 @@ internal fun PostItWidget(vm: LumiHomeViewModel, modifier: Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Rounded.StickyNote2, null, Modifier.size(17.dp), tint = style.accent)
+                Icon(Icons.AutoMirrored.Rounded.StickyNote2, null, Modifier.size(17.dp), tint = style.accent)
                 Text(
                     text = "Recados",
                     color = style.ink,
@@ -622,50 +632,18 @@ internal fun LightDimmerWidget(
 internal fun DeviceControlsWidget(vm: LumiHomeViewModel, modifier: Modifier) {
     val style = LocalCardStyle.current
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val prefs by vm.userPrefs.collectAsStateWithLifecycle()
-    var localBrightness by remember(prefs.manualBrightness) {
+    var localBrightness by remember {
         mutableFloatStateOf(prefs.manualBrightness.coerceIn(0.05f, 1f))
     }
-
-    val audioManager = remember(context) {
-        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    }
-    val maxVolume = remember(audioManager) {
-        audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
-    }
-    var localVolume by remember(audioManager) {
-        mutableFloatStateOf(audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: 0f)
-    }
-    var lastNonZeroVolume by remember { mutableFloatStateOf(localVolume.coerceAtLeast(1f)) }
-
-    DisposableEffect(context, audioManager) {
-        if (audioManager == null) return@DisposableEffect onDispose {}
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                val streamType = intent?.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1) ?: -1
-                if (streamType == -1 || streamType == AudioManager.STREAM_MUSIC) {
-                    val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
-                    localVolume = current
-                    if (current >= 1f) lastNonZeroVolume = current
-                }
-            }
+    var draggingBrightness by remember { mutableStateOf(false) }
+    LaunchedEffect(prefs.manualBrightness, draggingBrightness) {
+        if (!draggingBrightness) {
+            localBrightness = prefs.manualBrightness.coerceIn(0.05f, 1f)
         }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
-
-    fun applyVolume(v: Float) {
-        val clamped = v.coerceIn(0f, maxVolume.toFloat())
-        val rounded = clamped.roundToInt()
-        localVolume = clamped
-        if (rounded > 0) lastNonZeroVolume = rounded.toFloat()
-        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, rounded, 0)
-    }
+    val volumeController = rememberMediaVolumeController()
 
     Box(modifier.panelCard(style.background).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
@@ -678,8 +656,13 @@ internal fun DeviceControlsWidget(vm: LumiHomeViewModel, modifier: Modifier) {
                 Slider(
                     value = localBrightness,
                     onValueChange = {
+                        draggingBrightness = true
                         localBrightness = it
-                        vm.setManualBrightness(it)
+                        activity?.let { act -> DevicePowerController.applyWindowBrightness(act, it) }
+                    },
+                    onValueChangeFinished = {
+                        draggingBrightness = false
+                        vm.setManualBrightness(localBrightness)
                     },
                     valueRange = 0.05f..1f,
                     colors = SliderDefaults.colors(
@@ -706,10 +689,10 @@ internal fun DeviceControlsWidget(vm: LumiHomeViewModel, modifier: Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val muted = localVolume < 0.5f
+                val muted = volumeController.isMuted
                 val volIcon = when {
                     muted -> Icons.AutoMirrored.Rounded.VolumeOff
-                    localVolume / maxVolume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                    volumeController.volume / volumeController.maxVolume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
                     else -> Icons.AutoMirrored.Rounded.VolumeUp
                 }
                 Icon(
@@ -718,13 +701,14 @@ internal fun DeviceControlsWidget(vm: LumiHomeViewModel, modifier: Modifier) {
                     Modifier
                         .size(18.dp)
                         .clip(CircleShape)
-                        .clickable { applyVolume(if (muted) lastNonZeroVolume else 0f) },
+                        .clickable { volumeController.toggleMute() },
                     tint = if (muted) style.ink.copy(alpha = 0.55f) else style.ink,
                 )
                 Slider(
-                    value = localVolume,
-                    onValueChange = { applyVolume(it) },
-                    valueRange = 0f..maxVolume.toFloat(),
+                    value = volumeController.volume,
+                    onValueChange = volumeController::onVolumeDrag,
+                    onValueChangeFinished = volumeController::onVolumeDragFinished,
+                    valueRange = 0f..volumeController.maxVolume.toFloat(),
                     colors = SliderDefaults.colors(
                         thumbColor = style.ink,
                         activeTrackColor = style.ink.copy(alpha = 0.85f),
@@ -733,11 +717,14 @@ internal fun DeviceControlsWidget(vm: LumiHomeViewModel, modifier: Modifier) {
                     modifier = Modifier.weight(1f).height(24.dp),
                 )
                 Text(
-                    text = "${((localVolume / maxVolume) * 100f).roundToInt()}%",
+                    text = "${volumeController.percent}%",
                     color = style.ink.copy(alpha = 0.72f),
                     fontFamily = UrbanistFamily,
                     fontSize = 11.sp,
-                    modifier = Modifier.width(30.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 42.dp),
                 )
             }
         }
@@ -1118,7 +1105,7 @@ internal fun RecipesWidget(
                         .clickable { openTudoGostoso(context, recipe?.title.orEmpty(), vm) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.OpenInNew, "Abrir TudoGostoso", Modifier.size(14.dp), tint = fg)
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Abrir TudoGostoso", Modifier.size(14.dp), tint = fg)
                 }
             }
 
@@ -1186,9 +1173,7 @@ private fun RecipesModalDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(18.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF101918).copy(alpha = 0.92f))
-                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(24.dp))
+                    .lumiGlassModalSurface()
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1244,7 +1229,7 @@ private fun RecipesModalDialog(
                     LumiChip(if (state.searching) "Buscando…" else "Buscar aqui", icon = Icons.Rounded.Search) {
                         vm.searchRecipes(query)
                     }
-                    LumiChip("TudoGostoso", selected = true, icon = Icons.Rounded.OpenInNew) {
+                    LumiChip("TudoGostoso", selected = true, icon = Icons.AutoMirrored.Rounded.OpenInNew) {
                         openTudoGostoso(context, query.ifBlank { recipe?.title.orEmpty() }, vm)
                     }
                 }
@@ -1340,7 +1325,7 @@ private fun RecipesModalDialog(
                                         }
                                         vm.notify("${recipe.ingredients.size} ingredientes adicionados à lista")
                                     }
-                                    LumiChip("Ver no TudoGostoso", icon = Icons.Rounded.OpenInNew) {
+                                    LumiChip("Ver no TudoGostoso", icon = Icons.AutoMirrored.Rounded.OpenInNew) {
                                         openTudoGostoso(context, recipe.title, vm)
                                     }
                                 }
@@ -1424,6 +1409,752 @@ private fun RecipesModalDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Widget atalho para a tela de Timer (abre mesmo se a aba Timer for excluída).
+ */
+@Composable
+internal fun TimerShortcutWidget(
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    onOpenTimer: () -> Unit,
+) {
+    val style = LocalCardStyle.current
+    val state by vm.pomodoro.state.collectAsStateWithLifecycle()
+    val hasActive = state.isRunning || state.justFinished || state.remainingSeconds in 1 until state.durationSeconds
+    val progress = if (state.durationSeconds > 0 && hasActive) {
+        (state.remainingSeconds.toFloat() / state.durationSeconds.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val accent = if (state.justFinished) Color(0xFFFF9400) else style.accent
+
+    BoxWithConstraints(
+        modifier
+            .panelCard(if (state.justFinished) Color(0xFFFF9400).copy(alpha = 0.28f) else style.background)
+            .clickable(onClick = onOpenTimer)
+            .padding(10.dp),
+    ) {
+        val wide = maxWidth >= 190.dp
+        val tall = maxHeight >= 86.dp
+        if (wide) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.16f))
+                        .border(1.dp, accent.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Timer, null, Modifier.size(22.dp), tint = accent)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (state.justFinished) "Tempo esgotado!" else "Timer",
+                        color = style.ink,
+                        fontFamily = UrbanistFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when {
+                            state.isRunning -> "Rodando · toque para abrir"
+                            state.justFinished -> "Toque para silenciar"
+                            hasActive -> "Pausado · toque para abrir"
+                            else -> "Toque para abrir o timer"
+                        },
+                        color = style.ink.copy(alpha = 0.72f),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = if (hasActive) state.formatRemaining() else "00:00",
+                    color = if (hasActive) accent else style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(Icons.Rounded.Timer, null, Modifier.size(24.dp), tint = accent)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (hasActive) state.formatRemaining() else "Timer",
+                    color = if (hasActive) accent else style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = if (hasActive) 15.sp else 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+                if (tall) {
+                    Text(
+                        text = when {
+                            state.isRunning -> "Rodando"
+                            state.justFinished -> "Concluído"
+                            hasActive -> "Pausado"
+                            else -> "Abrir"
+                        },
+                        color = style.ink.copy(alpha = 0.72f),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (hasActive) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(style.ink.copy(alpha = 0.14f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress)
+                        .clip(RoundedCornerShape(50))
+                        .background(accent),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Widget interativo de Foco / Pomodoro conectado ao PomodoroController compartilhado.
+ */
+@Composable
+internal fun PomodoroFocusWidget(
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    onOpenTimer: () -> Unit,
+) {
+    val style = LocalCardStyle.current
+    val state by vm.pomodoro.state.collectAsStateWithLifecycle()
+    val progress = if (state.durationSeconds > 0) {
+        (1f - state.remainingSeconds.toFloat() / state.durationSeconds.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val accent = if (state.justFinished) Color(0xFFFF9400) else style.accent
+
+    BoxWithConstraints(
+        modifier
+            .panelCard(style.background)
+            .padding(10.dp),
+    ) {
+        val compact = maxHeight < 110.dp
+        val wide = maxWidth >= 190.dp
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.HourglassTop, null, Modifier.size(16.dp), tint = accent)
+                Text(
+                    text = if (state.preset == PomodoroPreset.BREAK_5) "Pausa" else "Foco",
+                    color = style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.completedCount > 0) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(accent.copy(alpha = 0.2f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = "${state.completedCount}×",
+                            color = accent,
+                            fontFamily = UrbanistFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (state.justFinished) "Fim!" else state.formatRemaining(),
+                    color = if (state.justFinished) accent else style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = if (wide) 24.sp else 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(onClick = onOpenTimer),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(style.ink.copy(alpha = 0.12f))
+                            .border(0.75.dp, style.ink.copy(alpha = 0.22f), CircleShape)
+                            .clickable { vm.pomodoro.reset() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Refresh, "Reiniciar", Modifier.size(15.dp), tint = style.ink)
+                    }
+                    Box(
+                        Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.25f))
+                            .border(1.dp, accent.copy(alpha = 0.65f), CircleShape)
+                            .clickable {
+                                if (state.justFinished) vm.pomodoro.dismissFinished()
+                                else vm.pomodoro.toggleStartPause()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (state.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            if (state.isRunning) "Pausar" else "Iniciar",
+                            Modifier.size(17.dp),
+                            tint = style.ink,
+                        )
+                    }
+                }
+            }
+
+            if (!compact || wide) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (wide) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            PomodoroPreset.entries.forEach { preset ->
+                                val selected = state.preset == preset
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (selected) accent.copy(alpha = 0.26f) else style.ink.copy(alpha = 0.08f))
+                                        .border(
+                                            0.75.dp,
+                                            if (selected) accent.copy(alpha = 0.7f) else style.ink.copy(alpha = 0.18f),
+                                            RoundedCornerShape(50),
+                                        )
+                                        .clickable { vm.pomodoro.selectPreset(preset) }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        preset.label,
+                                        color = style.ink,
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(style.ink.copy(alpha = 0.14f)),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progress)
+                                .clip(RoundedCornerShape(50))
+                                .background(accent),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Widget Relógio Mundial com fusos selecionados atualizados a cada minuto.
+ */
+@Composable
+internal fun WorldClockWidget(modifier: Modifier) {
+    val style = LocalCardStyle.current
+    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            tick = System.currentTimeMillis()
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
+        }
+    }
+    val formatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val zones = remember {
+        listOf(
+            "Brasília" to "America/Sao_Paulo",
+            "Lisboa" to "Europe/Lisbon",
+            "Nova York" to "America/New_York",
+            "Tóquio" to "Asia/Tokyo",
+        )
+    }
+
+    BoxWithConstraints(modifier.panelCard(style.background).padding(10.dp)) {
+        val showCount = when {
+            maxWidth >= 300.dp || maxHeight >= 160.dp -> 4
+            maxWidth >= 180.dp -> 3
+            else -> 2
+        }
+        val horizontalZones = maxWidth >= 220.dp && maxHeight < 130.dp
+        val visibleZones = zones.take(showCount)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Rounded.Public, null, Modifier.size(16.dp), tint = style.accent)
+                Text(
+                    "Relógio Mundial",
+                    color = style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (horizontalZones) {
+                Row(
+                    Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    visibleZones.forEach { (city, zoneId) ->
+                        val timeText = remember(tick, zoneId) {
+                            runCatching { ZonedDateTime.now(ZoneId.of(zoneId)).format(formatter) }.getOrDefault("--:--")
+                        }
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(style.ink.copy(alpha = 0.08f))
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                city,
+                                color = style.ink.copy(alpha = 0.72f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                timeText,
+                                color = style.ink,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                ) {
+                    visibleZones.forEach { (city, zoneId) ->
+                        val timeText = remember(tick, zoneId) {
+                            runCatching { ZonedDateTime.now(ZoneId.of(zoneId)).format(formatter) }.getOrDefault("--:--")
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(style.ink.copy(alpha = 0.08f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                city,
+                                color = style.ink.copy(alpha = 0.80f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                timeText,
+                                color = style.ink,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Widget Resumo da Casa: luzes ligadas, ar-condicionado, fechaduras e ação rápida "Apagar luzes".
+ */
+@Composable
+internal fun HomeSummaryWidget(
+    entities: List<HomeEntity>,
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    onOpenCasa: () -> Unit,
+) {
+    val style = LocalCardStyle.current
+    val lightsOn = remember(entities) { entities.filter { it.domain == "light" && it.on } }
+    val climateOn = remember(entities) { entities.count { it.domain == "climate" && it.climateOn } }
+    val switchesOn = remember(entities) { entities.count { it.domain == "switch" && it.on } }
+    val unlockedLocks = remember(entities) { entities.count { it.domain == "lock" && it.state == "unlocked" } }
+
+    BoxWithConstraints(
+        modifier
+            .panelCard(style.background)
+            .clickable(onClick = onOpenCasa)
+            .padding(10.dp),
+    ) {
+        val wide = maxWidth >= 190.dp
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.Home, null, Modifier.size(16.dp), tint = style.accent)
+                Text(
+                    "Resumo da Casa",
+                    color = style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (lightsOn.isNotEmpty() && wide) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(style.accent.copy(alpha = 0.22f))
+                            .border(0.75.dp, style.accent.copy(alpha = 0.55f), RoundedCornerShape(50))
+                            .clickable {
+                                lightsOn.forEach { vm.command("light", "turn_off", it.id) }
+                                vm.notify("Apagando ${lightsOn.size} luz(es)…")
+                            }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.PowerSettingsNew, null, Modifier.size(12.dp), tint = style.ink)
+                        Text(
+                            "Apagar",
+                            color = style.ink,
+                            fontFamily = UrbanistFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SummaryStatBadge(
+                    icon = Icons.Rounded.Lightbulb,
+                    value = "${lightsOn.size}",
+                    label = if (wide) "Luzes" else null,
+                    active = lightsOn.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                )
+                SummaryStatBadge(
+                    icon = Icons.Rounded.Thermostat,
+                    value = "$climateOn",
+                    label = if (wide) "Clima" else null,
+                    active = climateOn > 0,
+                    modifier = Modifier.weight(1f),
+                )
+                if (wide) {
+                    SummaryStatBadge(
+                        icon = Icons.Rounded.Power,
+                        value = "$switchesOn",
+                        label = "Tomadas",
+                        active = switchesOn > 0,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SummaryStatBadge(
+                    icon = if (unlockedLocks > 0) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                    value = if (unlockedLocks > 0) "$unlockedLocks" else "OK",
+                    label = if (wide) "Portas" else null,
+                    active = unlockedLocks > 0,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatBadge(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String,
+    label: String?,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val style = LocalCardStyle.current
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) style.accent.copy(alpha = 0.22f) else style.ink.copy(alpha = 0.08f))
+            .border(
+                0.75.dp,
+                if (active) style.accent.copy(alpha = 0.50f) else style.ink.copy(alpha = 0.14f),
+                RoundedCornerShape(10.dp),
+            )
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(icon, null, Modifier.size(15.dp), tint = if (active) style.accent else style.ink.copy(alpha = 0.72f))
+        Text(
+            value,
+            color = style.ink,
+            fontFamily = UrbanistFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        if (label != null) {
+            Text(
+                label,
+                color = style.ink.copy(alpha = 0.72f),
+                fontFamily = UrbanistFamily,
+                fontSize = 9.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Widget Hidratação / Água com meta diária de 2000 ml (8 copos de 250 ml), salvo por data.
+ */
+@Composable
+internal fun WaterTrackerWidget(modifier: Modifier) {
+    val style = LocalCardStyle.current
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("lumi_water_tracker", Context.MODE_PRIVATE) }
+    val todayKey = remember { "cups_${LocalDate.now()}" }
+    val goalCups = 8
+    var cups by remember(todayKey) { mutableIntStateOf(prefs.getInt(todayKey, 0).coerceIn(0, 20)) }
+    val waterColor = Color(0xFF38BDF8)
+    val goalReached = cups >= goalCups
+    val progress = (cups.toFloat() / goalCups.toFloat()).coerceIn(0f, 1f)
+
+    fun updateCups(next: Int) {
+        val clamped = next.coerceIn(0, 20)
+        cups = clamped
+        prefs.edit().putInt(todayKey, clamped).apply()
+    }
+
+    BoxWithConstraints(modifier.panelCard(style.background).padding(10.dp)) {
+        val wide = maxWidth >= 190.dp
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Rounded.WaterDrop, null, Modifier.size(16.dp), tint = if (goalReached) extraQuoteGreen else waterColor)
+                Text(
+                    "Água",
+                    color = style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Text(
+                    "${cups * 250} ml",
+                    color = if (goalReached) extraQuoteGreen else waterColor,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(style.ink.copy(alpha = 0.12f))
+                        .clickable { updateCups(cups - 1) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Remove, "Remover copo", Modifier.size(15.dp), tint = style.ink)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "$cups/$goalCups",
+                        color = style.ink,
+                        fontFamily = UrbanistFamily,
+                        fontSize = if (wide) 18.sp else 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (wide) {
+                        Text(
+                            if (goalReached) "Meta batida!" else "copos de 250 ml",
+                            color = style.ink.copy(alpha = 0.72f),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 10.sp,
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(waterColor.copy(alpha = 0.28f))
+                        .border(1.dp, waterColor.copy(alpha = 0.65f), CircleShape)
+                        .clickable { updateCups(cups + 1) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Add, "Adicionar copo", Modifier.size(16.dp), tint = style.ink)
+                }
+            }
+
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(style.ink.copy(alpha = 0.14f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(progress)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (goalReached) extraQuoteGreen else waterColor),
+                )
+            }
+        }
+    }
+}
+
+private val curatedDailyQuotes = listOf(
+    "A consistência transforma pequenos passos em grandes resultados." to "Provérbio",
+    "Feito é melhor que perfeito quando se busca evoluir todos os dias." to "Prática",
+    "Foque no que está sob o seu controle e deixe o resto fluir." to "Epicteto",
+    "A simplicidade é o último grau da sofisticação." to "Leonardo da Vinci",
+    "Respire fundo: cada recomeço carrega uma nova oportunidade." to "Reflexão",
+    "Disciplina é escolher o que você mais quer ao invés do que quer agora." to "Abraham Lincoln",
+    "Grandes ideias nascem quando a mente está calma e presente." to "Sabedoria",
+    "Aprender algo novo todos os dias mantém a mente jovem." to "Educação",
+    "Menos ruído, mais intenção no que realmente importa." to "Minimalismo",
+    "A gratidão transforma o suficiente em abundância." to "Reflexão",
+)
+
+/**
+ * Widget Frase do Dia com citações curadas e troca rápida por toque.
+ */
+@Composable
+internal fun DailyQuoteWidget(modifier: Modifier) {
+    val style = LocalCardStyle.current
+    val initialIndex = remember { LocalDate.now().dayOfYear % curatedDailyQuotes.size }
+    var index by remember { mutableIntStateOf(initialIndex) }
+    val (quote, author) = curatedDailyQuotes[index % curatedDailyQuotes.size]
+
+    Box(
+        modifier
+            .panelCard(style.background)
+            .clickable { index = (index + 1) % curatedDailyQuotes.size }
+            .padding(12.dp),
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Rounded.FormatQuote, null, Modifier.size(16.dp), tint = style.accent)
+                    Text(
+                        "Frase do dia",
+                        color = style.ink.copy(alpha = 0.78f),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Icon(Icons.Rounded.Refresh, "Próxima frase", Modifier.size(14.dp), tint = style.ink.copy(alpha = 0.6f))
+            }
+            Text(
+                text = "“$quote”",
+                color = style.ink,
+                fontFamily = UrbanistFamily,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "— $author",
+                color = style.accent,
+                fontFamily = UrbanistFamily,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

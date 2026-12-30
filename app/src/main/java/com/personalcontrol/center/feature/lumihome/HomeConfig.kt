@@ -3,6 +3,20 @@ package com.personalcontrol.center.feature.lumihome
 import kotlinx.serialization.Serializable
 import java.net.URI
 
+@Serializable
+data class LumiTabConfig(
+    val id: String,
+    val label: String,
+    val kind: String, // "painel", "inicio", "timer", "musica", "custom"
+)
+
+internal val defaultLumiTabs: List<LumiTabConfig> = listOf(
+    LumiTabConfig("painel", "Início", "painel"),
+    LumiTabConfig("inicio", "Casa", "inicio"),
+    LumiTabConfig("timer", "Timer", "timer"),
+    LumiTabConfig("musica", "Música", "musica"),
+)
+
 /** Preferências da integração. Ambiente ausente do mapa usa a associação automática por nome. */
 @Serializable
 data class HomeConfig(
@@ -11,11 +25,16 @@ data class HomeConfig(
     val panelWidgets: List<PanelWidget?>? = null,
     val panelLayout: List<PanelGridTile>? = null,
     val homeLayout: List<PanelGridTile>? = null,
+    val tabs: List<LumiTabConfig>? = null,
+    val customTabLayouts: Map<String, List<PanelGridTile>> = emptyMap(),
     val panelWallpaper: String = "original",
     val panelCardStyle: CardStyle = CardStyle(),
     val panelCardOverrides: Map<String, CardStyle> = emptyMap(),
     val homeTitle: String = "Minha Casa",
 )
+
+internal fun HomeConfig.resolvedTabs(): List<LumiTabConfig> =
+    tabs?.takeIf { it.isNotEmpty() } ?: defaultLumiTabs
 
 @Serializable
 data class PanelGridTile(
@@ -27,6 +46,7 @@ data class PanelGridTile(
     val rowSpan: Int = 1,
     val styleKey: String? = null,
     val widget: PanelWidget? = null,
+    val cardStyle: CardStyle? = null,
 )
 
 @Serializable

@@ -36,7 +36,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -59,9 +61,17 @@ import android.media.AudioAttributes
 private val timerBg = Color.Black
 private val timerAmber = Color(0xFFFFAB19)
 private val timerPill = RoundedCornerShape(50)
+private val timerEndFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-internal fun LumiTimerScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule: (String) -> Unit) {
+internal fun LumiTimerScreen(
+    vm: LumiHomeViewModel,
+    onHome: () -> Unit,
+    onModule: (String) -> Unit,
+    tabId: String = "timer",
+    onSelectTab: ((String) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+) {
     val state by vm.pomodoro.state.collectAsStateWithLifecycle()
     val weather by vm.weather.collectAsStateWithLifecycle()
     var showingCountdown by rememberSaveable { mutableStateOf(state.isRunning || state.justFinished) }
@@ -89,7 +99,7 @@ internal fun LumiTimerScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(background)) {
         Column(Modifier.fillMaxSize().padding(10.dp)) {
             LumiMainHeader(
-                selectedTab = "timer",
+                selectedTab = tabId,
                 vm = vm,
                 onPanel = { onModule("painel") },
                 onHome = onHome,
@@ -97,6 +107,9 @@ internal fun LumiTimerScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
                 onMusic = { onModule("musica") },
                 onWeather = { onModule("clima") },
                 onSettings = { onModule("config") },
+                onSelectTab = onSelectTab,
+                onBack = onBack,
+                onMuse = { onModule("muse") },
             )
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 if (state.justFinished) {
@@ -140,8 +153,12 @@ internal fun LumiTimerScreen(vm: LumiHomeViewModel, onHome: () -> Unit, onModule
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Icon(Icons.Outlined.Notifications, contentDescription = "Horário de término",
                                         tint = Color.White.copy(alpha = .72f), modifier = Modifier.size(15.dp))
-                                    Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(end)),
-                                        color = Color.White.copy(alpha = .72f), fontFamily = UrbanistFamily, fontSize = 12.sp)
+                                    Text(
+                                        Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault()).format(timerEndFormatter),
+                                        color = Color.White.copy(alpha = .72f),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 12.sp,
+                                    )
                                 }
                             }
                             CountdownDigits(state.formatRemaining(), motion)

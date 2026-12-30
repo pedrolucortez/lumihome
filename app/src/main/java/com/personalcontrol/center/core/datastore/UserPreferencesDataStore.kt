@@ -183,6 +183,12 @@ class UserPreferencesDataStore @Inject constructor(
         it[Keys.MANUAL_BRIGHTNESS] = value.coerceIn(0.05f, 1.0f)
     }
 
+    /** Atomically switches to manual mode and persists brightness in a single DataStore transaction. */
+    suspend fun setManualBrightnessWithMode(value: Float) = context.userPrefsDataStore.edit {
+        it[Keys.BRIGHTNESS_MODE] = BrightnessMode.MANUAL.name
+        it[Keys.MANUAL_BRIGHTNESS] = value.coerceIn(0.05f, 1.0f)
+    }
+
     suspend fun setOledProtection(enabled: Boolean) = context.userPrefsDataStore.edit {
         it[Keys.OLED_PROTECTION] = enabled
     }

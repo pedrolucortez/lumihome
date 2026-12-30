@@ -39,6 +39,8 @@ data class SmartThingsClimateState(
     val hasSavedClientSecret: Boolean = false,
 )
 
+private val smartThingsDeviceIdRegex = Regex("[a-zA-Z0-9-]+")
+
 private data class PendingSmartThingsOAuth(
     val state: String,
     val config: SmartThingsOAuthConfig,
@@ -463,7 +465,7 @@ class SmartThingsClimateRepository @Inject constructor(
                     permits.acquire()
                     try {
                         val id = device["deviceId"]?.jsonPrimitive?.contentOrNull ?: return@async null
-                        if (!id.matches(Regex("[a-zA-Z0-9-]+"))) return@async null
+                        if (!id.matches(smartThingsDeviceIdRegex)) return@async null
                         val entityId = "climate.smartthings_" + id.lowercase().replace('-', '_')
                         val answer = runCatching { get("/devices/$id/status", token) }
                         currentCoroutineContext().ensureActive()
@@ -530,7 +532,7 @@ class SmartThingsClimateRepository @Inject constructor(
         val mode = resolveAuthMode()
         if (mode == SmartThingsAuthMode.NONE) error("Conecte o SmartThings.")
         val id = entity.attributes["smartthings_id"]?.jsonPrimitive?.contentOrNull ?: error("Aparelho não encontrado.")
-        require(id.matches(Regex("[a-zA-Z0-9-]+")))
+        require(id.matches(smartThingsDeviceIdRegex))
         var expectedOn: Boolean? = null
         val commands = buildJsonArray {
             fun addCommand(capability: String, command: String, args: JsonArray = JsonArray(emptyList())) {

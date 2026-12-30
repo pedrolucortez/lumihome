@@ -38,9 +38,13 @@ import com.personalcontrol.center.domain.model.SpotifyPlayback
 import com.personalcontrol.center.feature.dashboard.PanelSpotifyCard
 import kotlinx.coroutines.delay
 import java.text.Normalizer
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+
+private val homeSideTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 
 internal val rooms = listOf("Sala", "Quarto", "Cozinha", "Escritório")
@@ -85,7 +89,14 @@ internal fun LiveHome(viewModel: LumiHomeViewModel) {
 @Composable
 internal fun currentTime(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val current = System.currentTimeMillis()
+            now = current
+            // Align to the next exact minute boundary instead of arbitrary polling.
+            delay((60_000L - current % 60_000L).coerceAtLeast(1_000L))
+        }
+    }
     return now
 }
 
@@ -144,7 +155,11 @@ private fun HomeSide(events: List<CalendarEvent>, playback: SpotifyPlayback?, vm
             }
             if (events.isEmpty()) LumiLabel("Nenhum compromisso próximo", 12, LumiMuted)
             events.forEach { event ->
-                val time = if (event.isAllDay) "Dia todo" else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(event.startTimeMs))
+                val time = if (event.isAllDay) {
+                    "Dia todo"
+                } else {
+                    Instant.ofEpochMilli(event.startTimeMs).atZone(ZoneId.systemDefault()).format(homeSideTimeFormatter)
+                }
                 LumiLabel(time + "  " + event.title, 12, LumiText, modifier = Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp)).background(LumiCard).clickable { onModule("agenda") }.padding(8.dp))
             }

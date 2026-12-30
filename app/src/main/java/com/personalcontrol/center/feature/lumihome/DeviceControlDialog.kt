@@ -143,9 +143,7 @@ internal fun DeviceControlDialog(
 
                 Column(
                     modifier = containerModifier
-                        .clip(dialogShape)
-                        .background(dialogBg)
-                        .border(1.dp, dialogEdge, dialogShape)
+                        .lumiGlassModalSurface(dialogShape)
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
@@ -21,7 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -62,13 +65,16 @@ import com.personalcontrol.center.core.design.UrbanistFamily
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalcontrol.center.R
 import com.personalcontrol.center.integrations.weather.WeatherSnapshot
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val glass = Color(0xFF101918)
 private val edge = Color.White.copy(alpha = .25f)
 private val localeBr = Locale.forLanguageTag("pt-BR")
+private val headerTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", localeBr)
+private val headerDateFormatter = DateTimeFormatter.ofPattern("EEE, d 'de' MMM", localeBr)
 private val cardShape = RoundedCornerShape(18.dp)
 private val pill = RoundedCornerShape(50)
 
@@ -77,6 +83,8 @@ fun LumiHomeScreen(
     viewModel: LumiHomeViewModel,
     onModule: (String) -> Unit,
     onWork: () -> Unit,
+    tabId: String = "inicio",
+    onSelectTab: ((String) -> Unit)? = null,
     onEditingChanged: (Boolean) -> Unit = {},
 ) {
     LiveHome(viewModel)
@@ -90,27 +98,45 @@ fun LumiHomeScreen(
 
     var editing by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showTabsDialog by remember { mutableStateOf(false) }
     var editingGroupTile by remember { mutableStateOf<PanelGridTile?>(null) }
+    var stylingTile by remember { mutableStateOf<PanelGridTile?>(null) }
     var layoutBeforeEdit by remember { mutableStateOf<List<PanelGridTile>?>(null) }
+    var tabsBeforeEdit by remember { mutableStateOf<List<LumiTabConfig>?>(null) }
+    var customLayoutsBeforeEdit by remember { mutableStateOf<Map<String, List<PanelGridTile>>>(emptyMap()) }
     var hasEditSnapshot by remember { mutableStateOf(false) }
 
     fun startEditing() {
         layoutBeforeEdit = config.homeLayout
+        tabsBeforeEdit = config.tabs
+        customLayoutsBeforeEdit = config.customTabLayouts
         hasEditSnapshot = true
         editing = true
     }
 
     fun cancelEditing() {
-        if (hasEditSnapshot) viewModel.updateConfig { it.copy(homeLayout = layoutBeforeEdit) }
+        if (hasEditSnapshot) {
+            viewModel.updateConfig {
+                it.copy(
+                    homeLayout = layoutBeforeEdit,
+                    tabs = tabsBeforeEdit,
+                    customTabLayouts = customLayoutsBeforeEdit,
+                )
+            }
+        }
         hasEditSnapshot = false
         showAddDialog = false
+        showTabsDialog = false
         editingGroupTile = null
+        stylingTile = null
         editing = false
         viewModel.notify("Edição cancelada.")
     }
 
     fun finishEditing() {
         hasEditSnapshot = false
+        showTabsDialog = false
+        stylingTile = null
         editing = false
     }
 
@@ -141,22 +167,22 @@ fun LumiHomeScreen(
             "music" -> "musica"
             else -> "widget1"
         }
-        when (tile.kind) {
-            "home_work" -> ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline, modifier, onWork, accent = true)
-            "home_casa" -> ImageTile(R.drawable.lumi_home_casa, "Dispositivos", Icons.Rounded.Home, modifier, { onModule("casa") })
-            "home_agenda" -> LumiAgendaPreview(snapshot, modifier, viewModel::createReminder) { onModule("agenda") }
-            "home_weather", "weather" -> StyledCard(config, styleKey) {
-                WeatherTile(weather, "clima" !in config.panelCardOverrides, modifier) { onModule("clima") }
-            }
-            "home_stopwatch" -> StopwatchTile(viewModel.tools, modifier)
-            "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
-            "clock" -> StyledCard(config, styleKey) { ClockCard(modifier) }
-            "camera" -> PanelCameraCarousel(cameras, viewModel, modifier) { onModule("cameras") }
-            "music" -> StyledCard(config, styleKey) {
-                PanelMusic(snapshot.spotify, viewModel, modifier) { onModule("musica") }
-            }
-            else -> StyledCard(config, styleKey) {
-                PanelWidgetSlot(
+        TileStyleProvider(config, tile, styleKey) {
+            when (tile.kind) {
+                "home_work" -> ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline, modifier, onWork, accent = true)
+                "home_casa" -> ImageTile(R.drawable.lumi_home_casa, "Dispositivos", Icons.Rounded.Home, modifier, { onModule("casa") })
+                "home_agenda" -> LumiAgendaPreview(snapshot, modifier, viewModel::createReminder) { onModule("agenda") }
+                "home_weather", "weather" -> WeatherTile(
+                    weather,
+                    tile.cardStyle == null && "clima" !in config.panelCardOverrides,
+                    modifier,
+                ) { onModule("clima") }
+                "home_stopwatch" -> StopwatchTile(viewModel.tools, modifier)
+                "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
+                "clock" -> ClockCard(modifier)
+                "camera" -> PanelCameraCarousel(cameras, viewModel, modifier) { onModule("cameras") }
+                "music" -> PanelMusic(snapshot.spotify, viewModel, modifier) { onModule("musica") }
+                else -> PanelWidgetSlot(
                     widget = tile.widget,
                     entities = connection.entities,
                     vm = viewModel,
@@ -182,10 +208,11 @@ fun LumiHomeScreen(
                         },
                         onCancel = { cancelEditing() },
                         onDone = { finishEditing() },
+                        onEditTabs = { showTabsDialog = true },
                     )
                 } else {
                     LumiMainHeader(
-                        selectedTab = "inicio",
+                        selectedTab = tabId,
                         vm = viewModel,
                         onPanel = { onModule("painel") },
                         onHome = {},
@@ -194,7 +221,8 @@ fun LumiHomeScreen(
                         onWeather = { onModule("clima") },
                         onSettings = { onModule("config") },
                         onEdit = { startEditing() },
-                        trailingPrefix = { MuseAction { onModule("muse") } },
+                        onSelectTab = onSelectTab,
+                        onMuse = { onModule("muse") },
                     )
                 }
                 if (wide) {
@@ -252,6 +280,7 @@ fun LumiHomeScreen(
                             saveLayout(PanelGridLogic.removeTile(layoutTiles, uid))
                         },
                         onEditTile = { editingGroupTile = it },
+                        onStyleTile = { stylingTile = it },
                         tileContent = { tile, tileModifier -> RenderHomeTile(tile, tileModifier) },
                     )
                 } else {
@@ -271,58 +300,22 @@ fun LumiHomeScreen(
                             Box(Modifier.fillMaxWidth().height(tileHeight)) {
                                 RenderHomeTile(tile, Modifier.fillMaxSize())
                                 if (editing) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .padding(4.dp)
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xE6343838))
-                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                                            .clickable { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
-                                    }
-                                    if (tile.widget?.type == "app_group") {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(4.dp)
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xE61B2322))
-                                                .border(1.dp, Color(0xFF80CBC4), CircleShape)
-                                                .clickable {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    editingGroupTile = tile
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Rounded.Edit, "Editar apps do grupo", Modifier.size(15.dp), tint = Color.White)
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(4.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xE61B2322))
-                                            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                                            .clickable {
-                                                val next = PanelGridLogic.cycleResizeTile(
-                                                    tiles = layoutTiles,
-                                                    uid = tile.uid,
-                                                    cols = PanelGridLogic.HOME_COLS,
-                                                    rows = PanelGridLogic.HOME_ROWS,
-                                                )
-                                                if (next != null) saveLayout(next)
-                                                else viewModel.notify("Sem espaço livre para redimensionar.")
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    ) {
-                                        LumiLabel("${tile.colSpan}×${tile.rowSpan}", 11, Color.White, true)
-                                    }
+                                    PortraitTileEditOverlay(
+                                        tile = tile,
+                                        onRemove = { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
+                                        onEditGroup = { editingGroupTile = tile },
+                                        onStyle = { stylingTile = tile },
+                                        onCycleResize = {
+                                            val next = PanelGridLogic.cycleResizeTile(
+                                                tiles = layoutTiles,
+                                                uid = tile.uid,
+                                                cols = PanelGridLogic.HOME_COLS,
+                                                rows = PanelGridLogic.HOME_ROWS,
+                                            )
+                                            if (next != null) saveLayout(next)
+                                            else viewModel.notify("Sem espaço livre para redimensionar.")
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -374,6 +367,41 @@ fun LumiHomeScreen(
                 },
             )
         }
+        stylingTile?.let { target ->
+            val fallbackKey = target.styleKey ?: when (target.kind) {
+                "home_weather", "weather" -> "clima"
+                "clock" -> "relogio"
+                "camera" -> "cameras"
+                "music" -> "musica"
+                else -> "widget1"
+            }
+            WidgetStyleDialog(
+                initialStyle = target.cardStyle ?: config.cardStyle(fallbackKey),
+                hasCustomStyle = target.cardStyle != null,
+                onDismiss = { stylingTile = null },
+                onResetDefault = {
+                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = null) else it })
+                    stylingTile = null
+                    viewModel.notify("Aparência restaurada para o padrão.")
+                },
+                onSave = { newStyle ->
+                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = newStyle) else it })
+                    stylingTile = null
+                    viewModel.notify("Aparência do widget atualizada.")
+                },
+            )
+        }
+        if (showTabsDialog) {
+            PanelTabsEditorDialog(
+                tabs = config.resolvedTabs(),
+                onDismiss = { showTabsDialog = false },
+                onUpdateTabs = { nextTabs -> viewModel.updateConfig { it.copy(tabs = nextTabs) } },
+                onResetDefaults = {
+                    viewModel.updateConfig { it.copy(tabs = null) }
+                    viewModel.notify("Abas restauradas para o padrão.")
+                },
+            )
+        }
         message?.let {
             LumiToast(it, Modifier.align(Alignment.BottomCenter)) { viewModel.clearMessage() }
         }
@@ -386,13 +414,29 @@ private fun InstalledAppsDrawerDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var apps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    var apps by remember { mutableStateOf(InstalledAppsHelper.getCachedLaunchableApps().orEmpty()) }
+    var loading by remember { mutableStateOf(apps.isEmpty()) }
+    var refreshing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
-        loading = false
+        if (apps.isEmpty()) {
+            apps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
+            loading = false
+        }
+    }
+
+    fun refreshApps() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            apps = withContext(Dispatchers.IO) {
+                InstalledAppsHelper.loadLaunchableApps(context, forceRefresh = true)
+            }
+            loading = false
+            refreshing = false
+        }
     }
 
     val filtered = remember(apps, query) {
@@ -412,9 +456,7 @@ private fun InstalledAppsDrawerDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(20.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF101918).copy(alpha = 0.90f))
-                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(24.dp))
+                    .lumiGlassModalSurface()
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -448,6 +490,25 @@ private fun InstalledAppsDrawerDialog(
                         }
                     }
                     Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .clickable(enabled = !refreshing) { refreshApps() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (refreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFFF4F6F7),
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Refresh, "Atualizar aplicativos", Modifier.size(18.dp), tint = Color(0xFFF4F6F7))
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -541,7 +602,300 @@ private fun InstalledAppsDrawerDialog(
 }
 
 /**
- * Native HorizontalPager hosting the 4 main tabs (Início, Casa, Timer, Música)
+ * Tela de aba personalizada criada pelo usuário em "Gerenciar abas".
+ */
+@Composable
+internal fun LumiCustomTabScreen(
+    tab: LumiTabConfig,
+    vm: LumiHomeViewModel,
+    onModule: (String) -> Unit,
+    onWork: () -> Unit,
+    onSelectTab: ((String) -> Unit)? = null,
+    onEditingChanged: (Boolean) -> Unit = {},
+) {
+    LiveHome(vm)
+    val config by vm.config.collectAsStateWithLifecycle()
+    val connection by vm.connection.collectAsStateWithLifecycle()
+    val routines by vm.routines.collectAsStateWithLifecycle()
+    val weather by vm.weather.collectAsStateWithLifecycle()
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val message by vm.message.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+
+    var editing by rememberSaveable(tab.id) { mutableStateOf(false) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showTabsDialog by remember { mutableStateOf(false) }
+    var editingGroupTile by remember { mutableStateOf<PanelGridTile?>(null) }
+    var stylingTile by remember { mutableStateOf<PanelGridTile?>(null) }
+    var customLayoutsBeforeEdit by remember { mutableStateOf<Map<String, List<PanelGridTile>>>(emptyMap()) }
+    var tabsBeforeEdit by remember { mutableStateOf<List<LumiTabConfig>?>(null) }
+    var hasEditSnapshot by remember { mutableStateOf(false) }
+
+    fun startEditing() {
+        customLayoutsBeforeEdit = config.customTabLayouts
+        tabsBeforeEdit = config.tabs
+        hasEditSnapshot = true
+        editing = true
+    }
+
+    fun cancelEditing() {
+        if (hasEditSnapshot) {
+            vm.updateConfig {
+                it.copy(
+                    tabs = tabsBeforeEdit,
+                    customTabLayouts = customLayoutsBeforeEdit,
+                )
+            }
+        }
+        hasEditSnapshot = false
+        showAddDialog = false
+        showTabsDialog = false
+        editingGroupTile = null
+        stylingTile = null
+        editing = false
+        vm.notify("Edição cancelada.")
+    }
+
+    fun finishEditing() {
+        hasEditSnapshot = false
+        showTabsDialog = false
+        stylingTile = null
+        editing = false
+    }
+
+    LaunchedEffect(editing) { onEditingChanged(editing) }
+    DisposableEffect(Unit) { onDispose { onEditingChanged(false) } }
+    BackHandler(enabled = editing) { finishEditing() }
+
+    val layoutTiles = remember(config.customTabLayouts, tab.id) {
+        config.customTabLayouts[tab.id].orEmpty()
+    }
+    val cameras = remember(connection.entities, vm) {
+        val homeCameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
+            .map { PanelCameraSource(it.id, it.name, entity = it) }
+        val tapo = vm.tapoCameras().map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
+        homeCameras + tapo
+    }
+
+    fun saveLayout(next: List<PanelGridTile>) {
+        vm.updateConfig { current ->
+            current.copy(customTabLayouts = current.customTabLayouts + (tab.id to next))
+        }
+    }
+
+    @Composable
+    fun RenderCustomTile(tile: PanelGridTile, modifier: Modifier) {
+        val styleKey = tile.styleKey ?: when (tile.kind) {
+            "home_weather", "weather" -> "clima"
+            "clock" -> "relogio"
+            "camera" -> "cameras"
+            "music" -> "musica"
+            else -> "widget1"
+        }
+        TileStyleProvider(config, tile, styleKey) {
+            when (tile.kind) {
+                "home_work" -> ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline, modifier, onWork, accent = true)
+                "home_casa" -> ImageTile(R.drawable.lumi_home_casa, "Dispositivos", Icons.Rounded.Home, modifier, { onModule("casa") })
+                "home_agenda" -> LumiAgendaPreview(snapshot, modifier, vm::createReminder) { onModule("agenda") }
+                "home_weather", "weather" -> WeatherTile(
+                    weather,
+                    tile.cardStyle == null && "clima" !in config.panelCardOverrides,
+                    modifier,
+                ) { onModule("clima") }
+                "home_stopwatch" -> StopwatchTile(vm.tools, modifier)
+                "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
+                "clock" -> ClockCard(modifier)
+                "camera" -> PanelCameraCarousel(cameras, vm, modifier) { onModule("cameras") }
+                "music" -> PanelMusic(snapshot.spotify, vm, modifier) { onModule("musica") }
+                else -> PanelWidgetSlot(
+                    widget = tile.widget,
+                    entities = connection.entities,
+                    vm = vm,
+                    modifier = modifier,
+                    openSettings = { onModule("config:widgets") },
+                    onOpenModule = onModule,
+                )
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp))) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(12.dp)) {
+            val wide = maxWidth >= 600.dp && maxHeight >= 260.dp
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (editing) {
+                    PanelEditTopBar(
+                        freeCells = PanelGridLogic.freeCells(layoutTiles),
+                        onAdd = { showAddDialog = true },
+                        onReset = {
+                            saveLayout(emptyList())
+                            vm.notify("Aba limpa.")
+                        },
+                        onCancel = { cancelEditing() },
+                        onDone = { finishEditing() },
+                        onEditTabs = { showTabsDialog = true },
+                    )
+                } else {
+                    LumiMainHeader(
+                        selectedTab = tab.id,
+                        vm = vm,
+                        onPanel = { onModule("painel") },
+                        onHome = { onModule("inicio") },
+                        onTimer = { onModule("timer") },
+                        onMusic = { onModule("musica") },
+                        onWeather = { onModule("clima") },
+                        onSettings = { onModule("config") },
+                        onEdit = { startEditing() },
+                        onSelectTab = onSelectTab,
+                        onMuse = { onModule("muse") },
+                    )
+                }
+                if (layoutTiles.isEmpty() && !editing) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(LumiSurface)
+                                .border(1.dp, edge, RoundedCornerShape(22.dp))
+                                .padding(horizontal = 28.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.Widgets, null, Modifier.size(34.dp), tint = LocalCardStyle.current.accent)
+                            LumiLabel("Aba \"${tab.label}\" vazia", 16, LumiText, true)
+                            LumiChip("Adicionar widgets nesta aba", selected = true, icon = Icons.Rounded.Add) {
+                                startEditing()
+                                showAddDialog = true
+                            }
+                        }
+                    }
+                } else if (wide) {
+                    PanelEditableGrid(
+                        tiles = layoutTiles,
+                        editing = editing,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        onMove = { uid, col, row ->
+                            val next = PanelGridLogic.moveTile(layoutTiles, uid, col, row)
+                            if (next != layoutTiles) saveLayout(next)
+                            else vm.notify("Sem espaço para mover esse widget aí.")
+                        },
+                        onResize = { uid, cSpan, rSpan ->
+                            val next = PanelGridLogic.resizeTile(layoutTiles, uid, cSpan, rSpan)
+                            if (next != null) saveLayout(next)
+                            else vm.notify("Sem espaço para aumentar para ${cSpan}×${rSpan}.")
+                        },
+                        onCycleResize = { uid ->
+                            val next = PanelGridLogic.cycleResizeTile(layoutTiles, uid)
+                            if (next != null) saveLayout(next)
+                            else vm.notify("Sem espaço livre para redimensionar este widget.")
+                        },
+                        onRemove = { uid -> saveLayout(PanelGridLogic.removeTile(layoutTiles, uid)) },
+                        onEditTile = { editingGroupTile = it },
+                        onStyleTile = { stylingTile = it },
+                        tileContent = { tile, tileModifier -> RenderCustomTile(tile, tileModifier) },
+                    )
+                } else {
+                    val ordered = remember(layoutTiles) { layoutTiles.sortedWith(compareBy({ it.row }, { it.col })) }
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ordered.forEach { tile ->
+                            Box(Modifier.fillMaxWidth().height((tile.rowSpan * 96).dp)) {
+                                RenderCustomTile(tile, Modifier.fillMaxSize())
+                                if (editing) {
+                                    PortraitTileEditOverlay(
+                                        tile = tile,
+                                        onRemove = { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
+                                        onEditGroup = { editingGroupTile = tile },
+                                        onStyle = { stylingTile = tile },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (showAddDialog) {
+            PanelAddWidgetDialog(
+                entities = connection.entities,
+                routines = routines,
+                forHome = true,
+                onDismiss = { showAddDialog = false },
+                onAdd = { kind, colSpan, rowSpan, styleKey, widget ->
+                    val updated = PanelGridLogic.addTile(
+                        tiles = layoutTiles,
+                        kind = kind,
+                        colSpan = colSpan,
+                        rowSpan = rowSpan,
+                        styleKey = styleKey,
+                        widget = widget,
+                    )
+                    if (updated != null) {
+                        saveLayout(updated)
+                        showAddDialog = false
+                    } else {
+                        vm.notify("Sem espaço livre nesta aba. Remova ou reduza um widget primeiro.")
+                    }
+                },
+            )
+        }
+        editingGroupTile?.let { target ->
+            AppGroupEditorDialog(
+                initialPackages = InstalledAppsHelper.parseAppGroup(target.widget?.id.orEmpty()),
+                initialLayout = target.widget?.layout,
+                onDismiss = { editingGroupTile = null },
+                onSave = { packages, layout ->
+                    val encoded = InstalledAppsHelper.encodeAppGroup(packages)
+                    val next = layoutTiles.map { t ->
+                        if (t.uid == target.uid && t.widget != null) {
+                            t.copy(widget = t.widget.copy(id = encoded, layout = layout))
+                        } else t
+                    }
+                    saveLayout(next)
+                    editingGroupTile = null
+                    vm.notify("Apps do grupo atualizados.")
+                },
+            )
+        }
+        stylingTile?.let { target ->
+            val fallbackKey = target.styleKey ?: "widget1"
+            WidgetStyleDialog(
+                initialStyle = target.cardStyle ?: config.cardStyle(fallbackKey),
+                hasCustomStyle = target.cardStyle != null,
+                onDismiss = { stylingTile = null },
+                onResetDefault = {
+                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = null) else it })
+                    stylingTile = null
+                    vm.notify("Aparência restaurada para o padrão.")
+                },
+                onSave = { newStyle ->
+                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = newStyle) else it })
+                    stylingTile = null
+                    vm.notify("Aparência do widget atualizada.")
+                },
+            )
+        }
+        if (showTabsDialog) {
+            PanelTabsEditorDialog(
+                tabs = config.resolvedTabs(),
+                onDismiss = { showTabsDialog = false },
+                onUpdateTabs = { nextTabs -> vm.updateConfig { it.copy(tabs = nextTabs) } },
+                onResetDefaults = {
+                    vm.updateConfig { it.copy(tabs = null) }
+                    vm.notify("Abas restauradas para o padrão.")
+                },
+            )
+        }
+        message?.let {
+            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { vm.clearMessage() }
+        }
+    }
+}
+
+/**
+ * Native HorizontalPager hosting the dynamic tabs configured by the user
  * so horizontal swiping works smoothly from anywhere on screen at 60fps.
  */
 @Composable
@@ -553,19 +907,25 @@ internal fun LumiPrimaryPagerScreen(
     onModule: (String) -> Unit,
     onWork: () -> Unit,
 ) {
+    val config by vm.config.collectAsStateWithLifecycle()
+    val tabs = remember(config.tabs) { config.resolvedTabs() }
     val pagerState = rememberPagerState(
-        initialPage = targetPage.coerceIn(0, 3),
-        pageCount = { 4 },
+        initialPage = targetPage.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
+        pageCount = { tabs.size },
     )
     val scope = rememberCoroutineScope()
-    var panelEditing by remember { mutableStateOf(false) }
-    var homeEditing by remember { mutableStateOf(false) }
-    val editingActive = (pagerState.currentPage == 0 && panelEditing) ||
-        (pagerState.currentPage == 1 && homeEditing)
+    var editingTabId by remember { mutableStateOf<String?>(null) }
+    val currentTabId = tabs.getOrNull(pagerState.currentPage)?.id
+    val editingActive = editingTabId != null && editingTabId == currentTabId
 
+    LaunchedEffect(tabs.size) {
+        if (pagerState.currentPage >= tabs.size && tabs.isNotEmpty()) {
+            pagerState.scrollToPage(tabs.lastIndex)
+        }
+    }
     LaunchedEffect(pageRequestNonce) {
-        if (pageRequestNonce > 0) {
-            val dest = targetPage.coerceIn(0, 3)
+        if (pageRequestNonce > 0 && tabs.isNotEmpty()) {
+            val dest = targetPage.coerceIn(0, tabs.lastIndex)
             if (pagerState.currentPage != dest) {
                 pagerState.animateScrollToPage(
                     page = dest,
@@ -574,24 +934,45 @@ internal fun LumiPrimaryPagerScreen(
             }
         }
     }
-    LaunchedEffect(pagerState.settledPage) {
-        onPageSettled(pagerState.settledPage)
+    LaunchedEffect(pagerState.settledPage, tabs.size) {
+        if (tabs.isNotEmpty()) {
+            onPageSettled(pagerState.settledPage.coerceIn(0, tabs.lastIndex))
+        }
     }
 
     fun scrollToPage(page: Int) {
+        if (tabs.isEmpty()) return
         scope.launch {
             pagerState.animateScrollToPage(
-                page = page.coerceIn(0, 3),
+                page = page.coerceIn(0, tabs.lastIndex),
                 animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
             )
         }
     }
 
+    fun selectTabById(tabId: String) {
+        val idx = tabs.indexOfFirst { it.id == tabId }
+        if (idx >= 0) scrollToPage(idx)
+    }
+
+    fun goHomeTab() {
+        val idx = tabs.indexOfFirst { it.kind == "inicio" }.takeIf { it >= 0 }
+            ?: tabs.indexOfFirst { it.kind == "painel" }.takeIf { it >= 0 }
+            ?: 0
+        scrollToPage(idx)
+    }
+
     fun handleModule(module: String) {
+        if (module.startsWith("tab:")) {
+            selectTabById(module.removePrefix("tab:"))
+            return
+        }
         when (module) {
-            "painel" -> scrollToPage(0)
-            "timer" -> scrollToPage(2)
-            "musica" -> scrollToPage(3)
+            "painel", "inicio", "timer", "musica" -> {
+                val idx = tabs.indexOfFirst { it.kind == module }
+                if (idx >= 0) scrollToPage(idx)
+                else onModule(module) // Aba excluída: deixa AppNavHost abrir tela avulsa (ex.: Timer)
+            }
             else -> onModule(module)
         }
     }
@@ -601,8 +982,10 @@ internal fun LumiPrimaryPagerScreen(
         userScrollEnabled = !editingActive,
         beyondViewportPageCount = 1,
         pageSpacing = 12.dp,
+        key = { page -> tabs.getOrNull(page)?.id ?: "tab_$page" },
         modifier = Modifier.fillMaxSize(),
     ) { page ->
+        val tab = tabs.getOrNull(page) ?: return@HorizontalPager
         val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
         Box(
             modifier = Modifier
@@ -614,28 +997,50 @@ internal fun LumiPrimaryPagerScreen(
                     alpha = 1f - pageOffset * 0.16f
                 },
         ) {
-            when (page) {
-                0 -> LumiCenterPanel(
+            when (tab.kind) {
+                "painel" -> LumiCenterPanel(
                     vm = vm,
                     onModule = ::handleModule,
-                    onHome = { scrollToPage(1) },
-                    onEditingChanged = { panelEditing = it },
+                    onHome = ::goHomeTab,
+                    tabId = tab.id,
+                    onSelectTab = ::selectTabById,
+                    onEditingChanged = { isEd ->
+                        editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
+                    },
                 )
-                1 -> LumiHomeScreen(
+                "inicio" -> LumiHomeScreen(
                     viewModel = vm,
                     onModule = ::handleModule,
                     onWork = onWork,
-                    onEditingChanged = { homeEditing = it },
+                    tabId = tab.id,
+                    onSelectTab = ::selectTabById,
+                    onEditingChanged = { isEd ->
+                        editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
+                    },
                 )
-                2 -> LumiTimerScreen(
+                "timer" -> LumiTimerScreen(
                     vm = vm,
-                    onHome = { scrollToPage(1) },
+                    onHome = ::goHomeTab,
                     onModule = ::handleModule,
+                    tabId = tab.id,
+                    onSelectTab = ::selectTabById,
                 )
-                else -> LumiMusicScreen(
+                "musica" -> LumiMusicScreen(
                     vm = vm,
-                    onHome = { scrollToPage(1) },
+                    onHome = ::goHomeTab,
                     onModule = ::handleModule,
+                    tabId = tab.id,
+                    onSelectTab = ::selectTabById,
+                )
+                else -> LumiCustomTabScreen(
+                    tab = tab,
+                    vm = vm,
+                    onModule = ::handleModule,
+                    onWork = onWork,
+                    onSelectTab = ::selectTabById,
+                    onEditingChanged = { isEd ->
+                        editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
+                    },
                 )
             }
         }
@@ -645,7 +1050,9 @@ internal fun LumiPrimaryPagerScreen(
 @Composable
 internal fun HomeClockPill() {
     val now = currentTime()
-    val time = remember(now) { SimpleDateFormat("HH:mm", localeBr).format(Date(now)) }
+    val time = remember(now) {
+        Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).format(headerTimeFormatter)
+    }
     Row(Modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
         .height(36.dp).padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -654,23 +1061,60 @@ internal fun HomeClockPill() {
     }
 }
 
+/** Isolated composable so minute clock ticks never recompose the entire LumiMainHeader. */
 @Composable
-internal fun HomeTabs(selected: String, onPanel: () -> Unit, onTimer: () -> Unit, onMusic: () -> Unit, onHome: () -> Unit = {}) {
+private fun HeaderClockAndDate(showDate: Boolean) {
+    val now = currentTime()
+    val zoned = remember(now) { Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()) }
+    val timeText = remember(zoned) { zoned.format(headerTimeFormatter) }
+    val dateText = remember(zoned) {
+        zoned.format(headerDateFormatter).replaceFirstChar { it.uppercase() }
+    }
+    if (showDate) {
+        Text("·", color = LumiMuted, fontFamily = UrbanistFamily, fontSize = 12.sp)
+        Text(
+            text = dateText,
+            color = LumiText.copy(alpha = 0.85f),
+            fontFamily = UrbanistFamily,
+            fontSize = 12.sp,
+            maxLines = 1,
+        )
+    }
+    Text(
+        text = timeText,
+        color = LumiText,
+        fontFamily = UrbanistFamily,
+        fontSize = 21.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+    )
+}
+
+@Composable
+internal fun HomeTabs(
+    selected: String,
+    onPanel: () -> Unit,
+    onTimer: () -> Unit,
+    onMusic: () -> Unit,
+    onHome: () -> Unit = {},
+    tabs: List<LumiTabConfig> = defaultLumiTabs,
+    onSelectTab: ((String) -> Unit)? = null,
+) {
     val animations = LocalAnimationsEnabled.current
     val style = LocalCardStyle.current
     Row(
-        Modifier.height(42.dp).clip(pill).background(LumiSurface)
-            .border(1.dp, edge, pill).padding(3.dp),
+        Modifier
+            .height(42.dp)
+            .clip(pill)
+            .background(LumiSurface)
+            .border(1.dp, edge, pill)
+            .horizontalScroll(rememberScrollState())
+            .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        listOf(
-            Triple("painel", "Início", onPanel),
-            Triple("inicio", "Casa", onHome),
-            Triple("timer", "Timer", onTimer),
-            Triple("musica", "Música", onMusic),
-        ).forEach { (id, label, action) ->
-            val selectedTab = selected == id
+        tabs.forEach { tab ->
+            val selectedTab = selected == tab.id || selected == tab.kind && tab.kind != "custom"
             val background by animateColorAsState(
                 if (selectedTab) style.ink.copy(alpha = 0.16f) else style.ink.copy(alpha = 0f),
                 tween(if (animations) 160 else 0),
@@ -690,12 +1134,24 @@ internal fun HomeTabs(selected: String, onPanel: () -> Unit, onTimer: () -> Unit
                 Modifier.widthIn(min = 60.dp).fillMaxHeight().clip(pill)
                     .background(background)
                     .border(1.dp, borderColor, pill)
-                    .clickable(onClick = action)
+                    .clickable {
+                        if (onSelectTab != null) {
+                            onSelectTab(tab.id)
+                        } else {
+                            when (tab.kind) {
+                                "painel" -> onPanel()
+                                "inicio" -> onHome()
+                                "timer" -> onTimer()
+                                "musica" -> onMusic()
+                                else -> onPanel()
+                            }
+                        }
+                    }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label,
+                    tab.label,
                     color = foreground,
                     fontFamily = UrbanistFamily,
                     fontSize = 12.sp,
@@ -721,6 +1177,9 @@ internal fun LumiMainHeader(
     onSettings: () -> Unit,
     onEdit: (() -> Unit)? = null,
     trailingPrefix: (@Composable () -> Unit)? = null,
+    onSelectTab: ((String) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    onMuse: (() -> Unit)? = null,
 ) {
     val config by vm.config.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
@@ -728,13 +1187,6 @@ internal fun LumiMainHeader(
     val profilePhoto by vm.profilePhoto.collectAsStateWithLifecycle()
     val style = LocalCardStyle.current
     val haptic = LocalHapticFeedback.current
-    val now = currentTime()
-
-    val timeText = remember(now) { SimpleDateFormat("HH:mm", localeBr).format(Date(now)) }
-    val dateText = remember(now) {
-        SimpleDateFormat("EEE, d 'de' MMM", localeBr).format(Date(now))
-            .replaceFirstChar { it.uppercase() }
-    }
 
     val activeCount = remember(connection.entities) {
         connection.entities.count { entity ->
@@ -772,6 +1224,9 @@ internal fun LumiMainHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (onBack != null) {
+                BackAction(onBack = onBack)
+            }
             Box {
                 Box(
                     modifier = Modifier
@@ -888,6 +1343,7 @@ internal fun LumiMainHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            onMuse?.let { MuseAction(onClick = it) }
             trailingPrefix?.invoke()
             Row(
                 modifier = Modifier
@@ -914,24 +1370,7 @@ internal fun LumiMainHeader(
                         maxLines = 1,
                     )
                 }
-                if (showDate) {
-                    Text("·", color = LumiMuted, fontFamily = UrbanistFamily, fontSize = 12.sp)
-                    Text(
-                        text = dateText,
-                        color = LumiText.copy(alpha = 0.85f),
-                        fontFamily = UrbanistFamily,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                    )
-                }
-                Text(
-                    text = timeText,
-                    color = LumiText,
-                    fontFamily = UrbanistFamily,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                )
+                HeaderClockAndDate(showDate = showDate)
                 val avatarClick = if (onEdit != null) {
                     Modifier.combinedClickable(
                         onClick = onSettings,
@@ -970,10 +1409,11 @@ internal fun LumiMainHeader(
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val totalWidth = maxWidth
+        val resolvedTabs = remember(config.tabs) { config.resolvedTabs() }
         if (totalWidth >= 760.dp) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 LeftSection(Modifier.align(Alignment.CenterStart))
-                HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome)
+                HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome, resolvedTabs, onSelectTab)
                 RightSection(showDate = totalWidth >= 900.dp, modifier = Modifier.align(Alignment.CenterEnd))
             }
         } else {
@@ -987,7 +1427,7 @@ internal fun LumiMainHeader(
                     RightSection(showDate = totalWidth >= 540.dp)
                 }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome)
+                    HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome, resolvedTabs, onSelectTab)
                 }
             }
         }
@@ -999,7 +1439,7 @@ internal fun BackAction(modifier: Modifier = Modifier, onBack: () -> Unit) {
     Row(modifier.clip(pill).background(LumiSurface).border(1.dp, edge, pill)
         .clickable(onClick = onBack).height(36.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(Icons.Rounded.ArrowBack, "Voltar", Modifier.size(18.dp), tint = LumiText)
+        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", Modifier.size(18.dp), tint = LumiText)
         LumiLabel("Voltar", 13, LumiText, true)
     }
 }
@@ -1059,7 +1499,9 @@ internal fun WeatherPill(weather: WeatherSnapshot?, onClick: () -> Unit, modifie
             if (weather != null) LumiLabel("· Máx ${weather.maxTempC ?: "—"}° · Mín ${weather.minTempC ?: "—"}°", 11, LumiText)
         } else {
             val now = currentTime()
-            val time = remember(now) { SimpleDateFormat("HH:mm", localeBr).format(Date(now)) }
+            val time = remember(now) {
+                Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).format(headerTimeFormatter)
+            }
             LumiLabel(time, 15, LumiText, true)
             LumiLabel("·", 12, LumiMuted)
             Icon(weatherIcon(weather), "Clima", Modifier.size(16.dp), tint = LocalCardStyle.current.accent)

@@ -19,10 +19,12 @@ import com.personalcontrol.center.integrations.spotify.SpotifyLocalMediaBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -75,11 +77,13 @@ object MuseHomeStatesFilter {
     }
 }
 
+@Serializable
 data class MuseCardButton(
     val id: String,
     val label: String,
 )
 
+@Serializable
 data class MuseScreenCard(
     val id: String,
     val title: String,
@@ -87,7 +91,47 @@ data class MuseScreenCard(
     val imageUrl: String? = null,
     val buttons: List<MuseCardButton> = emptyList(),
     val expiresAtMs: Long? = null,
+    val html: String? = null,
+    val fullscreen: Boolean = false,
 )
+
+/** Normalizes raw SVG or HTML fragments into a viewport-sized transparent HTML5 document. */
+internal object MuseHtmlNormalizer {
+    private const val VIEWPORT_META =
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no\">"
+    private const val FALLBACK_SVG_STYLE =
+        "<style>html,body{background:transparent!important;margin:0;padding:0;overflow:hidden;}" +
+            "svg{max-width:92vw;max-height:86vh;display:block;}" +
+            "svg:not([width]):not([height]){width:min(76vw,76vh);height:min(76vw,76vh);}</style>"
+
+    fun normalize(rawHtml: String?, rawSvg: String?): String? {
+        val html = rawHtml?.trim()?.takeIf { it.isNotEmpty() }
+        val svg = rawSvg?.trim()?.takeIf { it.isNotEmpty() }
+        val source = html ?: svg ?: return null
+        val lower = source.lowercase(Locale.ROOT)
+        if (!lower.contains("<html")) {
+            return "<!doctype html><html><head><meta charset=\"utf-8\">$VIEWPORT_META" +
+                "<style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;" +
+                "display:flex;align-items:center;justify-content:center;}" +
+                "svg{max-width:92vw;max-height:86vh;display:block;}" +
+                "svg:not([width]):not([height]){width:min(76vw,76vh);height:min(76vw,76vh);}</style>" +
+                "</head><body>$source</body></html>"
+        }
+        val injection = buildString {
+            if (!lower.contains("name=\"viewport\"") && !lower.contains("name='viewport'")) append(VIEWPORT_META)
+            append(FALLBACK_SVG_STYLE)
+        }
+        val headCloseIdx = lower.indexOf("</head>")
+        if (headCloseIdx >= 0) {
+            return source.substring(0, headCloseIdx) + injection + source.substring(headCloseIdx)
+        }
+        val bodyOpenIdx = lower.indexOf("<body")
+        if (bodyOpenIdx >= 0) {
+            return source.substring(0, bodyOpenIdx) + "<head>$injection</head>" + source.substring(bodyOpenIdx)
+        }
+        return injection + source
+    }
+}
 
 /**
  * Executes Muse `link.invoke` commands directly against the Painel's native services.
@@ -106,6 +150,8 @@ class MuseGadgetCommandHandler @Inject constructor(
     @Volatile var onShowCard: (MuseScreenCard) -> Unit = {}
     @Volatile var onClearCard: () -> Unit = {}
     @Volatile var connectionStatusProvider: () -> String = { "unknown" }
+    @Volatile var standbyActiveProvider: () -> Boolean = { false }
+    @Volatile var restDisplayModeProvider: () -> String = { "background" }
 
     private val ttsLock = Any()
     @Volatile private var tts: TextToSpeech? = null
@@ -118,13 +164,16 @@ class MuseGadgetCommandHandler @Inject constructor(
         put(
             "screen.show",
             spec(
-                description = "Show an overlay card on the Lumi Home Panel. Buttons send user messages back.",
+                description = "Show content on the Lumi Home Panel. In Muse Rest Mode you own the canvas: use html or svg (with transparent/dark background and fullscreen=true, omitting ttl_s) to render your own animated eyes, face, or visuals, or use title/text/image/buttons for cards.",
                 optional = mapOf(
                     "title" to field("string", "Card title."),
                     "text" to field("string", "Card body text."),
-                    "image" to field("string", "Optional HTTPS image URL."),
+                    "image" to field("string", "Optional HTTPS/HTTP URL or data:image/... base64 URI."),
+                    "html" to field("string", "Self-contained HTML/CSS/SVG/JS rendered on transparent dark background (ideal for your animated eyes/face or custom UI)."),
+                    "svg" to field("string", "Raw <svg>...</svg> markup centered on transparent background."),
+                    "fullscreen" to field("boolean", "Fill the Muse standby canvas edge-to-edge without a card frame (defaults to true for html/svg without title/text/buttons)."),
                     "buttons" to field("array", "Up to 6 objects with id and label."),
-                    "ttl_s" to field("integer", "Auto-hide after 1..86400 seconds."),
+                    "ttl_s" to field("integer", "Auto-hide after 1..86400 seconds. Omit to persist."),
                 ),
             ),
         )
@@ -191,7 +240,10 @@ class MuseGadgetCommandHandler @Inject constructor(
                 put(
                     "guide",
                     "This device is a Lumi Home Panel (Android wall/desk dashboard). " +
-                        "You can display cards via screen.show, speak aloud via speech.say, " +
+                        "In Muse Rest Mode the panel leaves the entire canvas free for you to draw your own animated eyes, face, or anything you want via screen.show " +
+                        "(pass html or svg with a transparent/dark background, fullscreen=true, and omit ttl_s so it stays visible; or send image/title/text/buttons for cards, and clear with screen.clear). " +
+                        "Users tap anywhere on the Muse standby screen to start listening by voice and tap again to stop and send their message to you. " +
+                        "You can also speak aloud via speech.say, " +
                         "start timers via timer.set, control media via media.control, " +
                         "and read or (when enabled by the user) control smart home devices via home.states/home.call. " +
                         "Respond concisely in Portuguese (pt-BR) unless asked otherwise.",
@@ -210,6 +262,8 @@ class MuseGadgetCommandHandler @Inject constructor(
                 put("connection", connectionStatusProvider())
                 put("home_connected", lumiHomeRepository.state.value.connected)
                 put("card_visible", activeCardGetter() != null)
+                put("standby_active", standbyActiveProvider())
+                put("rest_display_mode", restDisplayModeProvider())
             })
             "screen.show" -> handleScreenShow(params)
             "screen.clear" -> {
@@ -252,10 +306,15 @@ class MuseGadgetCommandHandler @Inject constructor(
         }
 
     private suspend fun handleScreenShow(params: JsonObject): JsonObject {
-        val title = params.stringOrEmpty("title").ifBlank { "Muse" }
+        val explicitTitle = params.stringOrEmpty("title").trim()
         val text = params.stringOrEmpty("text")
+        val rawHtml = params.stringOrEmpty("html").trim().takeIf { it.isNotEmpty() }
+        val rawSvg = params.stringOrEmpty("svg").trim().takeIf { it.isNotEmpty() }
+        val resolvedHtml = MuseHtmlNormalizer.normalize(rawHtml, rawSvg)
         val imageUrl = params.stringOrEmpty("image").takeIf {
-            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+            it.startsWith("https://", ignoreCase = true) ||
+                it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("data:image/", ignoreCase = true)
         }
         val ttlSeconds = params.intOrNull("ttl_s")?.coerceIn(1, 86_400)
         val buttons = (params["buttons"] as? JsonArray)?.take(6)?.mapNotNull { el ->
@@ -264,6 +323,9 @@ class MuseGadgetCommandHandler @Inject constructor(
             val label = obj.stringOrEmpty("label").ifBlank { id }
             MuseCardButton(id, label)
         }.orEmpty()
+        val explicitFullscreen = (params["fullscreen"] as? JsonPrimitive)?.booleanOrNull
+        val fullscreen = explicitFullscreen ?: (resolvedHtml != null && explicitTitle.isBlank() && text.isBlank() && buttons.isEmpty())
+        val title = if (resolvedHtml == null && explicitTitle.isBlank()) "Muse" else explicitTitle
 
         val now = System.currentTimeMillis()
         val card = MuseScreenCard(
@@ -273,32 +335,38 @@ class MuseGadgetCommandHandler @Inject constructor(
             imageUrl = imageUrl,
             buttons = buttons,
             expiresAtMs = ttlSeconds?.let { now + it * 1000L },
+            html = resolvedHtml,
+            fullscreen = fullscreen,
         )
         onShowCard(card)
+        Log.i(TAG, "screen.show fullscreen=$fullscreen htmlLen=${resolvedHtml?.length ?: 0} hasImage=${imageUrl != null} title='$title'")
 
         // Persist in MuseDao for history/alerts visibility.
-        runCatching {
-            museDao.upsertAlerts(
-                listOf(
-                    MuseAlertEntity(
-                        id = "muse_card_$now",
-                        title = title.take(80),
-                        preview = text.take(140),
-                        fullDescription = text.ifBlank { title },
-                        category = "CARD",
-                        source = "Muse Gadget",
-                        sourceUrl = imageUrl,
-                        metadataJson = null,
-                        createdAt = now,
-                        isRead = false,
-                        updatedAt = now,
+        if (!fullscreen || title.isNotBlank() || text.isNotBlank()) {
+            runCatching {
+                museDao.upsertAlerts(
+                    listOf(
+                        MuseAlertEntity(
+                            id = "muse_card_$now",
+                            title = title.ifBlank { "Muse canvas" }.take(80),
+                            preview = text.take(140),
+                            fullDescription = text.ifBlank { title.ifBlank { "Visual exibido pela Muse" } },
+                            category = "CARD",
+                            source = "Muse Gadget",
+                            sourceUrl = imageUrl?.takeIf { !it.startsWith("data:", ignoreCase = true) },
+                            metadataJson = null,
+                            createdAt = now,
+                            isRead = false,
+                            updatedAt = now,
+                        ),
                     ),
-                ),
-            )
+                )
+            }
         }
         return ok(buildJsonObject {
             put("shown", true)
             put("id", card.id)
+            put("fullscreen", fullscreen)
         })
     }
 

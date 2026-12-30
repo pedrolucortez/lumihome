@@ -1,6 +1,7 @@
 package com.personalcontrol.center.integrations.muse.gadget
 
 import android.os.Build
+import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
@@ -47,6 +48,7 @@ data class MuseVm(
 data class VmFetchResult(
     val vms: List<MuseVm>,
     val status: Int?,
+    val errorDetail: String? = null,
 )
 
 data class RefreshedTokens(
@@ -57,6 +59,7 @@ data class RefreshedTokens(
 data class TokenRefreshResult(
     val tokens: RefreshedTokens?,
     val status: Int?,
+    val errorDetail: String? = null,
 ) {
     fun mayHaveRotated(): Boolean {
         val code = status ?: return false
@@ -107,7 +110,12 @@ class MuseCloudApi @Inject constructor(
                 return@withContext VmFetchResult(emptyList(), null)
             }
             val code = response.status.value
-            if (code !in 200..299) return@withContext VmFetchResult(emptyList(), code)
+            if (code !in 200..299) {
+                val body = runCatching { response.bodyAsText() }.getOrDefault("")
+                val detail = extractSafeErrorDetail(body)
+                Log.w(TAG, "fetchVms HTTP $code${detail?.let { ": $it" }.orEmpty()}")
+                return@withContext VmFetchResult(emptyList(), code, detail)
+            }
 
             val root = runCatching { json.parseToJsonElement(response.bodyAsText()) as? JsonObject }.getOrNull()
                 ?: return@withContext VmFetchResult(emptyList(), code)
@@ -156,7 +164,11 @@ class MuseCloudApi @Inject constructor(
         sdkToken: String? = null,
     ): TokenRefreshResult = withContext(Dispatchers.IO) {
         val safeRoot = MuseServerHosts.resolveApiRoot(apiRoot)
-        val rawRefresh = refreshToken.substringAfterLast(':')
+        val rawRefresh = normalizeRefreshToken(refreshToken)
+        if (rawRefresh.isEmpty()) {
+            Log.w(TAG, "refreshDeviceToken skipped: empty refresh token (deviceId=$deviceId)")
+            return@withContext TokenRefreshResult(null, 401, "empty_refresh_token")
+        }
         val body = buildJsonObject {
             put("device_id", deviceId)
             if (!sdkToken.isNullOrBlank()) put("sdk_token", sdkToken.trim())
@@ -164,7 +176,8 @@ class MuseCloudApi @Inject constructor(
 
         val response = try {
             client.post("$safeRoot/device_token/refresh") {
-                header(HttpHeaders.Authorization, "Bearer hatch_refresh:$rawRefresh")
+                header(HttpHeaders.Authorization, "Bearer $REFRESH_PREFIX$rawRefresh")
+                header("X-API-Version", "1.0.0")
                 header(HttpHeaders.UserAgent, userAgent())
                 contentType(ContentType.Application.Json)
                 setBody(body)
@@ -173,19 +186,67 @@ class MuseCloudApi @Inject constructor(
             return@withContext TokenRefreshResult(null, null)
         }
         val code = response.status.value
-        if (code !in 200..299) return@withContext TokenRefreshResult(null, code)
+        if (code !in 200..299) {
+            val rawBody = runCatching { response.bodyAsText() }.getOrDefault("")
+            val detail = extractSafeErrorDetail(rawBody)
+            Log.w(
+                TAG,
+                "refreshDeviceToken HTTP $code (deviceId=$deviceId, sdkToken=${!sdkToken.isNullOrBlank()})${detail?.let { ": $it" }.orEmpty()}",
+            )
+            return@withContext TokenRefreshResult(null, code, detail)
+        }
 
         val parsed = runCatching { json.parseToJsonElement(response.bodyAsText()) as? JsonObject }.getOrNull()
             ?: return@withContext TokenRefreshResult(null, TokenRefreshResult.NO_ANSWER)
         val payload = (parsed["payload"] as? JsonObject) ?: parsed
         val newAccess = payload.stringOrEmpty("access_token")
         val newRefresh = payload.stringOrEmpty("refresh_token")
-        if (newAccess.isEmpty() || newRefresh.isEmpty()) {
-            return@withContext TokenRefreshResult(null, TokenRefreshResult.NO_ANSWER)
+        if (newAccess.isEmpty() || newRefresh.isEmpty() || newAccess == newRefresh) {
+            Log.w(TAG, "refreshDeviceToken returned invalid or identical token pair")
+            return@withContext TokenRefreshResult(null, TokenRefreshResult.NO_ANSWER, "invalid_token_pair")
         }
         TokenRefreshResult(RefreshedTokens(newAccess, newRefresh), 200)
     }
 
     private fun JsonObject.stringOrEmpty(key: String): String =
         (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+
+    internal companion object {
+        private const val TAG = "MuseCloudApi"
+        private const val REFRESH_PREFIX = "hatch_refresh:"
+        private const val MAX_ERROR_DETAIL_CHARS = 160
+        private val errorJson = Json { ignoreUnknownKeys = true; isLenient = true }
+        private val whitespaceRegex = Regex("\\s+")
+        private val errorKeys = listOf("error_title", "backend_error_code", "error", "detail", "message")
+
+        internal fun normalizeRefreshToken(refreshToken: String): String {
+            var raw = refreshToken.trim()
+            while (raw.startsWith(REFRESH_PREFIX)) {
+                raw = raw.removePrefix(REFRESH_PREFIX)
+            }
+            return raw.trim()
+        }
+
+        internal fun extractSafeErrorDetail(rawBody: String): String? {
+            val trimmed = rawBody.trim()
+            if (trimmed.isEmpty()) return null
+            val obj = runCatching { errorJson.parseToJsonElement(trimmed) as? JsonObject }.getOrNull()
+            val candidate = if (obj != null) {
+                errorKeys.mapNotNull { key ->
+                    val primitive = obj[key] as? JsonPrimitive ?: return@mapNotNull null
+                    val value = primitive.contentOrNull?.trim().orEmpty()
+                    value.takeIf { it.isNotEmpty() }
+                }.distinct().joinToString(" · ")
+            } else {
+                trimmed
+            }
+            val singleLine = candidate.replace(whitespaceRegex, " ").trim()
+            if (singleLine.isEmpty()) return null
+            return if (singleLine.length > MAX_ERROR_DETAIL_CHARS) {
+                singleLine.take(MAX_ERROR_DETAIL_CHARS).trimEnd() + "…"
+            } else {
+                singleLine
+            }
+        }
+    }
 }

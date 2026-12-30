@@ -51,6 +51,10 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private val domainServiceRegex = Regex("[a-z_]+")
+private val entityIdRegex = Regex("[a-z_]+\\.[a-z0-9_]+")
+private val cameraEntityRegex = Regex("camera\\.[a-z0-9_]+")
+
 data class HomeEntity(val id: String, val state: String, val attributes: JsonObject) {
     val domain get() = id.substringBefore('.')
     val name get() = attributes["friendly_name"]?.jsonPrimitive?.content ?: id.substringAfter('.').replace('_', ' ')
@@ -280,8 +284,8 @@ class LumiHomeRepository @Inject constructor(
 
     suspend fun service(domain: String, service: String, ids: List<String>,
                         extra: JsonObject = JsonObject(emptyMap())): Result<Unit> = runCatching {
-        require(domain.matches(Regex("[a-z_]+")) && service.matches(Regex("[a-z_]+")))
-        require(ids.isNotEmpty() && ids.all { it.matches(Regex("[a-z_]+\\.[a-z0-9_]+")) })
+        require(domain.matches(domainServiceRegex) && service.matches(domainServiceRegex))
+        require(ids.isNotEmpty() && ids.all { it.matches(entityIdRegex) })
         expect(service, ids)
         val target = JsonArray(ids.map(::JsonPrimitive))
         val current = socket.value
@@ -321,7 +325,7 @@ class LumiHomeRepository @Inject constructor(
 
     /** Pede ao Home Assistant o endereço HLS da câmera pela conexão já aberta. */
     suspend fun cameraStream(entityId: String): Result<String> = runCatching {
-        require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))
+        require(entityId.matches(cameraEntityRegex))
         val current = withTimeoutOrNull(10_000) { socket.filterNotNull().first() }
             ?: error("Sem conexão em tempo real com o Home Assistant.")
         val reply = current.request("camera/stream", buildJsonObject {
@@ -332,7 +336,7 @@ class LumiHomeRepository @Inject constructor(
     }.onFailure { currentCoroutineContext().ensureActive() }
 
     suspend fun cameraImage(entityId: String): ByteArray? = runCatching {
-        require(entityId.matches(Regex("camera\\.[a-z0-9_]+")))
+        require(entityId.matches(cameraEntityRegex))
         val url = savedUrl()
         val token = credentials.getSecret(tokenKey) ?: return null
         validateHomeUrl(url)

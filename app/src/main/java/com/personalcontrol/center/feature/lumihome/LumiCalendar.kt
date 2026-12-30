@@ -54,6 +54,12 @@ internal fun lumiAgendaPalette() = AgendaPalette(
     primary = LumiPrimary, ink = LumiInk, text = LumiText, muted = LumiMuted,
 )
 
+private val calendarLocaleBr = Locale.forLanguageTag("pt-BR")
+private val calendarMonthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", calendarLocaleBr)
+private val calendarSelectedDayFormatter = DateTimeFormatter.ofPattern("EEE, d 'de' MMM", calendarLocaleBr)
+private val calendarTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", calendarLocaleBr)
+private val calendarColors = listOf(Color(0xFF8AB4F8), Color(0xFF81C995), Color(0xFFFDD663), Color(0xFFCCA8E8))
+
 @Composable
 internal fun LumiCalendar(
     events: List<CalendarEvent>,
@@ -64,9 +70,8 @@ internal fun LumiCalendar(
     onOpenCalendar: (() -> Unit)? = null,
     onOpenReminders: (() -> Unit)? = null,
 ) {
-    val zone = ZoneId.systemDefault()
-    val locale = Locale.forLanguageTag("pt-BR")
-    val today = LocalDate.now(zone)
+    val zone = remember { ZoneId.systemDefault() }
+    val today = remember(zone) { LocalDate.now(zone) }
     var selectedIso by rememberSaveable { mutableStateOf(today.toString()) }
     val selected = LocalDate.parse(selectedIso)
     val month = YearMonth.from(selected)
@@ -76,15 +81,32 @@ internal fun LumiCalendar(
     fun selectMonth(target: YearMonth) {
         selectedIso = target.atDay(selected.dayOfMonth.coerceAtMost(target.lengthOfMonth())).toString()
     }
-    fun eventsOn(day: LocalDate): List<CalendarEvent> = events.filter { event ->
-        val eventZone = if (event.isAllDay) ZoneOffset.UTC else zone
-        val start = day.atStartOfDay(eventZone).toInstant().toEpochMilli()
-        val end = day.plusDays(1).atStartOfDay(eventZone).toInstant().toEpochMilli()
-        event.startTimeMs < end && event.endTimeMs > start
-    }.sortedBy { it.startTimeMs }
-
-    val colors = listOf(Color(0xFF8AB4F8), Color(0xFF81C995), Color(0xFFFDD663), Color(0xFFCCA8E8))
-    fun eventColor(event: CalendarEvent) = colors[(event.calendarName.hashCode() and Int.MAX_VALUE) % colors.size]
+    // Pre-index visible grid events once per (events, gridStart, weeks) -> O(N + 42) instead of O(42 * N).
+    val eventsByDay = remember(events, gridStart, weeks, zone) {
+        val map = mutableMapOf<LocalDate, MutableList<CalendarEvent>>()
+        val totalDays = weeks * 7
+        val gridEndDay = gridStart.plusDays(totalDays.toLong())
+        events.forEach { event ->
+            val eventZone = if (event.isAllDay) ZoneOffset.UTC else zone
+            val evStartDay = Instant.ofEpochMilli(event.startTimeMs).atZone(eventZone).toLocalDate()
+            val evEndExclusive = Instant.ofEpochMilli(event.endTimeMs).atZone(eventZone).let { zdt ->
+                if (zdt.toLocalTime() == java.time.LocalTime.MIDNIGHT && event.endTimeMs > event.startTimeMs) {
+                    zdt.toLocalDate()
+                } else {
+                    zdt.toLocalDate().plusDays(1)
+                }
+            }
+            var d = maxOf(evStartDay, gridStart)
+            val end = minOf(evEndExclusive, gridEndDay)
+            while (d.isBefore(end)) {
+                map.getOrPut(d) { mutableListOf() }.add(event)
+                d = d.plusDays(1)
+            }
+        }
+        map.mapValues { (_, list) -> list.sortedBy { it.startTimeMs } }
+    }
+    fun eventsOn(day: LocalDate): List<CalendarEvent> = eventsByDay[day].orEmpty()
+    fun eventColor(event: CalendarEvent) = calendarColors[(event.calendarName.hashCode() and Int.MAX_VALUE) % calendarColors.size]
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
@@ -94,8 +116,8 @@ internal fun LumiCalendar(
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    AgendaLabel(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
-                        .replaceFirstChar { it.titlecase(locale) }, 16, palette.text, true, Modifier.weight(1f))
+                    AgendaLabel(month.format(calendarMonthFormatter)
+                        .replaceFirstChar { it.titlecase(calendarLocaleBr) }, 16, palette.text, true, Modifier.weight(1f))
                     AgendaChip("Hoje", palette) { selectedIso = today.toString() }
                     listOf(false, true).forEach { next ->
                         Box(Modifier.size(30.dp).clip(CircleShape).background(palette.card).clickable {
@@ -146,11 +168,11 @@ internal fun LumiCalendar(
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AgendaPanel("Compromissos", Modifier.weight(1f), palette) {
-                AgendaLabel(selected.format(DateTimeFormatter.ofPattern("EEE, d 'de' MMM", locale)), 12, palette.muted)
+                AgendaLabel(selected.format(calendarSelectedDayFormatter), 12, palette.muted)
                 val dayEvents = eventsOn(selected)
                 if (dayEvents.isEmpty()) AgendaLabel("Nenhum compromisso neste dia.", 12, palette.muted)
                 dayEvents.forEach { event ->
-                    val time = if (event.isAllDay) "Dia todo" else DateTimeFormatter.ofPattern("HH:mm", locale)
+                    val time = if (event.isAllDay) "Dia todo" else calendarTimeFormatter
                         .withZone(zone).format(Instant.ofEpochMilli(event.startTimeMs))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(eventColor(event)))

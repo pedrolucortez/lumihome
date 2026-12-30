@@ -82,7 +82,7 @@ internal fun homeStreamUrl(baseUrl: String, reply: JsonObject): String {
 @Composable
 internal fun CameraDialog(name: String, onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     DialogStyle { Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(LumiBg).padding(10.dp),
+        Column(Modifier.fillMaxSize().padding(16.dp).lumiGlassModalSurface().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 LumiLabel(name, 17, bold = true, modifier = Modifier.weight(1f))

@@ -31,6 +31,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+private val tapoHostRegex = Regex("[A-Za-z0-9.-]+")
+
 data class TapoCamera(val name: String, val host: String, val username: String, val password: String) {
     fun encode(): String = JSONObject().put("name", name).put("host", host)
         .put("username", username).put("password", password).toString()
@@ -179,7 +181,7 @@ private fun TapoEditor(index: Int, current: TapoCamera?, onClose: () -> Unit, on
         },
         confirmButton = { LumiChip("Salvar", true) {
             if (name.isBlank() || user.isBlank() || password.isBlank() ||
-                !host.matches(Regex("[A-Za-z0-9.-]+"))) error = "Preencha os campos e informe um IP ou nome de rede válido."
+                !host.matches(tapoHostRegex)) error = "Preencha os campos e informe um IP ou nome de rede válido."
             else onSave(TapoCamera(name.trim(), host, user, password))
         } },
         dismissButton = {

@@ -15,15 +15,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,6 +53,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.personalcontrol.center.core.common.InstalledAppInfo
 import com.personalcontrol.center.core.common.InstalledAppsHelper
@@ -52,7 +63,9 @@ import com.personalcontrol.center.core.design.LocalReducedMotion
 import com.personalcontrol.center.core.design.ServiceBrandIcons
 import com.personalcontrol.center.core.design.UrbanistFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import kotlin.math.roundToInt
 
 private val editPillShape = RoundedCornerShape(50)
@@ -63,6 +76,99 @@ private val editSlotBorder = Color.White.copy(alpha = 0.16f)
 private val editPreviewFill = Color.White.copy(alpha = 0.14f)
 private val editPreviewBorder = Color.White.copy(alpha = 0.65f)
 
+internal fun PanelGridTile.resolvedStyleKey(): String = styleKey ?: when (kind) {
+    "room" -> "ambiente"
+    "home_weather", "weather" -> "clima"
+    "clock" -> "relogio"
+    "camera" -> "cameras"
+    "music" -> "musica"
+    else -> "widget1"
+}
+
+/** Shared portrait edit-mode controls (remove, edit group, style color/opacity, cycle resize). */
+@Composable
+internal fun BoxScope.PortraitTileEditOverlay(
+    tile: PanelGridTile,
+    onRemove: () -> Unit,
+    onEditGroup: (() -> Unit)?,
+    onStyle: () -> Unit,
+    onCycleResize: (() -> Unit)? = null,
+) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(4.dp)
+            .size(28.dp)
+            .clip(CircleShape)
+            .background(Color(0xE6343838))
+            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+            .clickable(onClick = onRemove),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
+    }
+    Row(
+        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (onEditGroup != null && tile.widget?.type == "app_group") {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xE61B2322))
+                    .border(1.dp, Color(0xFF80CBC4), CircleShape)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onEditGroup()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Edit, "Editar apps do grupo", Modifier.size(15.dp), tint = Color.White)
+            }
+        }
+        val hasCustom = tile.cardStyle != null
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (hasCustom) Color(0xE61D3A37) else Color(0xE61B2322))
+                .border(
+                    1.dp,
+                    if (hasCustom) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.45f),
+                    CircleShape,
+                )
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStyle()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Palette,
+                "Cor e opacidade",
+                Modifier.size(15.dp),
+                tint = if (hasCustom) Color(0xFF80CBC4) else Color.White,
+            )
+        }
+    }
+    if (onCycleResize != null) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(4.dp)
+                .clip(CircleShape)
+                .background(Color(0xE61B2322))
+                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                .clickable(onClick = onCycleResize)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            LumiLabel("${tile.colSpan}×${tile.rowSpan}", 11, Color.White, true)
+        }
+    }
+}
+
 @Composable
 internal fun PanelEditTopBar(
     freeCells: Int,
@@ -70,6 +176,7 @@ internal fun PanelEditTopBar(
     onReset: () -> Unit,
     onCancel: () -> Unit,
     onDone: () -> Unit,
+    onEditTabs: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().height(40.dp),
@@ -93,6 +200,22 @@ internal fun PanelEditTopBar(
             ) {
                 Icon(Icons.Rounded.Add, "Adicionar widget", Modifier.size(17.dp), tint = Color.White)
                 LumiLabel("Adicionar", 13, Color.White, true)
+            }
+            if (onEditTabs != null) {
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(editPillShape)
+                        .background(LumiSurface)
+                        .border(1.dp, Color(0xFF80CBC4).copy(alpha = 0.55f), editPillShape)
+                        .clickable(onClick = onEditTabs)
+                        .padding(horizontal = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Rounded.Tab, "Editar abas", Modifier.size(16.dp), tint = Color(0xFF80CBC4))
+                    LumiLabel("Abas", 12, Color.White, true)
+                }
             }
             Row(
                 modifier = Modifier
@@ -172,6 +295,7 @@ internal fun PanelEditableGrid(
     onCycleResize: (uid: String) -> Unit,
     onRemove: (uid: String) -> Unit,
     onEditTile: ((PanelGridTile) -> Unit)? = null,
+    onStyleTile: ((PanelGridTile) -> Unit)? = null,
     tileContent: @Composable (tile: PanelGridTile, modifier: Modifier) -> Unit,
 ) {
     val gap = 8.dp
@@ -366,23 +490,58 @@ internal fun PanelEditableGrid(
                             Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
                         }
 
-                        // Botão "Editar" no canto superior direito (ex: editar apps do grupo)
-                        if (onEditTile != null && tile.widget?.type == "app_group") {
-                            Box(
+                        // Ações no canto superior direito (editar apps do grupo e cor/opacidade do widget)
+                        val showEditGroup = onEditTile != null && tile.widget?.type == "app_group"
+                        if (showEditGroup || onStyleTile != null) {
+                            Row(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .offset(x = 4.dp, y = (-4).dp)
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xE61B2322))
-                                    .border(1.dp, Color(0xFF80CBC4), CircleShape)
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onEditTile(tile)
-                                    },
-                                contentAlignment = Alignment.Center,
+                                    .offset(x = 4.dp, y = (-4).dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.Edit, "Editar apps do grupo", Modifier.size(15.dp), tint = Color.White)
+                                if (showEditGroup) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xE61B2322))
+                                            .border(1.dp, Color(0xFF80CBC4), CircleShape)
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onEditTile?.invoke(tile)
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, "Editar apps do grupo", Modifier.size(15.dp), tint = Color.White)
+                                    }
+                                }
+                                if (onStyleTile != null) {
+                                    val hasCustom = tile.cardStyle != null
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(if (hasCustom) Color(0xE61D3A37) else Color(0xE61B2322))
+                                            .border(
+                                                1.dp,
+                                                if (hasCustom) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.45f),
+                                                CircleShape,
+                                            )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onStyleTile(tile)
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Palette,
+                                            "Cor e opacidade",
+                                            Modifier.size(15.dp),
+                                            tint = if (hasCustom) Color(0xFF80CBC4) else Color.White,
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -481,6 +640,78 @@ private fun DialogAppIcon(packageName: String, size: Dp = 24.dp, tint: Color = C
 }
 
 @Composable
+private fun GlassModalIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    loading: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(enabled = !loading, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = Color(0xFFF4F6F7),
+            )
+        } else {
+            Icon(icon, contentDescription, Modifier.size(19.dp), tint = Color(0xFFF4F6F7))
+        }
+    }
+}
+
+@Composable
+private fun AppGroupSlotStrip(
+    selection: List<String>,
+    onRemove: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(InstalledAppsHelper.MAX_GROUP_APPS) { slotIndex ->
+            val pkg = selection.getOrNull(slotIndex)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = if (pkg != null) 0.14f else 0.06f))
+                    .border(
+                        1.dp,
+                        if (pkg != null) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.22f),
+                        RoundedCornerShape(12.dp),
+                    )
+                    .clickable(enabled = pkg != null) {
+                        if (pkg != null) onRemove(pkg)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (pkg != null) {
+                    DialogAppIcon(pkg, size = 32.dp)
+                } else {
+                    Text("${slotIndex + 1}", color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp, fontFamily = UrbanistFamily)
+                }
+            }
+        }
+        Text(
+            "Toque em um slot para remover",
+            color = Color.White.copy(alpha = 0.72f),
+            fontFamily = UrbanistFamily,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+    }
+}
+
+@Composable
 internal fun AppGroupEditorDialog(
     initialPackages: List<String>,
     initialLayout: String? = null,
@@ -488,8 +719,10 @@ internal fun AppGroupEditorDialog(
     onSave: (List<String>, String) -> Unit,
 ) {
     val context = LocalContext.current
-    var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
-    var loadingApps by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    var installedApps by remember { mutableStateOf(InstalledAppsHelper.getCachedLaunchableApps().orEmpty()) }
+    var loadingApps by remember { mutableStateOf(installedApps.isEmpty()) }
+    var refreshingApps by remember { mutableStateOf(false) }
     var groupQuery by remember { mutableStateOf("") }
     var groupLayout by remember(initialLayout) { mutableStateOf(if (initialLayout == "row") "row" else "grid") }
     var groupSelection by remember(initialPackages) {
@@ -497,8 +730,22 @@ internal fun AppGroupEditorDialog(
     }
 
     LaunchedEffect(Unit) {
-        installedApps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
-        loadingApps = false
+        if (installedApps.isEmpty()) {
+            installedApps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
+            loadingApps = false
+        }
+    }
+
+    fun refreshApps() {
+        if (refreshingApps) return
+        refreshingApps = true
+        scope.launch {
+            installedApps = withContext(Dispatchers.IO) {
+                InstalledAppsHelper.loadLaunchableApps(context, forceRefresh = true)
+            }
+            loadingApps = false
+            refreshingApps = false
+        }
     }
 
     val filteredGroupApps = remember(installedApps, groupQuery) {
@@ -509,145 +756,165 @@ internal fun AppGroupEditorDialog(
         }
     }
 
-    LumiAlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Editar apps (${groupSelection.size}/${InstalledAppsHelper.MAX_GROUP_APPS})") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DialogStyle {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp)
+                    .lumiGlassModalSurface()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.GridView, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
+                    Text(
+                        text = "Editar apps (${groupSelection.size}/${InstalledAppsHelper.MAX_GROUP_APPS})",
+                        color = Color(0xFFF4F6F7),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    GlassModalIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Atualizar aplicativos",
+                        loading = refreshingApps,
+                        onClick = ::refreshApps,
+                    )
+                    GlassModalIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Fechar",
+                        onClick = onDismiss,
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Disposição:", color = Color.LightGray, fontSize = 12.sp)
+                    Text("Disposição:", color = Color.White.copy(alpha = 0.72f), fontFamily = UrbanistFamily, fontSize = 12.sp)
                     LumiChip("Grade 2×2", groupLayout == "grid") { groupLayout = "grid" }
                     LumiChip("1 linha", groupLayout == "row") { groupLayout = "row" }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    repeat(InstalledAppsHelper.MAX_GROUP_APPS) { slotIndex ->
-                        val pkg = groupSelection.getOrNull(slotIndex)
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = if (pkg != null) 0.14f else 0.05f))
-                                .border(
-                                    1.dp,
-                                    if (pkg != null) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.2f),
-                                    RoundedCornerShape(10.dp),
-                                )
-                                .clickable(enabled = pkg != null) {
-                                    if (pkg != null) groupSelection = groupSelection - pkg
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (pkg != null) {
-                                DialogAppIcon(pkg, size = 30.dp)
-                            } else {
-                                Text("${slotIndex + 1}", color = Color.White.copy(alpha = 0.35f), fontSize = 12.sp)
-                            }
-                        }
-                    }
-                    Text(
-                        "Toque para remover",
-                        color = Color.LightGray,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
+
+                AppGroupSlotStrip(
+                    selection = groupSelection,
+                    onRemove = { pkg -> groupSelection = groupSelection - pkg },
+                )
 
                 OutlinedTextField(
                     value = groupQuery,
                     onValueChange = { groupQuery = it },
-                    label = { Text("Buscar aplicativo instalado") },
+                    placeholder = { Text("Buscar aplicativo instalado…") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
                     singleLine = true,
+                    colors = lumiFieldColors(),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (loadingApps) {
-                        item {
-                            Text(
-                                "Carregando aplicativos instalados…",
-                                color = Color.LightGray,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(8.dp),
-                            )
-                        }
+                when {
+                    loadingApps -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text(
+                            "Carregando aplicativos instalados…",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 14.sp,
+                        )
                     }
-                    items(filteredGroupApps, key = { it.packageName }) { app ->
-                        val selected = app.packageName in groupSelection
-                        val canSelectMore = groupSelection.size < InstalledAppsHelper.MAX_GROUP_APPS
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (selected) Color(0xFF416660).copy(alpha = 0.55f)
-                                    else Color.White.copy(alpha = 0.06f),
-                                )
-                                .clickable(enabled = selected || canSelectMore) {
-                                    groupSelection = if (selected) {
-                                        groupSelection - app.packageName
-                                    } else if (canSelectMore) {
-                                        groupSelection + app.packageName
-                                    } else {
-                                        groupSelection
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 220.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        items(filteredGroupApps, key = { it.packageName }) { app ->
+                            val selected = app.packageName in groupSelection
+                            val canSelectMore = groupSelection.size < InstalledAppsHelper.MAX_GROUP_APPS
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) Color(0xFF416660).copy(alpha = 0.58f)
+                                        else Color.White.copy(alpha = 0.08f),
+                                    )
+                                    .border(
+                                        0.75.dp,
+                                        if (selected) Color(0xFF80CBC4).copy(alpha = 0.65f)
+                                        else Color.White.copy(alpha = 0.16f),
+                                        RoundedCornerShape(14.dp),
+                                    )
+                                    .clickable(enabled = selected || canSelectMore) {
+                                        groupSelection = if (selected) {
+                                            groupSelection - app.packageName
+                                        } else if (canSelectMore) {
+                                            groupSelection + app.packageName
+                                        } else {
+                                            groupSelection
+                                        }
                                     }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DialogAppIcon(app.packageName, size = 30.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        app.label,
+                                        color = if (selected || canSelectMore) Color(0xFFF4F6F7) else Color.Gray,
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        app.packageName,
+                                        color = Color.White.copy(alpha = 0.60f),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            DialogAppIcon(app.packageName, size = 24.dp)
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    app.label,
-                                    color = if (selected || canSelectMore) Color.White else Color.Gray,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    app.packageName,
-                                    color = Color.LightGray,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Icon(
+                                    if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    null,
+                                    Modifier.size(20.dp),
+                                    tint = if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = if (canSelectMore) 0.55f else 0.25f),
                                 )
                             }
-                            Icon(
-                                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                null,
-                                Modifier.size(20.dp),
-                                tint = if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = if (canSelectMore) 0.55f else 0.25f),
-                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LumiChip("Cancelar", onClick = onDismiss)
+                    LumiChip("Salvar", selected = groupSelection.isNotEmpty()) {
+                        if (groupSelection.isNotEmpty()) {
+                            onSave(groupSelection, groupLayout)
                         }
                     }
                 }
             }
-        },
-        dismissButton = {
-            LumiChip("Cancelar", onClick = onDismiss)
-        },
-        confirmButton = {
-            LumiChip(
-                "Salvar",
-                selected = groupSelection.isNotEmpty(),
-            ) {
-                if (groupSelection.isNotEmpty()) {
-                    onSave(groupSelection, groupLayout)
-                }
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -659,12 +926,14 @@ internal fun PanelAddWidgetDialog(
     onAdd: (kind: String, colSpan: Int, rowSpan: Int, styleKey: String?, widget: PanelWidget?) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var selectedSize by remember { mutableStateOf(1 to 1) }
     var userPickedSize by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("Todos") }
-    var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
-    var loadingApps by remember { mutableStateOf(true) }
+    var installedApps by remember { mutableStateOf(InstalledAppsHelper.getCachedLaunchableApps().orEmpty()) }
+    var loadingApps by remember { mutableStateOf(installedApps.isEmpty()) }
+    var refreshingApps by remember { mutableStateOf(false) }
 
     var buildingGroup by remember { mutableStateOf(false) }
     var groupQuery by remember { mutableStateOf("") }
@@ -672,8 +941,22 @@ internal fun PanelAddWidgetDialog(
     var groupSelection by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(Unit) {
-        installedApps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
-        loadingApps = false
+        if (installedApps.isEmpty()) {
+            installedApps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
+            loadingApps = false
+        }
+    }
+
+    fun refreshApps() {
+        if (refreshingApps) return
+        refreshingApps = true
+        scope.launch {
+            installedApps = withContext(Dispatchers.IO) {
+                InstalledAppsHelper.loadLaunchableApps(context, forceRefresh = true)
+            }
+            loadingApps = false
+            refreshingApps = false
+        }
     }
 
     val primaryGroupLabel = if (forHome) "Início" else "Painel"
@@ -701,8 +984,8 @@ internal fun PanelAddWidgetDialog(
             add(AddWidgetOption("Música", "Controle do Spotify", "Painel", Icons.Rounded.MusicNote, "music", "musica"))
 
             // Novos widgets de produtividade e utilidades do tablet
-            add(AddWidgetOption("Recados / Post-it", "Anotações rápidas da casa", "Utilidades", Icons.Rounded.StickyNote2, "widget", "widget1", PanelWidget("postit", "default", icon = "postit"), defaultSpan = 2 to 1))
-            add(AddWidgetOption("Resumo do Redmine", "Horas do dia e tarefas abertas", "Utilidades", Icons.Rounded.Assignment, "widget", "widget1", PanelWidget("redmine_summary", "default", icon = "redmine"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Recados / Post-it", "Anotações rápidas da casa", "Utilidades", Icons.AutoMirrored.Rounded.StickyNote2, "widget", "widget1", PanelWidget("postit", "default", icon = "postit"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Resumo do Redmine", "Horas do dia e tarefas abertas", "Utilidades", Icons.AutoMirrored.Rounded.Assignment, "widget", "widget1", PanelWidget("redmine_summary", "default", icon = "redmine"), defaultSpan = 2 to 1))
             add(AddWidgetOption("Próximo evento", "Compromisso com contagem regressiva", "Utilidades", Icons.Rounded.Event, "widget", "widget1", PanelWidget("next_event", "default", icon = "event"), defaultSpan = 2 to 1))
             add(AddWidgetOption("Lista de Lembretes / Compras", "Itens com checkbox e botão +", "Utilidades", Icons.Rounded.Checklist, "widget", "widget1", PanelWidget("reminders_list", "default", icon = "reminders"), defaultSpan = 2 to 2))
             add(AddWidgetOption("Controles do tablet", "Brilho, volume e descanso", "Utilidades", Icons.Rounded.Tune, "widget", "widget1", PanelWidget("device_controls", "default", icon = "controls"), defaultSpan = 2 to 1))
@@ -710,6 +993,29 @@ internal fun PanelAddWidgetDialog(
             add(AddWidgetOption("Cotações rápidas", "Dólar, Euro e Bitcoin em tempo real", "Utilidades", Icons.Rounded.CurrencyExchange, "widget", "widget1", PanelWidget("quotes", "default", icon = "quotes"), defaultSpan = 2 to 1))
             add(AddWidgetOption("Bateria e rede", "Carga do tablet e status do Wi-Fi", "Utilidades", Icons.Rounded.BatteryStd, "widget", "widget1", PanelWidget("battery_network", "default", icon = "battery"), defaultSpan = 1 to 1))
             add(AddWidgetOption("Receitas & TudoGostoso", "Receita do dia, ingredientes e busca TudoGostoso", "Utilidades", Icons.Rounded.RestaurantMenu, "widget", "widget1", PanelWidget("recipes", "default", icon = "recipes"), defaultSpan = 2 to 2))
+            add(AddWidgetOption("Timer", "Atalho direto para o Timer (abre mesmo sem a aba)", "Utilidades", Icons.Rounded.Timer, "widget", "widget1", PanelWidget("timer_shortcut", "default", icon = "timer"), defaultSpan = 1 to 1))
+            add(AddWidgetOption("Foco / Pomodoro", "Ciclos 25m, 50m e 5m com play e pausa", "Utilidades", Icons.Rounded.HourglassTop, "widget", "widget1", PanelWidget("pomodoro_focus", "default", icon = "pomodoro"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Relógio Mundial", "Brasília, Lisboa, Nova York e Tóquio", "Utilidades", Icons.Rounded.Public, "widget", "widget1", PanelWidget("world_clock", "default", icon = "world_clock"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Resumo da Casa", "Luzes, clima, tomadas e fechaduras com ação rápida", "Utilidades", Icons.Rounded.Dashboard, "widget", "widget1", PanelWidget("home_summary", "default", icon = "home_summary"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Hidratação / Água", "Controle diário de copos de 250 ml (meta 2L)", "Utilidades", Icons.Rounded.WaterDrop, "widget", "widget1", PanelWidget("water_tracker", "default", icon = "water"), defaultSpan = 1 to 1))
+            add(AddWidgetOption("Frase do Dia", "Citações inspiradoras com troca por toque", "Utilidades", Icons.Rounded.FormatQuote, "widget", "widget1", PanelWidget("daily_quote", "default", icon = "quote"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Cenas Rápidas", "Até 4 botões de cenas/atalhos da casa", "Dispositivos", Icons.Rounded.AutoAwesome, "widget", "widget1", PanelWidget("quick_scenes", "default", icon = "scenes"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Mini-controle de AC", "Temperatura, energia e modos do ar-condicionado", "Dispositivos", Icons.Rounded.AcUnit, "widget", "widget1", PanelWidget("climate_mini", "default", icon = "climate_mini"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Monitor de Sensores", "Até 4 sensores e consumo do Home Assistant", "Dispositivos", Icons.Rounded.Sensors, "widget", "widget1", PanelWidget("sensor_monitor", "default", icon = "sensors"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Antes de Sair", "Checklist de segurança com botão Desligar tudo", "Dispositivos", Icons.Rounded.Shield, "widget", "widget1", PanelWidget("security_checklist", "default", icon = "security"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Moldura de Fotos", "Slideshow com fotos escolhidas do dispositivo", "Utilidades", Icons.Rounded.PhotoLibrary, "widget", "widget1", PanelWidget("photo_frame", "default", icon = "photos"), defaultSpan = 2 to 2))
+            add(AddWidgetOption("Previsão Horas / 5 dias", "Temperatura, chuva e condições por período", "Utilidades", Icons.Rounded.WbSunny, "widget", "widget1", PanelWidget("weather_forecast", "default", icon = "forecast"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Rastreador de Hábitos", "Rotinas diárias Pedro/Paulo com sequência", "Utilidades", Icons.Rounded.TaskAlt, "widget", "widget1", PanelWidget("habit_tracker", "default", icon = "habits"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Contagem Regressiva", "Dias restantes até viagem, festa ou meta", "Utilidades", Icons.Rounded.EventAvailable, "widget", "widget1", PanelWidget("countdown", "default", icon = "countdown"), defaultSpan = 1 to 1))
+            add(AddWidgetOption("Calendário Mensal", "Grade compacta com eventos e lembretes", "Utilidades", Icons.Rounded.CalendarMonth, "widget", "widget1", PanelWidget("mini_calendar", "default", icon = "calendar_mini"), defaultSpan = 2 to 2))
+            add(AddWidgetOption("Ponto / Expediente", "Entrada, pausa, saída e meta do dia", "Utilidades", Icons.Rounded.WorkHistory, "widget", "widget1", PanelWidget("workday_clock", "default", icon = "workday"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Lançar Horas Redmine", "Lance +30m, +1h ou inicie foco na tarefa", "Utilidades", Icons.Rounded.Schedule, "widget", "widget1", PanelWidget("redmine_quick_log", "default", icon = "redmine_log"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Prompts Rápidos Muse", "4 perguntas favoritas direto para a Muse", "Apps", Icons.Rounded.Mic, "widget", "widget1", PanelWidget("muse_prompts", "default", icon = "muse_prompts"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Spotify Favoritos", "4 atalhos de playlists e álbuns favoritos", "Apps", Icons.Rounded.LibraryMusic, "widget", "widget1", PanelWidget("spotify_favorites", "default", icon = "spotify_fav"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Notícias (RSS)", "Manchetes de G1, Tecnoblog e InfoMoney", "Utilidades", Icons.Rounded.Newspaper, "widget", "widget1", PanelWidget("news_headlines", "default", icon = "news"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("QR Code do Wi-Fi", "Mostre o QR do Wi-Fi para visitas conectarem", "Utilidades", Icons.Rounded.QrCode2, "widget", "widget1", PanelWidget("wifi_qr", "default", icon = "wifi_qr"), defaultSpan = 1 to 1))
+            add(AddWidgetOption("Som Ambiente", "Boutique, spa, café, chuva, natureza e lareira (streams ao vivo)", "Utilidades", Icons.Rounded.GraphicEq, "widget", "widget1", PanelWidget("ambient_noise", "default", icon = "ambient_noise"), defaultSpan = 2 to 1))
+            add(AddWidgetOption("Rádio Brasil", "Emissoras brasileiras ao vivo com busca e favoritas", "Utilidades", Icons.Rounded.Radio, "widget", "widget1", PanelWidget("brazil_radio", "default", icon = "brazil_radio"), defaultSpan = 2 to 1))
 
             add(AddWidgetOption("Muse", "Chat e assistente Meta Muse", "Apps", ServiceBrandIcons.Muse, "widget", "widget1", PanelWidget("muse", "chat", icon = "muse")))
             add(AddWidgetOption("YouTube (atalho)", "Abrir app oficial do YouTube", "Apps", Icons.Rounded.SmartDisplay, "widget", "widget2", PanelWidget("youtube", "app", icon = "youtube")))
@@ -803,271 +1109,859 @@ internal fun PanelAddWidgetDialog(
         }
     }
 
-    if (buildingGroup) {
-        LumiAlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Grupo de apps (${groupSelection.size}/${InstalledAppsHelper.MAX_GROUP_APPS})") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DialogStyle {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp)
+                    .lumiGlassModalSurface()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (buildingGroup) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GlassModalIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Voltar",
+                            onClick = {
+                                buildingGroup = false
+                                groupQuery = ""
+                            },
+                        )
+                        Text(
+                            text = "Grupo de apps (${groupSelection.size}/${InstalledAppsHelper.MAX_GROUP_APPS})",
+                            color = Color(0xFFF4F6F7),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        GlassModalIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Atualizar aplicativos",
+                            loading = refreshingApps,
+                            onClick = ::refreshApps,
+                        )
+                        GlassModalIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Fechar",
+                            onClick = onDismiss,
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Tamanho:", color = Color.LightGray, fontSize = 12.sp)
+                        Text("Tamanho:", color = Color.White.copy(alpha = 0.72f), fontFamily = UrbanistFamily, fontSize = 12.sp)
                         listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
                             LumiChip("${size.first}×${size.second}", selectedSize == size) {
                                 selectedSize = size
                             }
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Disposição:", color = Color.LightGray, fontSize = 12.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Disposição:", color = Color.White.copy(alpha = 0.72f), fontFamily = UrbanistFamily, fontSize = 12.sp)
                         LumiChip("Grade 2×2", groupLayout == "grid") { groupLayout = "grid" }
                         LumiChip("1 linha", groupLayout == "row") { groupLayout = "row" }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        repeat(InstalledAppsHelper.MAX_GROUP_APPS) { slotIndex ->
-                            val pkg = groupSelection.getOrNull(slotIndex)
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = if (pkg != null) 0.14f else 0.05f))
-                                    .border(
-                                        1.dp,
-                                        if (pkg != null) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.2f),
-                                        RoundedCornerShape(10.dp),
-                                    )
-                                    .clickable(enabled = pkg != null) {
-                                        if (pkg != null) groupSelection = groupSelection - pkg
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (pkg != null) {
-                                    DialogAppIcon(pkg, size = 30.dp)
-                                } else {
-                                    Text("${slotIndex + 1}", color = Color.White.copy(alpha = 0.35f), fontSize = 12.sp)
-                                }
-                            }
-                        }
-                        Text(
-                            "Toque para remover",
-                            color = Color.LightGray,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
+                    AppGroupSlotStrip(
+                        selection = groupSelection,
+                        onRemove = { pkg -> groupSelection = groupSelection - pkg },
+                    )
 
                     OutlinedTextField(
                         value = groupQuery,
                         onValueChange = { groupQuery = it },
-                        label = { Text("Buscar aplicativo instalado") },
+                        placeholder = { Text("Buscar aplicativo instalado…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
                         singleLine = true,
+                        colors = lumiFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 170.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    when {
+                        loadingApps -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            Text(
+                                "Carregando aplicativos instalados…",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 14.sp,
+                            )
+                        }
+                        else -> LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 220.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        ) {
+                            items(filteredGroupApps, key = { it.packageName }) { app ->
+                                val selected = app.packageName in groupSelection
+                                val canSelectMore = groupSelection.size < InstalledAppsHelper.MAX_GROUP_APPS
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (selected) Color(0xFF416660).copy(alpha = 0.58f)
+                                            else Color.White.copy(alpha = 0.08f),
+                                        )
+                                        .border(
+                                            0.75.dp,
+                                            if (selected) Color(0xFF80CBC4).copy(alpha = 0.65f)
+                                            else Color.White.copy(alpha = 0.16f),
+                                            RoundedCornerShape(14.dp),
+                                        )
+                                        .clickable(enabled = selected || canSelectMore) {
+                                            groupSelection = if (selected) {
+                                                groupSelection - app.packageName
+                                            } else if (canSelectMore) {
+                                                groupSelection + app.packageName
+                                            } else {
+                                                groupSelection
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    DialogAppIcon(app.packageName, size = 30.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            app.label,
+                                            color = if (selected || canSelectMore) Color(0xFFF4F6F7) else Color.Gray,
+                                            fontFamily = UrbanistFamily,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            app.packageName,
+                                            color = Color.White.copy(alpha = 0.60f),
+                                            fontFamily = UrbanistFamily,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        null,
+                                        Modifier.size(20.dp),
+                                        tint = if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = if (canSelectMore) 0.55f else 0.25f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (loadingApps) {
-                            item {
-                                Text(
-                                    "Carregando aplicativos instalados…",
-                                    color = Color.LightGray,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(8.dp),
+                        LumiChip("Voltar") {
+                            buildingGroup = false
+                            groupQuery = ""
+                        }
+                        LumiChip(
+                            "Adicionar grupo (${groupSelection.size})",
+                            selected = groupSelection.isNotEmpty(),
+                        ) {
+                            if (groupSelection.isNotEmpty()) {
+                                onAdd(
+                                    "widget",
+                                    selectedSize.first,
+                                    selectedSize.second,
+                                    "widget1",
+                                    PanelWidget("app_group", InstalledAppsHelper.encodeAppGroup(groupSelection), layout = groupLayout),
                                 )
                             }
                         }
-                        items(filteredGroupApps, key = { it.packageName }) { app ->
-                            val selected = app.packageName in groupSelection
-                            val canSelectMore = groupSelection.size < InstalledAppsHelper.MAX_GROUP_APPS
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Widgets, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
+                        Text(
+                            text = "Adicionar widget",
+                            color = Color(0xFFF4F6F7),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .padding(horizontal = 9.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "${filtered.size}",
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        GlassModalIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Atualizar aplicativos",
+                            loading = refreshingApps,
+                            onClick = ::refreshApps,
+                        )
+                        GlassModalIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Fechar",
+                            onClick = onDismiss,
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Buscar widget, app, dispositivo ou rotina…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
+                        singleLine = true,
+                        colors = lumiFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            categories.forEach { cat ->
+                                LumiChip(cat, selectedCategory == cat) { selectedCategory = cat }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Tamanho:", color = Color.White.copy(alpha = 0.72f), fontFamily = UrbanistFamily, fontSize = 12.sp)
+                            listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
+                                LumiChip("${size.first}×${size.second}", userPickedSize && selectedSize == size) {
+                                    selectedSize = size
+                                    userPickedSize = true
+                                }
+                            }
+                        }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 260.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        items(filtered) { opt ->
+                            val span = if (userPickedSize) selectedSize else opt.defaultSpan
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(
-                                        if (selected) Color(0xFF416660).copy(alpha = 0.55f)
-                                        else Color.White.copy(alpha = 0.06f),
+                                        if (opt.isGroupBuilder) Color(0xFF416660).copy(alpha = 0.45f)
+                                        else Color.White.copy(alpha = 0.08f),
                                     )
-                                    .clickable(enabled = selected || canSelectMore) {
-                                        groupSelection = if (selected) {
-                                            groupSelection - app.packageName
-                                        } else if (canSelectMore) {
-                                            groupSelection + app.packageName
+                                    .border(
+                                        0.75.dp,
+                                        if (opt.isGroupBuilder) Color(0xFF80CBC4).copy(alpha = 0.50f)
+                                        else Color.White.copy(alpha = 0.16f),
+                                        RoundedCornerShape(16.dp),
+                                    )
+                                    .clickable {
+                                        if (opt.isGroupBuilder) {
+                                            groupSelection = emptyList()
+                                            groupQuery = ""
+                                            groupLayout = "grid"
+                                            buildingGroup = true
                                         } else {
-                                            groupSelection
+                                            onAdd(
+                                                opt.kind,
+                                                span.first,
+                                                span.second,
+                                                opt.styleKey,
+                                                opt.widget,
+                                            )
                                         }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                DialogAppIcon(app.packageName, size = 24.dp)
-                                Column(Modifier.weight(1f)) {
+                                if (opt.appPackage != null) {
+                                    DialogAppIcon(opt.appPackage, size = 34.dp)
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(11.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(opt.icon, null, Modifier.size(21.dp), tint = Color(0xFF80CBC4))
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        app.label,
-                                        color = if (selected || canSelectMore) Color.White else Color.Gray,
-                                        fontWeight = FontWeight.Medium,
+                                        text = opt.title,
+                                        color = Color(0xFFF4F6F7),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        app.packageName,
-                                        color = Color.LightGray,
+                                        text = "${opt.group} · ${opt.detail}",
+                                        color = Color.White.copy(alpha = 0.68f),
+                                        fontFamily = UrbanistFamily,
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Icon(
-                                    if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                    null,
-                                    Modifier.size(20.dp),
-                                    tint = if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = if (canSelectMore) 0.55f else 0.25f),
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            dismissButton = {
-                LumiChip("Voltar") {
-                    buildingGroup = false
-                    groupQuery = ""
-                }
-            },
-            confirmButton = {
-                LumiChip(
-                    "Adicionar grupo (${groupSelection.size})",
-                    selected = groupSelection.isNotEmpty(),
-                ) {
-                    if (groupSelection.isNotEmpty()) {
-                        onAdd(
-                            "widget",
-                            selectedSize.first,
-                            selectedSize.second,
-                            "widget1",
-                            PanelWidget("app_group", InstalledAppsHelper.encodeAppGroup(groupSelection), layout = groupLayout),
-                        )
-                    }
-                }
-            },
-        )
-        return
-    }
-
-    LumiAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Adicionar widget") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Tamanho:", color = Color.LightGray, fontSize = 12.sp)
-                    listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
-                        LumiChip("${size.first}×${size.second}", userPickedSize && selectedSize == size) {
-                            selectedSize = size
-                            userPickedSize = true
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    categories.forEach { cat ->
-                        LumiChip(cat, selectedCategory == cat) { selectedCategory = cat }
-                    }
-                }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Buscar widget, app, dispositivo ou rotina") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 175.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(filtered) { opt ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (opt.isGroupBuilder) Color(0xFF416660).copy(alpha = 0.45f)
-                                    else Color.White.copy(alpha = 0.06f),
-                                )
-                                .clickable {
-                                    if (opt.isGroupBuilder) {
-                                        groupSelection = emptyList()
-                                        groupQuery = ""
-                                        groupLayout = "grid"
-                                        buildingGroup = true
-                                    } else {
-                                        val span = if (userPickedSize) selectedSize else opt.defaultSpan
-                                        onAdd(
-                                            opt.kind,
-                                            span.first,
-                                            span.second,
-                                            opt.styleKey,
-                                            opt.widget,
+                                if (!opt.isGroupBuilder) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = "${span.first}×${span.second}",
+                                            color = Color.White.copy(alpha = 0.85f),
+                                            fontFamily = UrbanistFamily,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                         )
                                     }
                                 }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            if (opt.appPackage != null) {
-                                DialogAppIcon(opt.appPackage, size = 24.dp)
-                            } else {
-                                Icon(opt.icon, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    opt.title,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "${opt.group} · ${opt.detail}",
-                                    color = Color.LightGray,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Icon(
+                                    if (opt.isGroupBuilder) Icons.Rounded.ChevronRight else Icons.Rounded.AddCircleOutline,
+                                    null,
+                                    Modifier.size(20.dp),
+                                    tint = Color.White.copy(alpha = 0.85f),
                                 )
                             }
-                            Icon(
-                                if (opt.isGroupBuilder) Icons.Rounded.ChevronRight else Icons.Rounded.AddCircleOutline,
-                                null,
-                                Modifier.size(18.dp),
-                                tint = Color.White.copy(alpha = 0.8f),
-                            )
                         }
                     }
                 }
             }
-        },
-        confirmButton = { LumiChip("Fechar") { onDismiss() } },
-    )
+        }
+    }
+}
+
+/**
+ * Modal Liquid Glass para personalizar cor e opacidade de um widget específico.
+ */
+@Composable
+internal fun WidgetStyleDialog(
+    initialStyle: CardStyle,
+    hasCustomStyle: Boolean,
+    onDismiss: () -> Unit,
+    onResetDefault: () -> Unit,
+    onSave: (CardStyle) -> Unit,
+) {
+    var selectedColor by remember(initialStyle) { mutableLongStateOf(initialStyle.color) }
+    var opacity by remember(initialStyle) { mutableFloatStateOf(initialStyle.opacity.coerceIn(0f, 1f)) }
+    val previewStyle = CardStyle(color = selectedColor, opacity = opacity)
+    val opacityPercent = (opacity * 100f).roundToInt()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DialogStyle {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .widthIn(min = 340.dp, max = 560.dp)
+                    .fillMaxWidth(0.92f)
+                    .lumiGlassModalSurface()
+                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Palette, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
+                    Text(
+                        text = "Cor e opacidade do widget",
+                        color = Color(0xFFF4F6F7),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassModalIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Fechar",
+                        onClick = onDismiss,
+                    )
+                }
+
+                // Prévia ao vivo sobre fundo médio translúcido
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(82.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFF2E3A3D))
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(previewStyle.background)
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Widgets, null, Modifier.size(22.dp), tint = previewStyle.accent)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Prévia do widget",
+                                color = previewStyle.ink,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "Opacidade $opacityPercent%",
+                                color = previewStyle.ink.copy(alpha = 0.78f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(previewStyle.insetBackground)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                "Ativo",
+                                color = previewStyle.ink,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    "Cor de fundo",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontFamily = UrbanistFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    cardColors.chunked(4).forEach { rowColors ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowColors.forEach { swatch ->
+                                val selected = selectedColor == swatch.argb
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f))
+                                        .border(
+                                            if (selected) 1.5.dp else 0.75.dp,
+                                            if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.14f),
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .clickable { selectedColor = swatch.argb }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(swatch.argb))
+                                            .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                null,
+                                                Modifier.size(14.dp),
+                                                tint = if (Color(swatch.argb).luminance() > 0.42f) Color(0xFF101918) else Color.White,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        swatch.name,
+                                        color = Color(0xFFF4F6F7),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            repeat(4 - rowColors.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Opacidade",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "$opacityPercent%",
+                            color = Color(0xFF80CBC4),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Slider(
+                        value = opacity,
+                        onValueChange = { opacity = it.coerceIn(0f, 1f) },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFF80CBC4),
+                            activeTrackColor = Color(0xFF80CBC4),
+                            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                        ),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (hasCustomStyle) {
+                        LumiChip("Usar padrão", icon = Icons.Rounded.RestartAlt, onClick = onResetDefault)
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LumiChip("Cancelar", onClick = onDismiss)
+                        LumiChip("Salvar", selected = true) {
+                            onSave(CardStyle(color = selectedColor, opacity = opacity.coerceIn(0f, 1f)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Modal Liquid Glass para criar, renomear, reordenar, excluir e restaurar abas do painel.
+ */
+@Composable
+internal fun PanelTabsEditorDialog(
+    tabs: List<LumiTabConfig>,
+    onDismiss: () -> Unit,
+    onUpdateTabs: (List<LumiTabConfig>) -> Unit,
+    onResetDefaults: () -> Unit,
+) {
+    var draftTabs by remember(tabs) { mutableStateOf(tabs) }
+    var newTabName by remember { mutableStateOf("") }
+    var renamingId by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+
+    val missingDefaults = remember(draftTabs) {
+        val presentIds = draftTabs.map { it.id }.toSet()
+        defaultLumiTabs.filter { it.id !in presentIds }
+    }
+
+    fun moveTab(index: Int, delta: Int) {
+        val target = index + delta
+        if (target !in draftTabs.indices) return
+        val mutable = draftTabs.toMutableList()
+        val item = mutable.removeAt(index)
+        mutable.add(target, item)
+        draftTabs = mutable
+        onUpdateTabs(mutable)
+    }
+
+    fun deleteTab(id: String) {
+        if (draftTabs.size <= 1) return
+        val next = draftTabs.filterNot { it.id == id }
+        draftTabs = next
+        if (renamingId == id) renamingId = null
+        onUpdateTabs(next)
+    }
+
+    fun commitRename(id: String) {
+        val clean = renameText.trim()
+        if (clean.isNotEmpty()) {
+            val next = draftTabs.map { if (it.id == id) it.copy(label = clean) else it }
+            draftTabs = next
+            onUpdateTabs(next)
+        }
+        renamingId = null
+    }
+
+    fun createTab() {
+        val clean = newTabName.trim()
+        if (clean.isEmpty()) return
+        val next = draftTabs + LumiTabConfig(
+            id = "custom_${UUID.randomUUID().toString().take(8)}",
+            label = clean,
+            kind = "custom",
+        )
+        draftTabs = next
+        newTabName = ""
+        onUpdateTabs(next)
+    }
+
+    fun restoreDefaultTab(tab: LumiTabConfig) {
+        if (draftTabs.any { it.id == tab.id }) return
+        val next = draftTabs + tab
+        draftTabs = next
+        onUpdateTabs(next)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DialogStyle {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .widthIn(min = 360.dp, max = 660.dp)
+                    .fillMaxWidth(0.92f)
+                    .heightIn(max = 680.dp)
+                    .lumiGlassModalSurface()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Tab, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
+                    Text(
+                        text = "Gerenciar abas",
+                        color = Color(0xFFF4F6F7),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassModalIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Fechar",
+                        onClick = onDismiss,
+                    )
+                }
+
+                // Criar nova aba personalizada
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newTabName,
+                        onValueChange = { newTabName = it },
+                        placeholder = { Text("Nome da nova aba (ex: Escritório, Mídia)…") },
+                        singleLine = true,
+                        colors = lumiFieldColors(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    LumiChip("Criar aba", selected = newTabName.isNotBlank(), icon = Icons.Rounded.Add) {
+                        createTab()
+                    }
+                }
+
+                // Lista de abas ativas
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    draftTabs.forEachIndexed { index, tab ->
+                        val isRenaming = renamingId == tab.id
+                        val kindLabel = when (tab.kind) {
+                            "painel" -> "Painel principal"
+                            "inicio" -> "Casa inteligente"
+                            "timer" -> "Timer e Pomodoro"
+                            "musica" -> "Música"
+                            else -> "Aba personalizada"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (isRenaming) {
+                                OutlinedTextField(
+                                    value = renameText,
+                                    onValueChange = { renameText = it },
+                                    singleLine = true,
+                                    colors = lumiFieldColors(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                GlassModalIconButton(
+                                    icon = Icons.Rounded.Check,
+                                    contentDescription = "Salvar nome",
+                                    onClick = { commitRename(tab.id) },
+                                )
+                                GlassModalIconButton(
+                                    icon = Icons.Rounded.Close,
+                                    contentDescription = "Cancelar",
+                                    onClick = { renamingId = null },
+                                )
+                            } else {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        tab.label,
+                                        color = Color(0xFFF4F6F7),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        kindLabel,
+                                        color = Color.White.copy(alpha = 0.62f),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                GlassModalIconButton(
+                                    icon = Icons.Rounded.ArrowUpward,
+                                    contentDescription = "Mover para cima",
+                                    onClick = { moveTab(index, -1) },
+                                )
+                                GlassModalIconButton(
+                                    icon = Icons.Rounded.ArrowDownward,
+                                    contentDescription = "Mover para baixo",
+                                    onClick = { moveTab(index, +1) },
+                                )
+                                GlassModalIconButton(
+                                    icon = Icons.Rounded.Edit,
+                                    contentDescription = "Renomear aba",
+                                    onClick = {
+                                        renamingId = tab.id
+                                        renameText = tab.label
+                                    },
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = if (draftTabs.size > 1) 0.10f else 0.04f))
+                                        .border(1.dp, Color.White.copy(alpha = if (draftTabs.size > 1) 0.22f else 0.08f), CircleShape)
+                                        .clickable(enabled = draftTabs.size > 1) { deleteTab(tab.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        "Excluir aba",
+                                        Modifier.size(18.dp),
+                                        tint = if (draftTabs.size > 1) Color(0xFFFFB49E) else Color.White.copy(alpha = 0.30f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (missingDefaults.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Restaurar abas removidas",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            missingDefaults.forEach { missing ->
+                                LumiChip("+ ${missing.label}") { restoreDefaultTab(missing) }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LumiChip("Restaurar padrão", icon = Icons.Rounded.RestartAlt) {
+                        draftTabs = defaultLumiTabs
+                        renamingId = null
+                        onResetDefaults()
+                    }
+                    LumiChip("Concluir", selected = true, onClick = onDismiss)
+                }
+            }
+        }
+    }
 }

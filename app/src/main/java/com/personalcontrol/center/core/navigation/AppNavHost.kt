@@ -40,6 +40,7 @@ import com.personalcontrol.center.feature.lumihome.LumiPrimaryPagerScreen
 import com.personalcontrol.center.feature.lumihome.LumiStyledScreen
 import com.personalcontrol.center.feature.lumihome.LumiModuleScreen
 import com.personalcontrol.center.feature.lumihome.MuseScreenCardOverlay
+import com.personalcontrol.center.feature.lumihome.resolvedTabs
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -81,24 +82,49 @@ fun AppNavHost(
         animationSpec = tween(if (animations) 420 else 150, easing = LumiSpringCurve),
         label = "Lumi wallpaper visibility",
     )
+    fun tabIndexFor(target: String): Int? {
+        val tabs = lumi.config.value.resolvedTabs()
+        val idx = if (target.startsWith("tab:")) {
+            val id = target.removePrefix("tab:")
+            tabs.indexOfFirst { it.id == id }
+        } else {
+            tabs.indexOfFirst { it.kind == target }
+        }
+        return idx.takeIf { it >= 0 }
+    }
     fun goPrimaryTab(page: Int) {
-        primaryPage = page.coerceIn(0, 3)
+        val maxIdx = (lumi.config.value.resolvedTabs().size - 1).coerceAtLeast(0)
+        primaryPage = page.coerceIn(0, maxIdx)
         primaryPageNonce += 1
         if (navController.currentDestination?.hasRoute<AppDestination.LumiPanel>() == true) return
         if (!navController.popBackStack<AppDestination.LumiPanel>(inclusive = false)) {
             navController.navigate(AppDestination.LumiPanel) { launchSingleTop = true }
         }
     }
-    fun goHome() = goPrimaryTab(1)
-    fun goPanel() = goPrimaryTab(0)
+    fun goHome() = goPrimaryTab(tabIndexFor("inicio") ?: tabIndexFor("painel") ?: 0)
+    fun goPanel() = goPrimaryTab(tabIndexFor("painel") ?: 0)
     LaunchedEffect(homeIntentNonce) {
         if (homeIntentNonce > 0) goPanel()
     }
     fun goModule(module: String) {
+        if (module.startsWith("tab:")) {
+            tabIndexFor(module)?.let { goPrimaryTab(it); return }
+            goPanel()
+            return
+        }
         when (module) {
-            "painel" -> { goPrimaryTab(0); return }
-            "timer" -> { goPrimaryTab(2); return }
-            "musica" -> { goPrimaryTab(3); return }
+            "painel", "inicio", "timer", "musica" -> {
+                val tabIdx = tabIndexFor(module)
+                if (tabIdx != null) {
+                    goPrimaryTab(tabIdx)
+                    return
+                }
+                // Se a aba Timer/Música foi excluída, abre como tela avulsa via LumiModule!
+                if (module == "painel" || module == "inicio") {
+                    goPrimaryTab(0)
+                    return
+                }
+            }
             "trabalho" -> {
                 navController.navigate(AppDestination.Dashboard) { launchSingleTop = true }
                 return
@@ -286,7 +312,7 @@ fun AppNavHost(
         }
     }
     val museState by lumi.museGadget.state.collectAsStateWithLifecycle()
-    museState.activeCard?.let { card ->
+    museState.activeCard?.takeIf { !it.fullscreen }?.let { card ->
         MuseScreenCardOverlay(
             card = card,
             onButton = { id, label -> lumi.museGadget.pressCardButton(id, label) },

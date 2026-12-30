@@ -355,8 +355,12 @@ internal fun MuseSettingsPanel(vm: LumiHomeViewModel, onOpenChat: (() -> Unit)? 
                     requestBluetoothAndPair()
                 }
             } else {
-                LumiChip("Parear novamente", false, Icons.Rounded.Bluetooth) {
+                LumiChip("Parear novamente", state.connectionStatus == MuseConnectionStatus.ERROR, Icons.Rounded.Bluetooth) {
                     requestBluetoothAndPair()
+                }
+                LumiChip("Reconectar", false, Icons.Rounded.Refresh) {
+                    vm.museGadget.reconnectNow()
+                    feedback = "Tentando reconectar à Muse…"
                 }
                 LumiChip("Desparear", false, Icons.Rounded.LinkOff) {
                     vm.museGadget.unpair()
@@ -748,20 +752,44 @@ internal fun LumiMuseScreen(
                         color = Color(0xFFD1D1D6),
                         modifier = Modifier.weight(1f),
                     )
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .clickable(onClick = onOpenSettings)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = "Configurar",
-                            color = Color.Black,
-                            fontFamily = UrbanistFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (state.paired) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(museControlBg)
+                                    .border(1.dp, museBarBorder, CircleShape)
+                                    .clickable { vm.museGadget.reconnectNow() }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = "Reconectar",
+                                    color = Color.White,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .clickable(onClick = onOpenSettings)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = if (state.paired && state.connectionStatus == MuseConnectionStatus.ERROR) {
+                                    "Revalidar"
+                                } else {
+                                    "Configurar"
+                                },
+                                color = Color.Black,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
@@ -1207,9 +1235,10 @@ internal fun MuseScreenCardOverlay(
         Column(
             modifier = Modifier
                 .widthIn(min = 300.dp, max = 560.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF0101A19))
-                .border(1.dp, museAccentColor.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .lumiGlassModalSurface(
+                    shape = RoundedCornerShape(22.dp),
+                    borderColor = museAccentColor.copy(alpha = 0.45f),
+                )
                 .clickable(enabled = false) {}
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

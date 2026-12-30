@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.personalcontrol.center.core.common.AppLogger
+import com.personalcontrol.center.core.common.InstalledAppsHelper
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
 import com.personalcontrol.center.core.synchronization.SyncCoordinator
 import com.personalcontrol.center.data.repository.ReminderRepository
@@ -38,6 +39,7 @@ class DashboardApplication : Application(), Configuration.Provider {
         logger.info("App", "Personal Control Center iniciado")
         museGadgetManager.start()
         appScope.launch {
+            launch { InstalledAppsHelper.warmUpCache(this@DashboardApplication) }
             syncCoordinator.ensureDefaultsSeeded()
             reminderRepository.cleanupLegacySeedReminders()
             val prefs = preferencesDataStore.preferences.first()

@@ -49,7 +49,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
         return
     }
     if (module == "timer") {
-        LumiTimerScreen(viewModel, onHome, onModule)
+        LumiTimerScreen(viewModel, onHome, onModule, onBack = onBack)
         return
     }
     if (module == "clima") {
@@ -57,7 +57,7 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
         return
     }
     if (module == "musica") {
-        LumiMusicScreen(viewModel, onHome, onModule)
+        LumiMusicScreen(viewModel, onHome, onModule, onBack = onBack)
         return
     }
     if (module == "muse") {
@@ -120,9 +120,17 @@ fun LumiModuleScreen(module: String, viewModel: LumiHomeViewModel, onHome: () ->
                         "casa", "automacoes", "cameras", "rotinas" -> ""
                         else -> ""
                     }
+                    val navConfig by viewModel.config.collectAsStateWithLifecycle()
                     BackAction(Modifier.align(Alignment.CenterStart), onBack)
-                    HomeTabs(selected, onPanel = { onModule("painel") }, onTimer = { onModule("timer") },
-                        onMusic = { onModule("musica") }, onHome = onHome)
+                    HomeTabs(
+                        selected = selected,
+                        onPanel = { onModule("painel") },
+                        onTimer = { onModule("timer") },
+                        onMusic = { onModule("musica") },
+                        onHome = onHome,
+                        tabs = navConfig.resolvedTabs(),
+                        onSelectTab = { id -> onModule("tab:$id") },
+                    )
                     if (section != "config") SettingsAction(Modifier.align(Alignment.CenterEnd)) { onModule("config") }
                 }
                 if (section == "config") {
