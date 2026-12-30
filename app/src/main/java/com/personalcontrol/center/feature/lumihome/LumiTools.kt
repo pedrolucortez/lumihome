@@ -2,6 +2,7 @@ package com.personalcontrol.center.feature.lumihome
 
 import android.content.Context
 import android.os.SystemClock
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
@@ -11,9 +12,13 @@ import java.math.MathContext
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
 
-internal data class Calculation(val expression: String, val result: String)
-internal data class CalculatorState(
+enum class TimerScreenMode { TIMER, STOPWATCH }
+
+data class Calculation(val expression: String, val result: String)
+data class CalculatorState(
     val entry: String = "0",
     val accumulator: String? = null,
     val operator: String? = null,
@@ -85,17 +90,43 @@ internal fun formatCalculator(raw: String): String {
     return if ('.' in raw) "$formatted,${raw.substringAfter('.')}" else formatted
 }
 
-internal data class StopwatchState(val accumulated: Long = 0, val startedAt: Long? = null) {
+data class StopwatchState(val accumulated: Long = 0, val startedAt: Long? = null) {
     fun elapsed(now: Long = SystemClock.elapsedRealtime()) = accumulated + (startedAt?.let { (now - it).coerceAtLeast(0) } ?: 0)
     val running get() = startedAt != null
 }
 
-internal class LumiToolsController(context: Context) {
+@Singleton
+class LumiToolsController @Inject constructor(
+    @ApplicationContext context: Context,
+) {
     private val prefs = context.getSharedPreferences("lumi_tools", Context.MODE_PRIVATE)
     private val stopwatchMutable = MutableStateFlow(StopwatchState())
     val stopwatch = stopwatchMutable.asStateFlow()
+    private val timerScreenModeMutable = MutableStateFlow(TimerScreenMode.TIMER)
+    val timerScreenMode = timerScreenModeMutable.asStateFlow()
     private val calculatorMutable = MutableStateFlow(CalculatorState(history = loadHistory()))
     val calculator = calculatorMutable.asStateFlow()
+
+    fun showTimerMode() {
+        timerScreenModeMutable.value = TimerScreenMode.TIMER
+    }
+
+    fun showStopwatchMode() {
+        timerScreenModeMutable.value = TimerScreenMode.STOPWATCH
+    }
+
+    fun startStopwatch(resetFirst: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val current = if (resetFirst) StopwatchState() else stopwatchMutable.value
+        stopwatchMutable.value = if (current.running) current else current.copy(startedAt = now)
+    }
+
+    fun pauseStopwatch() {
+        val current = stopwatchMutable.value
+        if (!current.running) return
+        val now = SystemClock.elapsedRealtime()
+        stopwatchMutable.value = StopwatchState(current.elapsed(now))
+    }
 
     fun toggleStopwatch() {
         val current = stopwatchMutable.value

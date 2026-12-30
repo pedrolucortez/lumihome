@@ -16,9 +16,13 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,6 +102,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var spotifyLocalBridge: SpotifyLocalMediaBridge
     @Inject lateinit var spotifyLyricsClient: SpotifyLyricsClient
     @Inject lateinit var museGadgetManager: MuseGadgetManager
+    @Inject lateinit var appUpdateManager: com.personalcontrol.center.core.update.AppUpdateManager
 
     private val batteryPctState = mutableIntStateOf(-1)
     private val windowFocusNonce = mutableIntStateOf(0)
@@ -316,6 +321,7 @@ class MainActivity : ComponentActivity() {
 
             val restWallpaper = rememberRestWallpaper(prefs)
             val museState by museGadgetManager.state.collectAsStateWithLifecycle()
+            val updateState by appUpdateManager.state.collectAsStateWithLifecycle()
             LaunchedEffect(isIdleLocked, prefs.restDisplayMode) {
                 museGadgetManager.updateStandbyState(isIdleLocked, prefs.restDisplayMode.name.lowercase())
             }
@@ -357,6 +363,17 @@ class MainActivity : ComponentActivity() {
                 oledProtectionEnabled = prefs.oledBurnInProtection,
             ) {
                 val navController = rememberNavController()
+                val museNavRequest = remember { androidx.compose.runtime.mutableStateOf<Pair<String, Int>?>(null) }
+                LaunchedEffect(Unit) {
+                    var nonce = 0
+                    museGadgetManager.navigationEvents.collect { target ->
+                        if (idleModeController.wakeUp()) {
+                            lifecycleScope.launch(Dispatchers.IO) { syncEngine.syncAllConnected() }
+                        }
+                        nonce += 1
+                        museNavRequest.value = target to nonce
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -383,6 +400,7 @@ class MainActivity : ComponentActivity() {
                         AppNavHost(
                             navController = navController,
                             homeIntentNonce = homeIntentNonce.intValue,
+                            externalModuleRequest = museNavRequest.value,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -443,7 +461,9 @@ class MainActivity : ComponentActivity() {
                         museState = museState,
                         onMuseCardButton = { id, label -> museGadgetManager.pressCardButton(id, label) },
                         onMuseDismissCard = { museGadgetManager.dismissCard() },
+                        onMuseDismissReplyCard = { museGadgetManager.dismissReplyCard() },
                         onSendMuseMessage = { text -> museGadgetManager.sendChat(text) },
+                        onSendMuseVoice = { wav, durationMs -> museGadgetManager.sendVoiceNote(wav, durationMs) },
                         onOpenMuseChat = {
                             if (idleModeController.wakeUp()) {
                                 lifecycleScope.launch(Dispatchers.IO) { syncEngine.syncAllConnected() }
@@ -502,6 +522,76 @@ class MainActivity : ComponentActivity() {
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+
+                    if (!isIdleLocked && updateState.showBanner) {
+                        val rel = updateState.availableRelease
+                        val bannerText = when (updateState.status) {
+                            com.personalcontrol.center.core.update.AppUpdateStatus.DOWNLOADING ->
+                                "Baixando v${rel?.versionName.orEmpty()} (${(updateState.downloadProgress * 100).toInt()}%)…"
+                            com.personalcontrol.center.core.update.AppUpdateStatus.VERIFYING ->
+                                "Verificando atualização…"
+                            com.personalcontrol.center.core.update.AppUpdateStatus.NEEDS_PERMISSION ->
+                                "Permita instalar atualizações para concluir v${rel?.versionName.orEmpty()}"
+                            com.personalcontrol.center.core.update.AppUpdateStatus.READY_TO_INSTALL ->
+                                "Atualização v${rel?.versionName.orEmpty()} pronta para instalar"
+                            else -> "Nova versão v${rel?.versionName.orEmpty()} disponível"
+                        }
+                        val actionLabel = when (updateState.status) {
+                            com.personalcontrol.center.core.update.AppUpdateStatus.NEEDS_PERMISSION -> "Permitir"
+                            com.personalcontrol.center.core.update.AppUpdateStatus.AVAILABLE,
+                            com.personalcontrol.center.core.update.AppUpdateStatus.READY_TO_INSTALL -> "Instalar"
+                            else -> null
+                        }
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier
+                                .align(androidx.compose.ui.Alignment.TopCenter)
+                                .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                .background(Color(0xD9102024))
+                                .border(
+                                    1.dp,
+                                    Color(0xFF80CBC4).copy(alpha = 0.55f),
+                                    androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                )
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                        ) {
+                            androidx.compose.material3.Text(
+                                text = bannerText,
+                                color = Color(0xFFF4F6F7),
+                                fontSize = 12.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            )
+                            if (actionLabel != null) {
+                                androidx.compose.material3.Text(
+                                    text = actionLabel,
+                                    color = Color(0xFF0A1618),
+                                    fontSize = 12.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                        .background(Color(0xFF80CBC4))
+                                        .clickable {
+                                            if (updateState.status == com.personalcontrol.center.core.update.AppUpdateStatus.NEEDS_PERMISSION) {
+                                                appUpdateManager.openInstallPermissionSettings()
+                                            } else {
+                                                appUpdateManager.installAvailableAsync()
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
+                            androidx.compose.material3.Text(
+                                text = "✕",
+                                color = Color(0xFFBAC8C6),
+                                fontSize = 13.sp,
+                                modifier = Modifier
+                                    .clickable { appUpdateManager.dismissBanner() }
+                                    .padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
             }

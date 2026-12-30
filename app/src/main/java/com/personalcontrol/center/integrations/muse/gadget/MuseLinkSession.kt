@@ -37,6 +37,7 @@ import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -368,6 +369,40 @@ class MuseLinkSession(
         )
     }
 
+    suspend fun sendVoiceNote(wavBytes: ByteArray, outputModality: String = "text"): MuseHttpResponse {
+        val payload = buildVoiceNotePayload(device.nodeId, wavBytes, outputModality)
+        val headers = httpHeaders(listOf(NoiseHeader("Content-Type", "application/json")))
+        val pending = PendingBufferedRequest()
+        var streamId: Long? = null
+        try {
+            val encrypted = sendEncrypted { t ->
+                val enc = t.startStreamRequest("POST", CHAT_PATH, MuseServiceType.DAEMON, headers)
+                streamId = enc.streamId
+                pendingRequests[enc.streamId] = pending
+                enc
+            }
+            val activeStreamId = encrypted.streamId
+            streamId = activeStreamId
+            var offset = 0
+            while (offset < payload.size) {
+                val end = minOf(offset + VOICE_UPLOAD_CHUNK_BYTES, payload.size)
+                val chunk = payload.copyOfRange(offset, end)
+                val isLast = end >= payload.size
+                sendEncrypted { t ->
+                    t.encryptBodyChunk(activeStreamId, chunk, MuseServiceType.DAEMON, endBody = isLast)
+                }
+                offset = end
+            }
+            val (status, respBytes) = withTimeout(REQUEST_TIMEOUT_MS) { pending.deferred.await() }
+            val parsed = if (respBytes.isNotEmpty()) {
+                runCatching { json.parseToJsonElement(respBytes.decodeToString()) }.getOrNull()
+            } else null
+            return MuseHttpResponse(ok = status in 200..299, status = status, json = parsed, rawBytes = respBytes)
+        } finally {
+            streamId?.let { pendingRequests.remove(it) }
+        }
+    }
+
     suspend fun subscribeChat(onEvent: suspend (JsonObject) -> Unit) {
         val body = "{}".encodeToByteArray()
         val headers = httpHeaders(
@@ -535,11 +570,34 @@ class MuseLinkSession(
         private const val HANDSHAKE_TIMEOUT_MS = 20_000L
         private const val PING_INTERVAL_MS = 20_000L
         private const val REQUEST_TIMEOUT_MS = 60_000L
+        private const val VOICE_UPLOAD_CHUNK_BYTES = 32 * 1024
         private const val MAX_CONCURRENT_INVOKES = 4
         private const val MAX_CONTROL_MESSAGE_BYTES = 256 * 1024
         private const val MAX_INBOUND_MESSAGE_BYTES = 4 * 1024 * 1024
         private const val MAX_RESPONSE_BYTES = 1024 * 1024
         private const val MAX_CHAT_EVENT_BYTES = 256 * 1024
+
+        fun buildVoiceNotePayload(
+            nodeId: String,
+            wavBytes: ByteArray,
+            outputModality: String = "text",
+        ): ByteArray {
+            val base64 = Base64.getEncoder().encodeToString(wavBytes)
+            val jsonBody = buildJsonObject {
+                put("node_id", nodeId)
+                put("message", "")
+                put("output_modality", outputModality)
+                put("items", kotlinx.serialization.json.buildJsonArray {
+                    add(buildJsonObject {
+                        put("type", "file")
+                        put("mime_type", "audio/wav")
+                        put("filename", "voice_note.wav")
+                        put("data_base64", base64)
+                    })
+                })
+            }
+            return jsonBody.toString().encodeToByteArray()
+        }
 
         fun encodeLengthPrefixed(jsonText: String): ByteArray {
             val payload = jsonText.encodeToByteArray()

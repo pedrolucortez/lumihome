@@ -13,6 +13,22 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+val dotEnv: Map<String, String> = run {
+    val envFile = rootProject.file(".env")
+    if (!envFile.exists()) return@run emptyMap()
+    envFile.readLines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+        .associate { line ->
+            val key = line.substringBefore('=').trim()
+            val rawVal = line.substringAfter('=').trim().removeSurrounding("\"").removeSurrounding("'")
+            key to rawVal
+        }
+}
+
+fun escapeBuildConfig(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
+
 android {
     namespace = "com.personalcontrol.center"
     compileSdk = 36
@@ -21,8 +37,16 @@ android {
         applicationId = "com.personalcontrol.center"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 3
+        versionName = (project.findProperty("appVersionName") as? String) ?: "1.0.3"
+
+        buildConfigField("String", "OTA_S3_ENDPOINT", "\"${escapeBuildConfig(dotEnv["S3_ENDPOINT"].orEmpty())}\"")
+        buildConfigField("String", "OTA_S3_REGION", "\"${escapeBuildConfig(dotEnv["S3_REGION"].orEmpty().ifBlank { "us-east-1" })}\"")
+        buildConfigField("String", "OTA_S3_BUCKET", "\"${escapeBuildConfig(dotEnv["S3_BUCKET"].orEmpty())}\"")
+        buildConfigField("String", "OTA_S3_PREFIX", "\"${escapeBuildConfig(dotEnv["S3_PREFIX"].orEmpty())}\"")
+        // Read-only credentials only — NEVER embed S3_WRITE_* keys in the APK.
+        buildConfigField("String", "OTA_S3_ACCESS_KEY", "\"${escapeBuildConfig(dotEnv["S3_READ_ACCESS_KEY_ID"].orEmpty())}\"")
+        buildConfigField("String", "OTA_S3_SECRET_KEY", "\"${escapeBuildConfig(dotEnv["S3_READ_SECRET_ACCESS_KEY"].orEmpty())}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

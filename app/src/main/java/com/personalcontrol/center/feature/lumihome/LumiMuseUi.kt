@@ -50,9 +50,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.personalcontrol.center.R
+import com.personalcontrol.center.core.common.MuseVoiceRecorder
 import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.common.VoiceCapture
 import com.personalcontrol.center.core.common.VoicePhase
+import com.personalcontrol.center.core.common.VoiceRecorderPhase
+import com.personalcontrol.center.core.common.WavAudioEncoder
 import com.personalcontrol.center.core.design.UrbanistFamily
 import com.personalcontrol.center.integrations.muse.MuseWebhookClient
 import com.personalcontrol.center.integrations.muse.gadget.MuseConnectionStatus
@@ -514,23 +517,53 @@ internal fun LumiMuseScreen(
     var autoSendOnVoiceResult by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
+    val voiceRecorder = remember { MuseVoiceRecorder() }
     val voiceCapture = remember(context) { VoiceCapture(context.applicationContext, continuous = true) }
-    DisposableEffect(voiceCapture) {
-        onDispose { voiceCapture.release() }
+    DisposableEffect(voiceRecorder, voiceCapture) {
+        onDispose {
+            voiceRecorder.release()
+            voiceCapture.release()
+        }
     }
+    val recorderState = voiceRecorder.state
     val voiceState = voiceCapture.state
-    val isVoiceActive = voiceState.phase == VoicePhase.STARTING ||
+    val isRecorderActive = recorderState.phase == VoiceRecorderPhase.RECORDING ||
+        recorderState.phase == VoiceRecorderPhase.PROCESSING
+    val isSpeechActive = voiceState.phase == VoicePhase.STARTING ||
         voiceState.phase == VoicePhase.LISTENING ||
+        voiceState.phase == VoicePhase.PROCESSING
+    val isVoiceActive = isRecorderActive || isSpeechActive
+    val activeVoiceLevel = if (isRecorderActive) recorderState.level else voiceState.level
+    val isVoiceProcessing = recorderState.phase == VoiceRecorderPhase.PROCESSING ||
         voiceState.phase == VoicePhase.PROCESSING
 
     fun beginListening() {
+        feedback = null
+        autoSendOnVoiceResult = false
+        if (state.isConnected) {
+            if (!voiceRecorder.start()) {
+                feedback = voiceRecorder.state.error ?: "Não foi possível gravar áudio."
+            }
+            return
+        }
         if (!voiceCapture.isAvailable()) {
             feedback = "Reconhecimento de voz indisponível neste aparelho."
             return
         }
-        feedback = null
-        autoSendOnVoiceResult = false
         voiceCapture.start()
+    }
+
+    fun sendRecordedVoice() {
+        if (recorderState.phase != VoiceRecorderPhase.RECORDING) return
+        scope.launch {
+            val note = voiceRecorder.stopAndGetWav()
+            if (note == null) {
+                feedback = "Áudio muito curto. Grave por mais tempo antes de enviar."
+                return@launch
+            }
+            vm.museGadget.sendVoiceNote(note.wavBytes, note.durationMs)
+                .onFailure { err -> feedback = err.message ?: "Falha ao enviar áudio" }
+        }
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -958,6 +991,7 @@ internal fun LumiMuseScreen(
                                 .background(museControlBg)
                                 .clickable {
                                     autoSendOnVoiceResult = false
+                                    voiceRecorder.cancel()
                                     voiceCapture.cancel()
                                 },
                             contentAlignment = Alignment.Center,
@@ -967,41 +1001,55 @@ internal fun LumiMuseScreen(
 
                         // Onda sonora em tempo real
                         MuseVoiceWaveform(
-                            level = voiceState.level,
-                            isProcessing = voiceState.phase == VoicePhase.PROCESSING,
+                            level = activeVoiceLevel,
+                            isProcessing = isVoiceProcessing,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(32.dp),
                         )
 
-                        // Parar (mantém texto no campo)
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(museControlBg)
-                                .clickable(enabled = voiceState.phase != VoicePhase.PROCESSING) {
-                                    autoSendOnVoiceResult = false
-                                    voiceCapture.stop()
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.Stop, "Parar gravação", Modifier.size(18.dp), tint = Color.White)
+                        if (isRecorderActive) {
+                            Text(
+                                text = WavAudioEncoder.formatDuration(recorderState.elapsedMs),
+                                color = Color.White,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        } else {
+                            // Parar (mantém texto no campo no modo Meta API)
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(museControlBg)
+                                    .clickable(enabled = !isVoiceProcessing) {
+                                        autoSendOnVoiceResult = false
+                                        voiceCapture.stop()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Stop, "Parar gravação", Modifier.size(18.dp), tint = Color.White)
+                            }
                         }
 
-                        // Enviar direto por voz (botão azul)
+                        // Enviar áudio / texto (botão azul)
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
                                 .background(museSendBlue)
-                                .clickable(enabled = voiceState.phase != VoicePhase.PROCESSING) {
-                                    autoSendOnVoiceResult = true
-                                    voiceCapture.stop()
+                                .clickable(enabled = !isVoiceProcessing) {
+                                    if (isRecorderActive) {
+                                        sendRecordedVoice()
+                                    } else {
+                                        autoSendOnVoiceResult = true
+                                        voiceCapture.stop()
+                                    }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (voiceState.phase == VoicePhase.PROCESSING) {
+                            if (isVoiceProcessing) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,

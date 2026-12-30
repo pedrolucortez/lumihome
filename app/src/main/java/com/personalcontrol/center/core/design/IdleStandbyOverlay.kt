@@ -117,9 +117,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.personalcontrol.center.R
+import com.personalcontrol.center.core.common.MuseVoiceRecorder
 import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.common.VoiceCapture
 import com.personalcontrol.center.core.common.VoicePhase
+import com.personalcontrol.center.core.common.VoiceRecorderPhase
+import com.personalcontrol.center.core.common.WavAudioEncoder
 import com.personalcontrol.center.core.datastore.RestBackground
 import com.personalcontrol.center.core.datastore.RestDisplayMode
 import com.personalcontrol.center.core.datastore.RestTimeSize
@@ -210,7 +213,9 @@ fun IdleStandbyOverlay(
     museState: MuseGadgetUiState = MuseGadgetUiState(),
     onMuseCardButton: (String, String) -> Unit = { _, _ -> },
     onMuseDismissCard: () -> Unit = {},
+    onMuseDismissReplyCard: () -> Unit = {},
     onSendMuseMessage: suspend (String) -> Result<Unit> = { Result.failure(IllegalStateException("Muse indisponível")) },
+    onSendMuseVoice: suspend (ByteArray, Long) -> Result<Unit> = { _, _ -> Result.failure(IllegalStateException("Áudio indisponível")) },
     onOpenMuseChat: () -> Unit = {},
 ) {
     var drawerOpen by remember { mutableStateOf(false) }
@@ -533,6 +538,7 @@ fun IdleStandbyOverlay(
                                 isPageActive = visible && !drawerOpen && pagerState.currentPage == page,
                                 onInteraction = onInteraction,
                                 onSendMessage = onSendMuseMessage,
+                                onSendVoice = onSendMuseVoice,
                                 onCardButton = { id, label ->
                                     onInteraction()
                                     onMuseCardButton(id, label)
@@ -540,6 +546,10 @@ fun IdleStandbyOverlay(
                                 onDismissCard = {
                                     onInteraction()
                                     onMuseDismissCard()
+                                },
+                                onDismissReplyCard = {
+                                    onInteraction()
+                                    onMuseDismissReplyCard()
                                 },
                                 onOpenChat = {
                                     onInteraction()
@@ -1575,28 +1585,45 @@ private fun RestMuseContent(
     isPageActive: Boolean,
     onInteraction: () -> Unit,
     onSendMessage: suspend (String) -> Result<Unit>,
+    onSendVoice: suspend (ByteArray, Long) -> Result<Unit>,
     onCardButton: (String, String) -> Unit,
     onDismissCard: () -> Unit,
+    onDismissReplyCard: () -> Unit,
     onOpenChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val voiceRecorder = remember { MuseVoiceRecorder() }
     val voiceCapture = remember(context) { VoiceCapture(context.applicationContext, continuous = true) }
-    DisposableEffect(voiceCapture) {
-        onDispose { voiceCapture.release() }
+    DisposableEffect(voiceRecorder, voiceCapture) {
+        onDispose {
+            voiceRecorder.release()
+            voiceCapture.release()
+        }
     }
 
+    val recorderState = voiceRecorder.state
     val voiceState = voiceCapture.state
     var sendingVoice by remember { mutableStateOf(false) }
     var lastSpokenText by remember { mutableStateOf<String?>(null) }
     var voiceFeedback by remember { mutableStateOf<String?>(null) }
     var feedbackToken by remember { mutableIntStateOf(0) }
 
-    val isListeningOrStarting = voiceState.phase == VoicePhase.STARTING || voiceState.phase == VoicePhase.LISTENING
-    val isVoiceProcessing = voiceState.phase == VoicePhase.PROCESSING
+    val useNativeRecorder = museState.isConnected
+    val isListeningOrStarting = if (useNativeRecorder) {
+        recorderState.phase == VoiceRecorderPhase.RECORDING
+    } else {
+        voiceState.phase == VoicePhase.STARTING || voiceState.phase == VoicePhase.LISTENING
+    }
+    val isVoiceProcessing = if (useNativeRecorder) {
+        recorderState.phase == VoiceRecorderPhase.PROCESSING
+    } else {
+        voiceState.phase == VoicePhase.PROCESSING
+    }
     val isVoiceActive = isListeningOrStarting || isVoiceProcessing
+    val activeVoiceLevel = if (useNativeRecorder) recorderState.level else voiceState.level
 
     fun showVoiceError(message: String) {
         voiceFeedback = message
@@ -1604,12 +1631,18 @@ private fun RestMuseContent(
     }
 
     fun beginListening() {
+        voiceFeedback = null
+        onInteraction()
+        if (useNativeRecorder) {
+            if (!voiceRecorder.start()) {
+                showVoiceError(voiceRecorder.state.error ?: "Não foi possível gravar áudio.")
+            }
+            return
+        }
         if (!voiceCapture.isAvailable()) {
             showVoiceError("Reconhecimento de voz indisponível neste aparelho.")
             return
         }
-        voiceFeedback = null
-        onInteraction()
         voiceCapture.start()
     }
 
@@ -1620,12 +1653,40 @@ private fun RestMuseContent(
         else showVoiceError("Permita o uso do microfone para falar com a Muse.")
     }
 
+    fun stopAndSendVoice() {
+        if (sendingVoice || isVoiceProcessing) return
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onInteraction()
+        if (recorderState.phase == VoiceRecorderPhase.RECORDING) {
+            sendingVoice = true
+            scope.launch {
+                val note = voiceRecorder.stopAndGetWav()
+                if (note == null) {
+                    sendingVoice = false
+                    showVoiceError("Áudio muito curto. Fale por mais tempo e toque para enviar.")
+                    return@launch
+                }
+                lastSpokenText = "Áudio (${WavAudioEncoder.formatDuration(note.durationMs)})"
+                onSendVoice(note.wavBytes, note.durationMs)
+                    .onFailure { err ->
+                        showVoiceError(err.message ?: "Falha ao enviar áudio para a Muse.")
+                    }
+                sendingVoice = false
+            }
+        } else {
+            voiceCapture.stop()
+        }
+    }
+
+    fun cancelActiveVoice() {
+        voiceRecorder.cancel()
+        voiceCapture.cancel()
+    }
+
     fun toggleVoiceByTap() {
         if (sendingVoice || isVoiceProcessing) return
         if (isListeningOrStarting) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onInteraction()
-            voiceCapture.stop()
+            stopAndSendVoice()
         } else {
             if (!museState.canChat) {
                 showVoiceError("Conecte a Muse em Configurações para enviar mensagens.")
@@ -1643,6 +1704,7 @@ private fun RestMuseContent(
 
     LaunchedEffect(isPageActive) {
         if (!isPageActive) {
+            voiceRecorder.cancel()
             voiceCapture.cancel()
         }
     }
@@ -1688,11 +1750,14 @@ private fun RestMuseContent(
 
     val activeCard = museState.activeCard
     val liveReply = museState.streamingReply?.takeIf { it.isNotBlank() }
+    val finalReply = if (liveReply == null) museState.replyCard?.text?.takeIf { it.isNotBlank() } else null
+    val dockReplyText = liveReply ?: finalReply
+    val isFinalReply = liveReply == null && finalReply != null
     val activityText = museState.agentActivity?.takeIf { it.isNotBlank() }
     val accent = when {
         isVoiceActive -> Color(0xFF67E8F9)
         sendingVoice || activityText != null -> Color(0xFF818CF8)
-        liveReply != null || activeCard != null -> Color(0xFF34D399)
+        dockReplyText != null || activeCard != null -> Color(0xFF34D399)
         else -> Color(0xFF4FD1C5)
     }
     val statusDotColor = when {
@@ -1775,12 +1840,12 @@ private fun RestMuseContent(
                             }
                             Text(
                                 text = when {
-                                    isListeningOrStarting -> "Ouvindo… toque na tela para enviar"
+                                    isListeningOrStarting -> "Gravando… toque em enviar quando terminar"
                                     sendingVoice || isVoiceProcessing -> "Enviando para a Muse…"
                                     museState.connectionStatus == MuseConnectionStatus.ERROR -> "Sessão Muse expirada · abra Configurações → Muse"
                                     museState.paired && !museState.canChat -> "Reconectando à Muse…"
                                     !museState.canChat -> "Conecte a Muse em Configurações"
-                                    else -> "Toque na tela para falar com a Muse"
+                                    else -> "Toque no microfone para falar com a Muse"
                                 },
                                 color = RestWhite.copy(alpha = 0.72f),
                                 fontFamily = UrbanistFamily,
@@ -1792,41 +1857,6 @@ private fun RestMuseContent(
                 }
             }
         }
-
-        // 2. Camada transparente de toque para iniciar/parar escuta (não consome down, preservando swipe para cima e HorizontalPager)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(2f)
-                .pointerInput(isPageActive, museState.canChat, isListeningOrStarting, isVoiceProcessing, sendingVoice) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val startPos = down.position
-                        val slop = viewConfiguration.touchSlop
-                        var moved = false
-                        var cancelled = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed) {
-                                cancelled = true
-                                break
-                            }
-                            if ((change.position - startPos).getDistance() > slop) {
-                                moved = true
-                                break
-                            }
-                            if (!change.pressed) {
-                                change.consume()
-                                break
-                            }
-                        }
-                        if (!moved && !cancelled) {
-                            toggleVoiceByTap()
-                        }
-                    }
-                },
-        )
 
         // 4. Relógio, clima, data e pílula de status da Muse no canto superior direito
         Column(
@@ -1898,7 +1928,11 @@ private fun RestMuseContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .zIndex(10f)
-                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                .padding(
+                    start = 24.dp,
+                    end = if (!isVoiceActive && !sendingVoice) 92.dp else 24.dp,
+                    bottom = 24.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1929,7 +1963,7 @@ private fun RestMuseContent(
                 exit = fadeOut(tween(200)) + slideOutVertically { it / 2 } + scaleOut(tween(200), targetScale = 0.96f),
             ) {
                 val orbScale by animateFloatAsState(
-                    targetValue = if (isListeningOrStarting) 1f + voiceState.level.coerceIn(0f, 1f) * 0.24f else 1f,
+                    targetValue = if (isListeningOrStarting) 1f + activeVoiceLevel.coerceIn(0f, 1f) * 0.24f else 1f,
                     animationSpec = tween(durationMillis = 120),
                     label = "voiceOrbScale",
                 )
@@ -1939,7 +1973,6 @@ private fun RestMuseContent(
                         .clip(RoundedCornerShape(28.dp))
                         .background(RestGlassDrawerFill)
                         .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(28.dp))
-                        .clickable { toggleVoiceByTap() }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1975,7 +2008,7 @@ private fun RestMuseContent(
                             } else {
                                 Icon(
                                     Icons.Rounded.Mic,
-                                    contentDescription = "Ouvindo",
+                                    contentDescription = "Gravando",
                                     modifier = Modifier.size(20.dp),
                                     tint = Color(0xFF041016),
                                 )
@@ -1988,7 +2021,7 @@ private fun RestMuseContent(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         RestMuseVoiceWave(
-                            level = voiceState.level,
+                            level = activeVoiceLevel,
                             isProcessing = sendingVoice || isVoiceProcessing,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1997,8 +2030,10 @@ private fun RestMuseContent(
                         Text(
                             text = when {
                                 sendingVoice || isVoiceProcessing -> lastSpokenText?.let { "Enviando: \"$it\"" } ?: "Enviando para a Muse…"
+                                recorderState.phase == VoiceRecorderPhase.RECORDING ->
+                                    "Gravando ${WavAudioEncoder.formatDuration(recorderState.elapsedMs)} · toque em enviar quando terminar"
                                 voiceState.partial.isNotBlank() -> voiceState.partial
-                                else -> "Ouvindo… toque na tela para parar e enviar"
+                                else -> "Ouvindo… toque em enviar quando terminar"
                             },
                             color = RestWhite.copy(alpha = 0.92f),
                             fontFamily = UrbanistFamily,
@@ -2015,66 +2050,128 @@ private fun RestMuseContent(
                                 .clip(CircleShape)
                                 .background(RestGlassItemFill)
                                 .border(1.dp, RestGlassItemBorder, CircleShape)
-                                .clickable { voiceCapture.cancel() },
+                                .clickable { cancelActiveVoice() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Close, "Cancelar escuta", Modifier.size(17.dp), tint = RestWhite)
+                            Icon(Icons.Rounded.Close, "Cancelar gravação", Modifier.size(17.dp), tint = RestWhite)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1A8CFF))
+                                .clickable(enabled = !isVoiceProcessing) { stopAndSendVoice() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.ArrowUpward, "Enviar áudio", Modifier.size(19.dp), tint = Color.White)
                         }
                     }
                 }
             }
 
             AnimatedVisibility(
-                visible = !isVoiceActive && !sendingVoice && (activityText != null || liveReply != null),
+                visible = !isVoiceActive && !sendingVoice && (activityText != null || dockReplyText != null),
                 enter = fadeIn(tween(240)) + slideInVertically { it / 2 },
                 exit = fadeOut(tween(200)) + slideOutVertically { it / 2 },
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .widthIn(min = 260.dp, max = 660.dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(RestGlassDrawerFill)
                         .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
-                        .clickable(onClick = onOpenChat)
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(start = 18.dp, end = if (isFinalReply) 10.dp else 18.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (activityText != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(12.dp),
-                                strokeWidth = 1.8.dp,
-                                color = accent,
-                            )
-                            Text(
-                                text = activityText,
-                                color = accent,
-                                fontFamily = UrbanistFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onOpenChat),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (activityText != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.8.dp,
+                                    color = accent,
+                                )
+                                Text(
+                                    text = activityText,
+                                    color = accent,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        if (dockReplyText != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 180.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                Text(
+                                    text = dockReplyText,
+                                    color = RestWhite,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 16.sp,
+                                    lineHeight = 22.sp,
+                                )
+                            }
                         }
                     }
-                    if (liveReply != null) {
-                        Column(
+                    if (isFinalReply) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 160.dp)
-                                .verticalScroll(rememberScrollState()),
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(RestGlassItemFill)
+                                .border(1.dp, RestGlassItemBorder, CircleShape)
+                                .clickable { onDismissReplyCard() },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = liveReply,
-                                color = RestWhite,
-                                fontFamily = UrbanistFamily,
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
-                            )
+                            Icon(Icons.Rounded.Close, "Dispensar resposta", Modifier.size(16.dp), tint = RestWhite)
                         }
                     }
                 }
+            }
+        }
+
+        // 6. Botão dedicado de microfone Liquid Glass (único gatilho de voz no modo descanso Muse)
+        AnimatedVisibility(
+            visible = !isVoiceActive && !sendingVoice,
+            enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f),
+            exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.85f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .zIndex(12f)
+                .padding(end = 24.dp, bottom = 24.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(RestGlassFill)
+                    .border(
+                        width = 1.dp,
+                        color = if (museState.canChat) accent.copy(alpha = 0.55f) else RestGlassBorder,
+                        shape = CircleShape,
+                    )
+                    .clickable { toggleVoiceByTap() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = "Falar com a Muse",
+                    modifier = Modifier.size(26.dp),
+                    tint = if (museState.canChat) accent else RestWhite.copy(alpha = 0.55f),
+                )
             }
         }
     }

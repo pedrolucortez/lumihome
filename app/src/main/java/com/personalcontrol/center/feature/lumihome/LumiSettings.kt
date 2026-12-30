@@ -77,6 +77,7 @@ internal enum class SettingsSection(
     ROOMS("ambientes", "Casa", "Ambientes", "Dispositivos que pertencem a cada ambiente.", Icons.Rounded.MeetingRoom),
     PHOTOS("fotos", "Mais", "Google Fotos", "Álbuns exibidos no Lumi Home.", Icons.Rounded.PhotoLibrary),
     BACKUP("backup", "Mais", "Backup e migração", "Exportar e importar chaves, dados e configurações.", Icons.Rounded.Backup),
+    UPDATES("atualizacoes", "Mais", "Atualizações", "Atualização automática via servidor MinIO.", Icons.Rounded.SystemUpdate),
     APP("aplicativo", "Mais", "Aplicativo", "Trabalho, integrações, sons e sincronização.", Icons.Rounded.Settings);
 
     companion object {
@@ -157,6 +158,7 @@ private fun SectionContent(
                 SettingsSection.ROOMS -> { LiveHome(vm); RoomDeviceSettings(vm) }
                 SettingsSection.PHOTOS -> GooglePhotosSettings(vm.googlePhotos)
                 SettingsSection.BACKUP -> BackupSettingsPanel(vm)
+                SettingsSection.UPDATES -> AppUpdateSettingsPanel(vm)
                 SettingsSection.APP -> LumiPanel {
                     LumiLabel("As opções do painel de trabalho ficam em uma tela separada.", 13, LumiMuted)
                     LumiChip("Abrir configurações do aplicativo", true, Icons.Rounded.Settings, onAppSettings)
@@ -359,6 +361,142 @@ private fun ProfileSettingsPanel(vm: LumiHomeViewModel) {
             val clean = titleInput.trim().ifBlank { "Minha Casa" }
             vm.updateConfig { it.copy(homeTitle = clean) }
             vm.notify("Título atualizado")
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateSettingsPanel(vm: LumiHomeViewModel) {
+    val state by vm.appUpdateState.collectAsStateWithLifecycle()
+    val status = state.status
+    val busy = status == com.personalcontrol.center.core.update.AppUpdateStatus.CHECKING ||
+        status == com.personalcontrol.center.core.update.AppUpdateStatus.DOWNLOADING ||
+        status == com.personalcontrol.center.core.update.AppUpdateStatus.VERIFYING ||
+        status == com.personalcontrol.center.core.update.AppUpdateStatus.INSTALLING
+
+    val lastCheckedLabel = state.lastCheckedAtMs?.let { ts ->
+        remember(ts) {
+            java.text.SimpleDateFormat("dd/MM/yyyy 'às' HH:mm", java.util.Locale.forLanguageTag("pt-BR"))
+                .format(java.util.Date(ts))
+        }
+    } ?: "Nunca verificado"
+
+    LumiPanel {
+        LumiLabel("Versão instalada", 16, bold = true)
+        LumiLabel(
+            "Lumi Home v${state.currentVersionName} (build ${state.currentVersionCode})",
+            14,
+            LumiText,
+            true,
+        )
+        val repoInfo = if (state.configured) {
+            "Repositório: MinIO · ${com.personalcontrol.center.BuildConfig.OTA_S3_BUCKET}/${com.personalcontrol.center.BuildConfig.OTA_S3_PREFIX}"
+        } else {
+            "Repositório MinIO não configurado neste build."
+        }
+        LumiLabel(repoInfo, 12, if (state.configured) LumiMuted else LumiError)
+        LumiLabel("Última verificação: $lastCheckedLabel", 12, LumiMuted)
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LumiLabel("Atualização automática", 13, LumiText, true)
+                LumiLabel("Verifica a cada 3h e baixa/instala novas versões automaticamente.", 11, LumiMuted)
+            }
+            androidx.compose.material3.Switch(
+                checked = state.autoUpdateEnabled,
+                onCheckedChange = { vm.setAutoUpdateEnabled(it) },
+            )
+        }
+
+        state.message?.let { msg ->
+            LumiLabel(msg, 12, if (status == com.personalcontrol.center.core.update.AppUpdateStatus.UP_TO_DATE) LumiGood else LumiText, true)
+        }
+        state.error?.let { err ->
+            LumiLabel(err, 12, LumiError, true)
+        }
+
+        if (status == com.personalcontrol.center.core.update.AppUpdateStatus.DOWNLOADING ||
+            status == com.personalcontrol.center.core.update.AppUpdateStatus.VERIFYING
+        ) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { state.downloadProgress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                color = LumiPrimary,
+                trackColor = Color.White.copy(alpha = 0.14f),
+            )
+            if (state.totalBytes > 0L) {
+                val dlMb = state.downloadedBytes / (1024.0 * 1024.0)
+                val totalMb = state.totalBytes / (1024.0 * 1024.0)
+                LumiLabel(
+                    String.format(java.util.Locale.US, "%.1f MB / %.1f MB", dlMb, totalMb),
+                    11,
+                    LumiMuted,
+                )
+            }
+        }
+
+        state.availableRelease?.let { rel ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, LumiPrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                LumiLabel("Nova versão: v${rel.versionName} (build ${rel.versionCode})", 13, LumiPrimary, true)
+                if (rel.releaseNotes.isNotBlank()) {
+                    LumiLabel(rel.releaseNotes, 12, LumiText)
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LumiChip(
+                label = if (status == com.personalcontrol.center.core.update.AppUpdateStatus.CHECKING) {
+                    "Verificando…"
+                } else {
+                    "Verificar atualização"
+                },
+                selected = true,
+                icon = Icons.Rounded.Refresh,
+            ) {
+                if (!busy) vm.checkForAppUpdate()
+            }
+
+            if (status == com.personalcontrol.center.core.update.AppUpdateStatus.AVAILABLE ||
+                status == com.personalcontrol.center.core.update.AppUpdateStatus.READY_TO_INSTALL
+            ) {
+                LumiChip(
+                    label = if (status == com.personalcontrol.center.core.update.AppUpdateStatus.READY_TO_INSTALL) {
+                        "Instalar agora"
+                    } else {
+                        "Baixar e instalar"
+                    },
+                    selected = false,
+                    icon = Icons.Rounded.Download,
+                ) {
+                    vm.installAvailableUpdate()
+                }
+            }
+
+            if (status == com.personalcontrol.center.core.update.AppUpdateStatus.NEEDS_PERMISSION) {
+                LumiChip(
+                    label = "Permitir instalar atualizações",
+                    selected = false,
+                    icon = Icons.Rounded.Security,
+                ) {
+                    vm.openInstallPermissionSettings()
+                }
+            }
         }
     }
 }

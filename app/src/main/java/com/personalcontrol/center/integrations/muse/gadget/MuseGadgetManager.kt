@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Log
 import com.personalcontrol.center.BuildConfig
+import com.personalcontrol.center.core.common.WavAudioEncoder
 import com.personalcontrol.center.core.database.MuseAlertEntity
 import com.personalcontrol.center.core.database.MuseDao
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
@@ -21,8 +22,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -60,6 +64,7 @@ data class MuseGadgetUiState(
     val allowHomeControl: Boolean = false,
     val pairingProgress: String? = null,
     val activeCard: MuseScreenCard? = null,
+    val replyCard: MuseReplyCard? = null,
     val chatMessages: List<MuseChatMessage> = emptyList(),
     val streamingReply: String? = null,
     val agentActivity: String? = null,
@@ -96,6 +101,8 @@ class MuseGadgetManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(MuseGadgetUiState())
     val state: StateFlow<MuseGadgetUiState> = _state.asStateFlow()
+    private val _navigationEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val navigationEvents: SharedFlow<String> = _navigationEvents.asSharedFlow()
 
     @Volatile private var started = false
     @Volatile private var pairingData: MusePairingData? = null
@@ -111,6 +118,7 @@ class MuseGadgetManager @Inject constructor(
     private var tokenRefreshJob: Job? = null
     private var subscribeJob: Job? = null
     private var cardExpiryJob: Job? = null
+    private var replyCardExpiryJob: Job? = null
     private var bleTransport: MuseBlePeripheralTransport? = null
     private var bleController: MuseBleSetupController? = null
     private val refreshMutex = Mutex()
@@ -130,6 +138,7 @@ class MuseGadgetManager @Inject constructor(
         commandHandler.activeCardGetter = { _state.value.activeCard }
         commandHandler.onShowCard = ::showCard
         commandHandler.onClearCard = ::dismissCard
+        commandHandler.onNavigate = { target -> _navigationEvents.tryEmit(target) }
         commandHandler.connectionStatusProvider = { _state.value.connectionStatus.name.lowercase() }
         commandHandler.standbyActiveProvider = { standbyActive }
         commandHandler.restDisplayModeProvider = { restDisplayMode }
@@ -549,6 +558,7 @@ class MuseGadgetManager @Inject constructor(
                 connectionStatus = MuseConnectionStatus.UNPAIRED,
                 statusDetail = reason,
                 activeCard = null,
+                replyCard = null,
                 streamingReply = null,
                 agentActivity = null,
                 isSending = false,
@@ -943,7 +953,7 @@ class MuseGadgetManager @Inject constructor(
                 synchronized(streamingBuffers) { streamingBuffers.remove(id) }
                 val msg = MuseChatMessage(id = id, role = "assistant", text = text.trim())
                 upsertMessage(msg)
-                _state.update { it.copy(streamingReply = null, agentActivity = null, isSending = false) }
+                showReplyCard(msg.id, msg.text)
                 persistChatToDao(msg)
             }
         }
@@ -952,6 +962,7 @@ class MuseGadgetManager @Inject constructor(
     suspend fun sendChat(rawText: String): Result<Unit> = runCatching {
         val text = rawText.trim()
         require(text.isNotEmpty()) { "Digite uma mensagem para a Muse" }
+        dismissReplyCard()
 
         val session = activeSession?.takeIf { it.isRegistered }
         if (session != null) {
@@ -986,7 +997,8 @@ class MuseGadgetManager @Inject constructor(
                     timestampMs = reply.createdAt,
                 ),
             )
-            _state.update { it.copy(isSending = false, metaApiConfigured = true) }
+            _state.update { it.copy(metaApiConfigured = true) }
+            showReplyCard(reply.id, reply.fullDescription)
             return@runCatching
         }
 
@@ -998,6 +1010,63 @@ class MuseGadgetManager @Inject constructor(
         error(hint)
     }.onFailure {
         _state.update { it.copy(isSending = false) }
+    }
+
+    suspend fun sendVoiceNote(wavBytes: ByteArray, durationMs: Long): Result<Unit> = runCatching {
+        require(wavBytes.size > WavAudioEncoder.WAV_HEADER_BYTES) { "Áudio muito curto ou vazio." }
+        dismissReplyCard()
+        val session = activeSession?.takeIf { it.isRegistered }
+            ?: error("O envio de áudio gravado requer o Muse Gadget conectado. No modo Meta API, use o microfone do chat.")
+        val localId = "local_u_${UUID.randomUUID()}"
+        val label = "🎤 Áudio (${WavAudioEncoder.formatDuration(durationMs)})"
+        val userMsg = MuseChatMessage(id = localId, role = "user", text = label)
+        upsertMessage(userMsg)
+        persistChatToDao(userMsg)
+        _state.update { it.copy(isSending = true, streamingReply = null) }
+
+        val resp = session.sendVoiceNote(wavBytes)
+        if (!resp.ok) {
+            _state.update { it.copy(isSending = false) }
+            error("Falha ao enviar áudio para Muse (HTTP ${resp.status})")
+        }
+    }.onFailure {
+        _state.update { it.copy(isSending = false) }
+    }
+
+    private fun showReplyCard(id: String, rawText: String) {
+        replyCardExpiryJob?.cancel()
+        replyCardExpiryJob = null
+        val cleanText = rawText.trim()
+        if (cleanText.isEmpty()) {
+            _state.update { it.copy(replyCard = null, streamingReply = null, agentActivity = null, isSending = false) }
+            return
+        }
+        val seconds = MuseReadingTime.readingSecondsFor(cleanText)
+        val now = System.currentTimeMillis()
+        val card = MuseReplyCard(
+            id = id,
+            text = cleanText,
+            createdAtMs = now,
+            expiresAtMs = now + seconds * 1_000L,
+        )
+        _state.update {
+            it.copy(
+                replyCard = card,
+                streamingReply = null,
+                agentActivity = null,
+                isSending = false,
+            )
+        }
+        replyCardExpiryJob = scope.launch {
+            delay(seconds * 1_000L)
+            _state.update { if (it.replyCard?.id == card.id) it.copy(replyCard = null) else it }
+        }
+    }
+
+    fun dismissReplyCard() {
+        replyCardExpiryJob?.cancel()
+        replyCardExpiryJob = null
+        _state.update { if (it.replyCard != null) it.copy(replyCard = null) else it }
     }
 
     suspend fun refreshHistory() {
@@ -1103,6 +1172,8 @@ class MuseGadgetManager @Inject constructor(
         tokenRefreshJob = null
         subscribeJob?.cancel()
         subscribeJob = null
+        replyCardExpiryJob?.cancel()
+        replyCardExpiryJob = null
         val session = activeSession
         activeSession = null
         if (session != null) {

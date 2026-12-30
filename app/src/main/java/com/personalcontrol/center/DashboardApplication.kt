@@ -25,6 +25,7 @@ class DashboardApplication : Application(), Configuration.Provider {
     @Inject lateinit var reminderRepository: ReminderRepository
     @Inject lateinit var preferencesDataStore: UserPreferencesDataStore
     @Inject lateinit var museGadgetManager: com.personalcontrol.center.integrations.muse.gadget.MuseGadgetManager
+    @Inject lateinit var appUpdateManager: com.personalcontrol.center.core.update.AppUpdateManager
     @Inject lateinit var logger: AppLogger
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -38,6 +39,7 @@ class DashboardApplication : Application(), Configuration.Provider {
         super.onCreate()
         logger.info("App", "Personal Control Center iniciado")
         museGadgetManager.start()
+        appUpdateManager.startAutoCheckLoop()
         appScope.launch {
             launch { InstalledAppsHelper.warmUpCache(this@DashboardApplication) }
             syncCoordinator.ensureDefaultsSeeded()

@@ -62,6 +62,7 @@ import com.personalcontrol.center.feature.widgets.WidgetsOverviewScreen
 fun AppNavHost(
     navController: NavHostController,
     homeIntentNonce: Int = 0,
+    externalModuleRequest: Pair<String, Int>? = null,
     modifier: Modifier = Modifier,
 ) {
     val lumi: LumiHomeViewModel = hiltViewModel()
@@ -144,6 +145,15 @@ fun AppNavHost(
                 navController.currentDestination?.id?.let { id -> popUpTo(id) { inclusive = true } }
             }
             launchSingleTop = true
+        }
+    }
+    LaunchedEffect(externalModuleRequest?.second) {
+        val target = externalModuleRequest?.first ?: return@LaunchedEffect
+        if (target == "stopwatch") {
+            lumi.tools.showStopwatchMode()
+            goModule("timer")
+        } else {
+            goModule(target)
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(

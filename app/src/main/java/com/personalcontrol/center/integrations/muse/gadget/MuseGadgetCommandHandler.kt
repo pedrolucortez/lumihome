@@ -13,7 +13,9 @@ import com.personalcontrol.center.core.database.MuseAlertEntity
 import com.personalcontrol.center.core.database.MuseDao
 import com.personalcontrol.center.feature.lumihome.HomeEntity
 import com.personalcontrol.center.feature.lumihome.LumiHomeRepository
+import com.personalcontrol.center.feature.lumihome.LumiToolsController
 import com.personalcontrol.center.feature.lumihome.SmartThingsClimateRepository
+import com.personalcontrol.center.feature.lumihome.formatStopwatch
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
 import com.personalcontrol.center.integrations.spotify.SpotifyLocalMediaBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,6 +37,7 @@ import java.text.Normalizer
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.ceil
 
 data class FilteredHomeStates(
     val items: List<HomeEntity>,
@@ -95,6 +98,33 @@ data class MuseScreenCard(
     val fullscreen: Boolean = false,
 )
 
+data class MuseReplyCard(
+    val id: String,
+    val text: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val expiresAtMs: Long,
+)
+
+/** Reading-time floor and ceiling used for Muse reply cards and timed `screen.show` cards. */
+internal object MuseReadingTime {
+    const val MIN_SECONDS = 30
+    const val MAX_SECONDS = 300
+    const val CHARS_PER_SECOND = 12
+
+    fun readingSecondsFor(text: String): Int {
+        val chars = text.trim().length
+        val computed = ceil(chars / CHARS_PER_SECOND.toDouble()).toInt()
+        return computed.coerceIn(MIN_SECONDS, MAX_SECONDS)
+    }
+
+    fun effectiveScreenShowTtlSeconds(requestedTtlSeconds: Int?, text: String): Int? {
+        if (requestedTtlSeconds == null) return null
+        val clamped = requestedTtlSeconds.coerceIn(1, 86_400)
+        if (text.isBlank()) return clamped
+        return maxOf(clamped, readingSecondsFor(text))
+    }
+}
+
 /** Normalizes raw SVG or HTML fragments into a viewport-sized transparent HTML5 document. */
 internal object MuseHtmlNormalizer {
     private const val VIEWPORT_META =
@@ -143,12 +173,14 @@ class MuseGadgetCommandHandler @Inject constructor(
     private val smartThingsRepository: SmartThingsClimateRepository,
     private val spotifyBridge: SpotifyLocalMediaBridge,
     private val pomodoroController: PomodoroController,
+    private val toolsController: LumiToolsController,
     private val museDao: MuseDao,
 ) {
     @Volatile var allowHomeControlProvider: () -> Boolean = { false }
     @Volatile var activeCardGetter: () -> MuseScreenCard? = { null }
     @Volatile var onShowCard: (MuseScreenCard) -> Unit = {}
     @Volatile var onClearCard: () -> Unit = {}
+    @Volatile var onNavigate: (String) -> Unit = {}
     @Volatile var connectionStatusProvider: () -> String = { "unknown" }
     @Volatile var standbyActiveProvider: () -> Boolean = { false }
     @Volatile var restDisplayModeProvider: () -> String = { "background" }
@@ -195,9 +227,31 @@ class MuseGadgetCommandHandler @Inject constructor(
         put(
             "timer.set",
             spec(
-                description = "Start a countdown timer on the Lumi Home Panel.",
+                description = "Start a countdown timer on the Lumi Home Panel and open the timer screen automatically.",
                 required = mapOf("seconds" to field("integer", "Duration 1..86399 seconds.")),
                 optional = mapOf("label" to field("string", "Optional label.")),
+            ),
+        )
+        put(
+            "timer.control",
+            spec(
+                description = "Control or inspect the countdown timer (pause, resume, reset, status). Resuming opens the timer screen.",
+                required = mapOf("action" to field("string", "pause, resume, reset, status.")),
+            ),
+        )
+        put(
+            "stopwatch.control",
+            spec(
+                description = "Control or inspect the stopwatch on the Lumi Home Panel (start, pause, reset, status). Starting opens the stopwatch screen automatically.",
+                required = mapOf("action" to field("string", "start, pause, reset, status.")),
+                optional = mapOf("reset" to field("boolean", "When action=start, reset elapsed time to zero before starting.")),
+            ),
+        )
+        put(
+            "panel.open",
+            spec(
+                description = "Navigate the Lumi Home Panel to a specific screen.",
+                required = mapOf("screen" to field("string", "timer, stopwatch, musica, casa, inicio, cameras, clima, calculadora, muse.")),
             ),
         )
         put("home.status", spec("Home Assistant & SmartThings connection state."))
@@ -242,9 +296,11 @@ class MuseGadgetCommandHandler @Inject constructor(
                     "This device is a Lumi Home Panel (Android wall/desk dashboard). " +
                         "In Muse Rest Mode the panel leaves the entire canvas free for you to draw your own animated eyes, face, or anything you want via screen.show " +
                         "(pass html or svg with a transparent/dark background, fullscreen=true, and omit ttl_s so it stays visible; or send image/title/text/buttons for cards, and clear with screen.clear). " +
-                        "Users tap anywhere on the Muse standby screen to start listening by voice and tap again to stop and send their message to you. " +
+                        "Users tap the microphone button on the Muse standby screen to record voice and tap send when finished. " +
                         "You can also speak aloud via speech.say, " +
-                        "start timers via timer.set, control media via media.control, " +
+                        "start/control timers via timer.set/timer.control (automatically opens the timer screen), " +
+                        "start/control the stopwatch via stopwatch.control (automatically opens the stopwatch screen), " +
+                        "navigate screens via panel.open, control media via media.control, " +
                         "and read or (when enabled by the user) control smart home devices via home.states/home.call. " +
                         "Respond concisely in Portuguese (pt-BR) unless asked otherwise.",
                 )
@@ -254,6 +310,8 @@ class MuseGadgetCommandHandler @Inject constructor(
                 put("screen", true)
                 put("speech", true)
                 put("timer", true)
+                put("stopwatch", true)
+                put("navigation", true)
                 put("media", true)
                 put("home_configured", lumiHomeRepository.state.value.configured)
                 put("home_control_enabled", allowHomeControlProvider())
@@ -290,6 +348,9 @@ class MuseGadgetCommandHandler @Inject constructor(
                 put("speaking", synchronized(ttsLock) { tts?.isSpeaking == true })
             })
             "timer.set" -> handleTimerSet(params)
+            "timer.control" -> handleTimerControl(params)
+            "stopwatch.control" -> handleStopwatchControl(params)
+            "panel.open" -> handlePanelOpen(params)
             "home.status" -> ok(buildJsonObject {
                 val ha = lumiHomeRepository.state.value
                 val st = smartThingsRepository.state.value
@@ -316,7 +377,10 @@ class MuseGadgetCommandHandler @Inject constructor(
                 it.startsWith("http://", ignoreCase = true) ||
                 it.startsWith("data:image/", ignoreCase = true)
         }
-        val ttlSeconds = params.intOrNull("ttl_s")?.coerceIn(1, 86_400)
+        val ttlSeconds = MuseReadingTime.effectiveScreenShowTtlSeconds(
+            requestedTtlSeconds = params.intOrNull("ttl_s"),
+            text = text,
+        )
         val buttons = (params["buttons"] as? JsonArray)?.take(6)?.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val id = obj.stringOrEmpty("id").ifBlank { return@mapNotNull null }
@@ -412,10 +476,82 @@ class MuseGadgetCommandHandler @Inject constructor(
         val clamped = seconds.coerceIn(1, 86_399)
         pomodoroController.selectDuration(clamped)
         pomodoroController.toggleStartPause()
+        toolsController.showTimerMode()
+        onNavigate("timer")
         return ok(buildJsonObject {
             put("started", true)
             put("seconds", clamped)
+            put("opened_screen", "timer")
             params.stringOrEmpty("label").takeIf { it.isNotBlank() }?.let { put("label", it) }
+        })
+    }
+
+    private fun handleTimerControl(params: JsonObject): JsonObject {
+        val action = params.stringOrEmpty("action").trim().lowercase(Locale.ROOT)
+        when (action) {
+            "pause" -> if (pomodoroController.state.value.isRunning) pomodoroController.toggleStartPause()
+            "resume" -> {
+                if (!pomodoroController.state.value.isRunning) pomodoroController.toggleStartPause()
+                toolsController.showTimerMode()
+                onNavigate("timer")
+            }
+            "reset" -> pomodoroController.reset()
+            "status" -> Unit
+            else -> return error("unsupported timer action: $action")
+        }
+        val state = pomodoroController.state.value
+        return ok(buildJsonObject {
+            put("action", action)
+            put("running", state.isRunning)
+            put("remaining_seconds", state.remainingSeconds)
+            put("duration_seconds", state.durationSeconds)
+        })
+    }
+
+    private fun handleStopwatchControl(params: JsonObject): JsonObject {
+        val action = params.stringOrEmpty("action").trim().lowercase(Locale.ROOT)
+        when (action) {
+            "start" -> {
+                val resetFirst = (params["reset"] as? JsonPrimitive)?.booleanOrNull == true
+                toolsController.startStopwatch(resetFirst = resetFirst)
+                toolsController.showStopwatchMode()
+                onNavigate("timer")
+            }
+            "pause" -> toolsController.pauseStopwatch()
+            "reset" -> toolsController.resetStopwatch()
+            "status" -> Unit
+            else -> return error("unsupported stopwatch action: $action")
+        }
+        val sw = toolsController.stopwatch.value
+        val elapsedMs = sw.elapsed()
+        return ok(buildJsonObject {
+            put("action", action)
+            put("running", sw.running)
+            put("elapsed_ms", elapsedMs)
+            put("formatted", formatStopwatch(elapsedMs))
+            if (action == "start") put("opened_screen", "stopwatch")
+        })
+    }
+
+    private fun handlePanelOpen(params: JsonObject): JsonObject {
+        val screen = params.stringOrEmpty("screen").trim().lowercase(Locale.ROOT)
+        if (screen !in ALLOWED_PANEL_SCREENS) {
+            return error("unsupported screen: $screen")
+        }
+        when (screen) {
+            "stopwatch" -> {
+                toolsController.showStopwatchMode()
+                onNavigate("timer")
+            }
+            "timer" -> {
+                toolsController.showTimerMode()
+                onNavigate("timer")
+            }
+            else -> onNavigate(screen)
+        }
+        return ok(buildJsonObject {
+            put("opened", true)
+            put("screen", screen)
         })
     }
 
@@ -545,5 +681,9 @@ class MuseGadgetCommandHandler @Inject constructor(
 
     companion object {
         private const val TAG = "MuseGadgetCmd"
+        private val ALLOWED_PANEL_SCREENS = setOf(
+            "timer", "stopwatch", "musica", "casa", "inicio",
+            "cameras", "clima", "calculadora", "muse",
+        )
     }
 }

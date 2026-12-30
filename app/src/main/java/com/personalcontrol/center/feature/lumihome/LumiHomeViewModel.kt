@@ -94,9 +94,10 @@ class LumiHomeViewModel @Inject constructor(
     private val rssNewsClient: RssNewsClient,
     private val ambientNoisePlayer: AmbientNoisePlayer,
     private val brazilRadioPlayer: BrazilRadioPlayer,
+    val tools: LumiToolsController,
+    val appUpdater: com.personalcontrol.center.core.update.AppUpdateManager,
     @ApplicationContext context: Context,
 ) : ViewModel() {
-    internal val tools = LumiToolsController(context)
     val smartThingsState = smartThings.state
     val connection = combine(home.state, smartThings.state) { homeState, smart ->
         homeState.copy(entities = homeState.entities + smart.entities)
@@ -116,6 +117,7 @@ class LumiHomeViewModel @Inject constructor(
     val rssNews = rssNewsClient.state
     val ambientNoise = ambientNoisePlayer.state
     val brazilRadio = brazilRadioPlayer.state
+    val appUpdateState = appUpdater.state
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
     private val photoFrameDir = File(appContext.filesDir, "photo_frame").apply { mkdirs() }
@@ -334,6 +336,11 @@ class LumiHomeViewModel @Inject constructor(
     fun previousBrazilRadioStation() = brazilRadioPlayer.previousStation()
     fun toggleBrazilRadioFavorite(station: BrazilRadioStation) = brazilRadioPlayer.toggleFavorite(station)
     fun setBrazilRadioVolume(volume: Float) = brazilRadioPlayer.setVolume(volume)
+
+    fun checkForAppUpdate() = appUpdater.checkForUpdatesAsync(manual = true)
+    fun installAvailableUpdate() = appUpdater.installAvailableAsync()
+    fun setAutoUpdateEnabled(enabled: Boolean) = appUpdater.setAutoUpdateEnabled(enabled)
+    fun openInstallPermissionSettings() = appUpdater.openInstallPermissionSettings()
 
     fun logRedmineQuickTime(issueId: Int, hours: Double, comment: String = "Lançamento rápido pelo painel") =
         viewModelScope.launch {
