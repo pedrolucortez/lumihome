@@ -96,6 +96,7 @@ class LumiHomeViewModel @Inject constructor(
     private val brazilRadioPlayer: BrazilRadioPlayer,
     val tools: LumiToolsController,
     val appUpdater: com.personalcontrol.center.core.update.AppUpdateManager,
+    private val gateApiClient: com.personalcontrol.center.integrations.gate.GateApiClient,
     @ApplicationContext context: Context,
 ) : ViewModel() {
     val smartThingsState = smartThings.state
@@ -341,6 +342,8 @@ class LumiHomeViewModel @Inject constructor(
     fun installAvailableUpdate() = appUpdater.installAvailableAsync()
     fun setAutoUpdateEnabled(enabled: Boolean) = appUpdater.setAutoUpdateEnabled(enabled)
     fun openInstallPermissionSettings() = appUpdater.openInstallPermissionSettings()
+
+    suspend fun openGate(): Result<String> = gateApiClient.openGate()
 
     fun logRedmineQuickTime(issueId: Int, hours: Double, comment: String = "Lançamento rápido pelo painel") =
         viewModelScope.launch {

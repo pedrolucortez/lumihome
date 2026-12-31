@@ -1,6 +1,11 @@
 package com.personalcontrol.center.feature.lumihome
 
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,20 +23,33 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalcontrol.center.core.design.UrbanistFamily
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.json.JSONArray
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val smartGreen = Color(0xFF4ADE80)
 
@@ -747,5 +765,165 @@ private fun ChecklistChip(icon: ImageVector, label: String, tint: Color) {
     ) {
         Icon(icon, null, Modifier.size(13.dp), tint = tint)
         Text(label, color = style.ink, fontFamily = UrbanistFamily, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/**
+ * 1-tap gate opener widget: immediately triggers the Gate API on tap, flips the card to solid white
+ * with a black door-opening animation and label until the animation completes.
+ */
+@Composable
+internal fun GateOpenerWidget(
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+) {
+    val style = LocalCardStyle.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var animating by remember { mutableStateOf(false) }
+    val openProgress = remember { Animatable(0f) }
+
+    val cardBg by animateColorAsState(
+        targetValue = if (animating) Color.White else style.background,
+        animationSpec = tween(durationMillis = 220),
+        label = "gateCardBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (animating) Color.Black else style.ink,
+        animationSpec = tween(durationMillis = 220),
+        label = "gateContentColor",
+    )
+    val knobColor = if (animating) Color.White else style.background
+
+    Box(
+        modifier = modifier
+            .panelCard(cardBg)
+            .clickable(enabled = !animating) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch {
+                    animating = true
+                    try {
+                        val apiDeferred = async { vm.openGate() }
+                        openProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+                        )
+                        val result = apiDeferred.await()
+                        result
+                            .onSuccess { msg -> vm.notify(msg) }
+                            .onFailure { err -> vm.notify(err.message ?: "Falha ao abrir portão") }
+                        delay(1_100L)
+                        openProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                        )
+                    } finally {
+                        openProgress.snapTo(0f)
+                        animating = false
+                    }
+                }
+            }
+            .padding(10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AnimatedDoorIcon(
+                openProgress = openProgress.value,
+                color = contentColor,
+                knobColor = knobColor,
+                modifier = Modifier.size(38.dp),
+            )
+            Text(
+                text = "Portão",
+                color = contentColor,
+                fontFamily = UrbanistFamily,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnimatedDoorIcon(
+    openProgress: Float,
+    color: Color,
+    knobColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokePx = 2.4.dp.toPx()
+        val frameLeft = w * 0.22f
+        val frameRight = w * 0.78f
+        val frameTop = h * 0.12f
+        val frameBottom = h * 0.88f
+        val doorW = frameRight - frameLeft
+        val doorH = frameBottom - frameTop
+
+        // Subtle interior depth behind the swinging door
+        if (openProgress > 0.01f) {
+            val innerPath = Path().apply {
+                moveTo(frameLeft, frameTop)
+                lineTo(frameRight, frameTop)
+                lineTo(frameRight, frameBottom)
+                lineTo(frameLeft, frameBottom)
+                close()
+            }
+            drawPath(innerPath, color = color.copy(alpha = 0.14f * openProgress))
+        }
+
+        // Swinging door leaf hinged at left jamb
+        val angleRad = (openProgress.coerceIn(0f, 1f) * 72f) * (PI / 180.0)
+        val leafWidth = (doorW * cos(angleRad).toFloat()).coerceAtLeast(doorW * 0.22f)
+        val perspDrop = doorH * 0.10f * sin(angleRad).toFloat()
+        val leafRightX = frameLeft + leafWidth
+        val leafTopY = frameTop - perspDrop * 0.25f
+        val leafBottomY = frameBottom + perspDrop
+
+        val leafPath = Path().apply {
+            moveTo(frameLeft, frameTop)
+            lineTo(leafRightX, leafTopY)
+            lineTo(leafRightX, leafBottomY)
+            lineTo(frameLeft, frameBottom)
+            close()
+        }
+        drawPath(leafPath, color = color)
+
+        // Door knob riding along the swinging edge
+        val knobX = frameLeft + leafWidth * 0.76f
+        val knobY = (leafTopY + leafBottomY) * 0.52f
+        val knobRadius = (w * 0.055f).coerceAtLeast(1.8.dp.toPx())
+        drawCircle(
+            color = knobColor,
+            radius = knobRadius,
+            center = Offset(knobX, knobY),
+        )
+
+        // Outer door frame + threshold
+        val framePath = Path().apply {
+            moveTo(frameLeft, frameBottom)
+            lineTo(frameLeft, frameTop)
+            lineTo(frameRight, frameTop)
+            lineTo(frameRight, frameBottom)
+        }
+        drawPath(
+            path = framePath,
+            color = color,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(
+            color = color,
+            start = Offset(w * 0.12f, frameBottom),
+            end = Offset(w * 0.88f, frameBottom),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Round,
+        )
     }
 }

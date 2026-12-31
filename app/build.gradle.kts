@@ -37,8 +37,8 @@ android {
         applicationId = "com.personalcontrol.center"
         minSdk = 31
         targetSdk = 36
-        versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 3
-        versionName = (project.findProperty("appVersionName") as? String) ?: "1.0.3"
+        versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 4
+        versionName = (project.findProperty("appVersionName") as? String) ?: "1.0.4"
 
         buildConfigField("String", "OTA_S3_ENDPOINT", "\"${escapeBuildConfig(dotEnv["S3_ENDPOINT"].orEmpty())}\"")
         buildConfigField("String", "OTA_S3_REGION", "\"${escapeBuildConfig(dotEnv["S3_REGION"].orEmpty().ifBlank { "us-east-1" })}\"")
@@ -47,6 +47,14 @@ android {
         // Read-only credentials only — NEVER embed S3_WRITE_* keys in the APK.
         buildConfigField("String", "OTA_S3_ACCESS_KEY", "\"${escapeBuildConfig(dotEnv["S3_READ_ACCESS_KEY_ID"].orEmpty())}\"")
         buildConfigField("String", "OTA_S3_SECRET_KEY", "\"${escapeBuildConfig(dotEnv["S3_READ_SECRET_ACCESS_KEY"].orEmpty())}\"")
+
+        // Gate API configuration from .env
+        buildConfigField("String", "GATE_API_URL", "\"${escapeBuildConfig(dotEnv["GATE_API_URL"].orEmpty())}\"")
+        buildConfigField("String", "GATE_API_TOKEN", "\"${escapeBuildConfig(dotEnv["GATE_API_TOKEN"].orEmpty())}\"")
+        buildConfigField("String", "GATE_API_METHOD", "\"${escapeBuildConfig(dotEnv["GATE_API_METHOD"].orEmpty().ifBlank { "POST" })}\"")
+        buildConfigField("String", "GATE_API_AUTH_HEADER", "\"${escapeBuildConfig(dotEnv["GATE_API_AUTH_HEADER"].orEmpty().ifBlank { "Authorization" })}\"")
+        buildConfigField("String", "GATE_API_AUTH_PREFIX", "\"${escapeBuildConfig(dotEnv["GATE_API_AUTH_PREFIX"] ?: "Bearer")}\"")
+        buildConfigField("String", "GATE_API_BODY", "\"${escapeBuildConfig(dotEnv["GATE_API_BODY"].orEmpty())}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

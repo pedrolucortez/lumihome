@@ -94,6 +94,7 @@ private val widgetIcons = linkedMapOf(
     "wifi_qr" to Icons.Rounded.QrCode2,
     "ambient_noise" to Icons.Rounded.GraphicEq,
     "brazil_radio" to Icons.Rounded.Radio,
+    "gate" to Icons.Rounded.DoorFront,
 )
 private val widgetDomains = setOf(
     "light", "switch", "fan", "climate", "cover", "lock",
@@ -195,6 +196,7 @@ internal fun PanelWidgetSlot(
         "wifi_qr" -> WifiQrWidget(modifier)
         "ambient_noise" -> AmbientNoiseWidget(vm, modifier)
         "brazil_radio" -> BrazilRadioWidget(vm, modifier)
+        "gate" -> GateOpenerWidget(vm, modifier)
         "entity" -> EntityOrFallbackSlot(widget, entities, vm, modifier, openSettings)
         "routine" -> RoutineOrFallbackSlot(widget, vm, modifier, openSettings)
         else -> EmptyWidgetSlot(widget == null, modifier, openSettings)
@@ -563,6 +565,7 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
             WidgetChoice(PanelWidget("wifi_qr", "default", icon = "wifi_qr"), "QR Code do Wi-Fi", "Compartilhe o Wi-Fi da casa com visitas"),
             WidgetChoice(PanelWidget("ambient_noise", "default", icon = "ambient_noise"), "Som Ambiente", "Boutique, spa, café, chuva, natureza e lareira (streams ao vivo)"),
             WidgetChoice(PanelWidget("brazil_radio", "default", icon = "brazil_radio"), "Rádio Brasil", "Emissoras brasileiras ao vivo (FM, notícias, MPB, sertanejo)"),
+            WidgetChoice(PanelWidget("gate", "default", icon = "gate"), "Portão", "Abrir o portão com 1 toque"),
         )
         val dimmerChoices = connection.entities.filter { it.domain == "light" }.sortedBy { it.name }.map {
             WidgetChoice(
