@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -80,15 +81,46 @@ internal fun Modifier.panelSwipe(
     }
 }
 
+internal fun resolveSelectedCameraIndex(
+    cameras: List<PanelCameraSource>,
+    selectedId: String?,
+): Int = if (cameras.isEmpty()) 0 else cameras.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+
+internal fun nextCameraId(
+    cameras: List<PanelCameraSource>,
+    currentId: String?,
+    step: Int,
+): String? {
+    if (cameras.size <= 1) return null
+    val index = resolveSelectedCameraIndex(cameras, currentId)
+    return cameras[(index + step + cameras.size) % cameras.size].id
+}
+
 @OptIn(UnstableApi::class)
 @Composable
-internal fun PanelCameraCarousel(cameras: List<PanelCameraSource>, vm: LumiHomeViewModel,
-                                 modifier: Modifier, open: () -> Unit) {
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val index = cameras.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+internal fun PanelCameraCarousel(
+    cameras: List<PanelCameraSource>,
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    tileUid: String,
+    open: () -> Unit,
+) {
+    val config by vm.config.collectAsStateWithLifecycle()
+    val savedId = config.cameraTileSelections[tileUid]
+    var selectedId by remember(tileUid) { mutableStateOf(savedId) }
+    LaunchedEffect(savedId) {
+        if (savedId != null && savedId != selectedId) {
+            selectedId = savedId
+        }
+    }
+    val index = resolveSelectedCameraIndex(cameras, selectedId)
     val camera = cameras.getOrNull(index)
     fun move(step: Int) {
-        if (cameras.size > 1) selectedId = cameras[(index + step + cameras.size) % cameras.size].id
+        val nextId = nextCameraId(cameras, selectedId, step) ?: return
+        selectedId = nextId
+        vm.updateConfig { cfg ->
+            cfg.copy(cameraTileSelections = cfg.cameraTileSelections + (tileUid to nextId))
+        }
     }
     val owner = LocalLifecycleOwner.current
     val lifecycleState by owner.lifecycle.currentStateAsState()

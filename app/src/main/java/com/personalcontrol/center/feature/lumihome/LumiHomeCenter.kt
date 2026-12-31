@@ -209,7 +209,7 @@ fun LumiHomeScreen(
                 "home_stopwatch" -> StopwatchTile(viewModel.tools, modifier)
                 "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
                 "clock" -> ClockCard(modifier)
-                "camera" -> PanelCameraCarousel(cameras, viewModel, modifier) { onModule("cameras") }
+                "camera" -> PanelCameraCarousel(cameras, viewModel, modifier, tile.uid) { onModule("cameras") }
                 "music" -> PanelMusic(snapshot.spotify, viewModel, modifier) { onModule("musica") }
                 else -> PanelWidgetSlot(
                     widget = tile.widget,
@@ -798,7 +798,7 @@ internal fun LumiCustomTabScreen(
                 "home_stopwatch" -> StopwatchTile(vm.tools, modifier)
                 "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
                 "clock" -> ClockCard(modifier)
-                "camera" -> PanelCameraCarousel(cameras, vm, modifier) { onModule("cameras") }
+                "camera" -> PanelCameraCarousel(cameras, vm, modifier, tile.uid) { onModule("cameras") }
                 "music" -> PanelMusic(snapshot.spotify, vm, modifier) { onModule("musica") }
                 else -> PanelWidgetSlot(
                     widget = tile.widget,

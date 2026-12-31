@@ -171,7 +171,7 @@ fun LumiCenterPanel(
                     !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
                     modifier,
                 ) { onModule("clima") }
-                "camera" -> PanelCameraCarousel(cameras, vm, modifier) { onModule("cameras") }
+                "camera" -> PanelCameraCarousel(cameras, vm, modifier, tile.uid) { onModule("cameras") }
                 "music" -> PanelMusic(snapshot.spotify, vm, modifier) { onModule("musica") }
                 else -> PanelWidgetSlot(
                     widget = tile.widget,

@@ -27,6 +27,7 @@ data class HomeConfig(
     val homeLayout: List<PanelGridTile>? = null,
     val tabs: List<LumiTabConfig>? = null,
     val customTabLayouts: Map<String, List<PanelGridTile>> = emptyMap(),
+    val cameraTileSelections: Map<String, String> = emptyMap(),
     val panelWallpaper: String = "original",
     val panelCardStyle: CardStyle = CardStyle(),
     val panelCardOverrides: Map<String, CardStyle> = emptyMap(),
