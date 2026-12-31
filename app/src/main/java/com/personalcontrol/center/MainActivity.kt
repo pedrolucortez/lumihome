@@ -414,11 +414,23 @@ class MainActivity : ComponentActivity() {
                         displayMode = prefs.restDisplayMode,
                         clockStyle = prefs.restClockStyle,
                         analogClockColor = prefs.restAnalogClockColor,
+                        clockFont = prefs.restClockFont,
+                        clockScale = prefs.restClockScale,
+                        clockWeight = prefs.restClockWeight,
                         onClockStyleChange = { style ->
                             lifecycleScope.launch { preferencesDataStore.setRestClockStyle(style) }
                         },
                         onAnalogClockColorChange = { color ->
                             lifecycleScope.launch { preferencesDataStore.setRestAnalogClockColor(color) }
+                        },
+                        onClockFontChange = { font ->
+                            lifecycleScope.launch { preferencesDataStore.setRestClockFont(font) }
+                        },
+                        onClockScaleChange = { scale ->
+                            lifecycleScope.launch { preferencesDataStore.setRestClockScale(scale) }
+                        },
+                        onClockWeightChange = { weight ->
+                            lifecycleScope.launch { preferencesDataStore.setRestClockWeight(weight) }
                         },
                         timeSize = prefs.restTimeSize,
                         onDisplayModeChange = { mode ->
@@ -465,6 +477,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
+                        onOpenSpotifyApp = { spotifyLocalBridge.openSpotifyApp() },
                         onWake = {
                             if (idleModeController.wakeUp()) {
                                 lifecycleScope.launch(Dispatchers.IO) {

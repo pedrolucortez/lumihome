@@ -1,7 +1,10 @@
 package com.personalcontrol.center.feature.redmine
 
-import androidx.compose.foundation.horizontalScroll
+import android.app.DatePickerDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,16 +14,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,7 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -60,8 +71,30 @@ import com.personalcontrol.center.core.design.StandByWidgetCard
 import com.personalcontrol.center.domain.model.RedmineDailyTask
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import java.text.Normalizer
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private val DAILY_SHORT_DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+private val DAILY_DAY_MONTH_FMT = DateTimeFormatter.ofPattern("dd/MM")
+private val DAILY_WEEKDAY_FMT = DateTimeFormatter.ofPattern("EEE", Locale.forLanguageTag("pt-BR"))
+
+internal fun formatDailyHoursShortDate(date: LocalDate): String =
+    date.format(DAILY_SHORT_DATE_FMT)
+
+internal fun formatDailyHoursDateLabel(
+    date: LocalDate,
+    today: LocalDate = LocalDate.now(),
+): String {
+    val weekday = date.format(DAILY_WEEKDAY_FMT).replace(".", "").replaceFirstChar { it.uppercase() }
+    return when (date) {
+        today -> "Hoje · $weekday, ${date.format(DAILY_DAY_MONTH_FMT)}"
+        today.minusDays(1) -> "Ontem · $weekday, ${date.format(DAILY_DAY_MONTH_FMT)}"
+        today.minusDays(2) -> "Anteontem · $weekday, ${date.format(DAILY_DAY_MONTH_FMT)}"
+        else -> "$weekday, ${date.format(DAILY_SHORT_DATE_FMT)}"
+    }
+}
 
 private data class DailyTask(val id: Int, val title: String, val project: String)
 
@@ -140,7 +173,11 @@ fun RedmineDailyHoursScreen(
             }
         }
     }
-    LaunchedEffect(Unit) { viewModel.loadDailyHours() }
+    val today = remember { LocalDate.now() }
+    val selectedDate = daily.selectedDate
+    val isToday = selectedDate == today
+    val dateTitle = if (isToday) "Horas de hoje" else "Horas · ${formatDailyHoursShortDate(selectedDate)}"
+    LaunchedEffect(Unit) { viewModel.selectDailyHoursDate(LocalDate.now()) }
 
     Dialog(
         onDismissRequest = navigateBack,
@@ -162,18 +199,18 @@ fun RedmineDailyHoursScreen(
                             DailyHoursPage.TASKS -> "Escolher tarefa"
                             DailyHoursPage.EXTRAS -> "Trabalhos extras"
                             DailyHoursPage.ENTRY -> "Alocar horas"
-                            else -> "Horas de hoje"
+                            else -> dateTitle
                         }, 19, bold = true)
                     }
                 } else ScreenCompactHeader(
                     title = when (page) {
-                        DailyHoursPage.SUMMARY -> "Horas de hoje"
+                        DailyHoursPage.SUMMARY -> dateTitle
                         DailyHoursPage.TASKS -> "Escolher tarefa"
                         DailyHoursPage.EXTRAS -> "Trabalhos extras"
                         DailyHoursPage.ENTRY -> "Alocar horas"
                     },
                     accentColor = colors.accent,
-                    subtitle = "Redmine",
+                    subtitle = "Redmine · ${formatDailyHoursShortDate(selectedDate)}",
                     onBack = navigateBack,
                 )
                 val pageScroll = key(page) { rememberScrollState() }
@@ -184,6 +221,12 @@ fun RedmineDailyHoursScreen(
                     when (page) {
                         DailyHoursPage.SUMMARY -> {
                             val total = daily.entries.sumOf { it.hours }
+                            DailyHoursDateSelectorBar(
+                                selectedDate = selectedDate,
+                                today = today,
+                                colors = colors,
+                                onSelectDate = { viewModel.selectDailyHoursDate(it) },
+                            )
                             HoursSummaryCard(total, state.dailyHoursGoal, daily.isLoading, daily.error == null, colors,
                                 onAdd = {
                                     saveError = null
@@ -198,7 +241,10 @@ fun RedmineDailyHoursScreen(
                                 })
                             RedmineReferencePanel {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                HoursSectionTitle("Registros do dia", colors)
+                                HoursSectionTitle(
+                                    if (isToday) "Registros de hoje" else "Registros de ${formatDailyHoursShortDate(selectedDate)}",
+                                    colors,
+                                )
                                 TextButton(onClick = {
                                     onDismiss()
                                     viewModel.openTimeHistory()
@@ -207,12 +253,21 @@ fun RedmineDailyHoursScreen(
                                 Text("${daily.entries.size} apontamentos", style = hoursBodyStyle(), color = colors.muted)
                             }
                             if (daily.error != null) {
-                                Text("Não foi possível carregar todos os dados de hoje.", color = colors.muted)
-                                TextButton(onClick = viewModel::loadDailyHours) { Text("Tentar novamente", color = colors.accent) }
+                                Text(
+                                    if (isToday) "Não foi possível carregar todos os dados de hoje."
+                                    else "Não foi possível carregar os dados de ${formatDailyHoursShortDate(selectedDate)}.",
+                                    color = colors.muted,
+                                )
+                                TextButton(onClick = { viewModel.loadDailyHours(selectedDate) }) { Text("Tentar novamente", color = colors.accent) }
                             }
                             if (!daily.isLoading && daily.entries.isEmpty() && daily.error == null) {
                                 StandByWidgetCard(modifier = Modifier.fillMaxWidth()) {
-                                    Text("Nenhuma hora registrada hoje.", style = hoursBodyStyle(), color = colors.muted)
+                                    Text(
+                                        if (isToday) "Nenhuma hora registrada hoje."
+                                        else "Nenhuma hora registrada em ${formatDailyHoursShortDate(selectedDate)}.",
+                                        style = hoursBodyStyle(),
+                                        color = colors.muted,
+                                    )
                                 }
                             }
                             daily.entries.forEach { entry ->
@@ -251,7 +306,7 @@ fun RedmineDailyHoursScreen(
                             closedToday = daily.closedToday.map { DailyTask(it.id, it.subject, it.projectName) },
                             isLoading = daily.isLoading,
                             error = daily.error,
-                            onRetry = viewModel::loadDailyHours,
+                            onRetry = { viewModel.loadDailyHours(selectedDate) },
                             colors = colors,
                             onSelect = {
                                 task = it
@@ -285,13 +340,15 @@ fun RedmineDailyHoursScreen(
                                 )
                             }
                             if (daily.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
-                            TextButton(onClick = viewModel::loadDailyHours) { Text("Atualizar tarefas", color = colors.accent) }
+                            TextButton(onClick = { viewModel.loadDailyHours(selectedDate) }) { Text("Atualizar tarefas", color = colors.accent) }
                         }
                         DailyHoursPage.ENTRY -> {
                             val selected = task
                             if (selected != null) {
                                 DailyHoursEntryForm(
                                     task = selected,
+                                    selectedDate = selectedDate,
+                                    today = today,
                                     activities = state.timeActivities,
                                     submitting = submitting,
                                     error = saveError,
@@ -300,6 +357,7 @@ fun RedmineDailyHoursScreen(
                                         (state.dailyHoursGoal - daily.entries.sumOf { it.hours }).coerceAtLeast(0.0)
                                     } else null,
                                     colors = colors,
+                                    onSelectDate = { viewModel.selectDailyHoursDate(it) },
                                     onChangeTask = {
                                         page = if (extraWork != null) DailyHoursPage.EXTRAS else DailyHoursPage.TASKS
                                     },
@@ -307,7 +365,11 @@ fun RedmineDailyHoursScreen(
                                         submitting = true
                                         saveError = null
                                         viewModel.submitTimeEntry(
-                                            selected.id, hours, comments, activity,
+                                            issueId = selected.id,
+                                            hoursText = hours,
+                                            comments = comments,
+                                            activityId = activity,
+                                            spentOn = selectedDate,
                                             onSuccess = {
                                                 submitting = false
                                                 extraWork = null
@@ -326,6 +388,92 @@ fun RedmineDailyHoursScreen(
                     Spacer(Modifier.height(8.dp))
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyHoursDateSelectorBar(
+    selectedDate: LocalDate,
+    today: LocalDate,
+    colors: HoursColors,
+    onSelectDate: (LocalDate) -> Unit,
+) {
+    val context = LocalContext.current
+    val openDatePicker = {
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                onSelectDate(LocalDate.of(year, month + 1, dayOfMonth))
+            },
+            selectedDate.year,
+            selectedDate.monthValue - 1,
+            selectedDate.dayOfMonth,
+        ).show()
+    }
+    RedmineReferencePanel {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(onClick = { onSelectDate(selectedDate.minusDays(1)) }) {
+                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Dia anterior", tint = colors.text)
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.accent.copy(alpha = 0.14f))
+                        .border(1.dp, colors.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = openDatePicker)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = formatDailyHoursDateLabel(selectedDate, today),
+                        style = hoursTitleStyle(),
+                        color = colors.text,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                IconButton(onClick = { onSelectDate(selectedDate.plusDays(1)) }) {
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo dia", tint = colors.text)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StandByFilterPill(
+                    label = "Hoje",
+                    selected = selectedDate == today,
+                    accentColor = colors.accent,
+                    onClick = { onSelectDate(today) },
+                )
+                StandByFilterPill(
+                    label = "Ontem",
+                    selected = selectedDate == today.minusDays(1),
+                    accentColor = colors.accent,
+                    onClick = { onSelectDate(today.minusDays(1)) },
+                )
+                StandByFilterPill(
+                    label = "Anteontem",
+                    selected = selectedDate == today.minusDays(2),
+                    accentColor = colors.accent,
+                    onClick = { onSelectDate(today.minusDays(2)) },
+                )
+                StandByFilterPill(
+                    label = "Escolher data",
+                    selected = selectedDate !in listOf(today, today.minusDays(1), today.minusDays(2)),
+                    accentColor = colors.accent,
+                    onClick = openDatePicker,
+                )
             }
         }
     }
@@ -449,15 +597,19 @@ private fun DailyTaskPicker(
 @Composable
 private fun DailyHoursEntryForm(
     task: DailyTask,
+    selectedDate: LocalDate,
+    today: LocalDate,
     activities: List<RedmineTimeActivity>,
     submitting: Boolean,
     error: String?,
     presetComment: String?,
     remainingHours: Double?,
     colors: HoursColors,
+    onSelectDate: (LocalDate) -> Unit,
     onChangeTask: () -> Unit,
     onSave: (String, String, Int?) -> Unit,
 ) {
+    val context = LocalContext.current
     var hours by remember(task.id) { mutableStateOf("1.0") }
     var comments by remember(task.id, presetComment) { mutableStateOf(presetComment.orEmpty()) }
     var activityId by remember(activities) {
@@ -466,7 +618,38 @@ private fun DailyHoursEntryForm(
     StandByWidgetCard(modifier = Modifier.fillMaxWidth(), accentColor = colors.accent) {
         Text("Tarefa selecionada", style = StandByTypography.labelMedium, color = colors.muted)
         Text("#${task.id} · ${task.title}", style = hoursTitleStyle(), color = colors.text)
-        TextButton(onClick = onChangeTask) { Text("Trocar tarefa", color = colors.accent) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.accent)
+                Text(
+                    text = "Data: ${formatDailyHoursDateLabel(selectedDate, today)}",
+                    style = hoursBodyStyle(),
+                    color = colors.accent,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Row {
+                TextButton(onClick = {
+                    DatePickerDialog(
+                        context,
+                        { _, year, month, dayOfMonth ->
+                            onSelectDate(LocalDate.of(year, month + 1, dayOfMonth))
+                        },
+                        selectedDate.year,
+                        selectedDate.monthValue - 1,
+                        selectedDate.dayOfMonth,
+                    ).show()
+                }) { Text("Alterar dia", color = colors.accent) }
+                TextButton(onClick = onChangeTask) { Text("Trocar tarefa", color = colors.accent) }
+            }
+        }
     }
     HoursSectionTitle("Duração", colors)
     Row(

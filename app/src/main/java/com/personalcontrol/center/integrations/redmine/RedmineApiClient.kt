@@ -309,6 +309,7 @@ private data class RedmineTimeEntryPatch(
     val hours: Double,
     val comments: String? = null,
     @SerialName("activity_id") val activityId: Int? = null,
+    @SerialName("spent_on") val spentOn: String? = null,
 )
 
 object RedmineSprintResolver {
@@ -800,16 +801,19 @@ class RedmineApiClient @Inject constructor(
         tasks
     }
 
-    suspend fun fetchTodayTimeEntries(): Result<List<RedmineDailyTimeEntry>> = runCatching {
+    suspend fun fetchTodayTimeEntries(): Result<List<RedmineDailyTimeEntry>> =
+        fetchTimeEntriesForDate(LocalDate.now())
+
+    suspend fun fetchTimeEntriesForDate(date: LocalDate = LocalDate.now()): Result<List<RedmineDailyTimeEntry>> = runCatching {
         val (baseUrl, apiKey) = requireCredentials()
-        val today = LocalDate.now().toString()
+        val targetDate = date.toString()
         val entries = mutableListOf<RedmineDailyTimeEntry>()
         var offset = 0
         while (true) {
             val response = httpClient.get("$baseUrl/time_entries.json") {
                 header("X-Redmine-API-Key", apiKey)
                 parameter("user_id", "me")
-                parameter("spent_on", today)
+                parameter("spent_on", targetDate)
                 parameter("limit", 100)
                 parameter("offset", offset)
             }
@@ -1435,6 +1439,7 @@ class RedmineApiClient @Inject constructor(
         hours: Double,
         comments: String,
         activityId: Int? = null,
+        spentOn: LocalDate = LocalDate.now(),
     ): Result<Unit> = runCatching {
         val (baseUrl, apiKey) = requireCredentials()
         val response = httpClient.post("$baseUrl/time_entries.json") {
@@ -1447,13 +1452,16 @@ class RedmineApiClient @Inject constructor(
                         hours = hours,
                         comments = comments.ifBlank { null },
                         activityId = activityId,
+                        spentOn = spentOn.toString(),
                     ),
                 ),
             )
         }
         if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
         redmineDao.addSpentHours(issueId, hours, System.currentTimeMillis())
-        preferencesDataStore.addRedmineLoggedHours(hours)
+        if (spentOn == LocalDate.now()) {
+            preferencesDataStore.addRedmineLoggedHours(hours)
+        }
         lastHoursMs = 0L
         runCatching { refreshLoggedHours(baseUrl, apiKey, LocalDate.now()) }
     }

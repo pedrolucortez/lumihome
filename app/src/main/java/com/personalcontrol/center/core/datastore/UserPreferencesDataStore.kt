@@ -71,6 +71,15 @@ class UserPreferencesDataStore @Inject constructor(
             restAnalogClockColor = prefs[Keys.REST_ANALOG_CLOCK_COLOR]
                 ?.let { saved -> RestAnalogClockColor.entries.firstOrNull { it.name == saved } }
                 ?: RestAnalogClockColor.AZUL,
+            restClockFont = prefs[Keys.REST_CLOCK_FONT]
+                ?.let { saved -> RestClockFont.entries.firstOrNull { it.name == saved } }
+                ?: RestClockFont.FREDOKA,
+            restClockScale = prefs[Keys.REST_CLOCK_SCALE]
+                ?.let { saved -> RestClockScale.entries.firstOrNull { it.name == saved } }
+                ?: RestClockScale.NORMAL,
+            restClockWeight = prefs[Keys.REST_CLOCK_WEIGHT]
+                ?.let { saved -> RestClockWeight.entries.firstOrNull { it.name == saved } }
+                ?: RestClockWeight.BOLD,
             restMusicLyricsEnabled = prefs[Keys.REST_MUSIC_LYRICS_ENABLED] ?: true,
             restTimeSize = prefs[Keys.REST_TIME_SIZE]
                 ?.let { saved -> RestTimeSize.entries.firstOrNull { it.name == saved } }
@@ -153,6 +162,18 @@ class UserPreferencesDataStore @Inject constructor(
 
     suspend fun setRestAnalogClockColor(color: RestAnalogClockColor) = context.userPrefsDataStore.edit {
         it[Keys.REST_ANALOG_CLOCK_COLOR] = color.name
+    }
+
+    suspend fun setRestClockFont(font: RestClockFont) = context.userPrefsDataStore.edit {
+        it[Keys.REST_CLOCK_FONT] = font.name
+    }
+
+    suspend fun setRestClockScale(scale: RestClockScale) = context.userPrefsDataStore.edit {
+        it[Keys.REST_CLOCK_SCALE] = scale.name
+    }
+
+    suspend fun setRestClockWeight(weight: RestClockWeight) = context.userPrefsDataStore.edit {
+        it[Keys.REST_CLOCK_WEIGHT] = weight.name
     }
 
     suspend fun setRestMusicLyricsEnabled(enabled: Boolean) = context.userPrefsDataStore.edit {
@@ -392,6 +413,9 @@ class UserPreferencesDataStore @Inject constructor(
         val REST_DISPLAY_MODE = stringPreferencesKey("rest_display_mode")
         val REST_CLOCK_STYLE = stringPreferencesKey("rest_clock_style")
         val REST_ANALOG_CLOCK_COLOR = stringPreferencesKey("rest_analog_clock_color")
+        val REST_CLOCK_FONT = stringPreferencesKey("rest_clock_font")
+        val REST_CLOCK_SCALE = stringPreferencesKey("rest_clock_scale")
+        val REST_CLOCK_WEIGHT = stringPreferencesKey("rest_clock_weight")
         val REST_MUSIC_LYRICS_ENABLED = booleanPreferencesKey("rest_music_lyrics_enabled")
         val REST_TIME_SIZE = stringPreferencesKey("rest_time_size")
         val REST_RANDOM_ENABLED = booleanPreferencesKey("rest_random_enabled")

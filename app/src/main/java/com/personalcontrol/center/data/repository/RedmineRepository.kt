@@ -46,6 +46,9 @@ class RedmineRepository @Inject constructor(
 
     suspend fun fetchTodayTimeEntries() = apiClient.fetchTodayTimeEntries()
 
+    suspend fun fetchTimeEntriesForDate(date: LocalDate = LocalDate.now()) =
+        apiClient.fetchTimeEntriesForDate(date)
+
     suspend fun fetchTimeHistory(from: LocalDate, to: LocalDate, issueId: Int?) =
         apiClient.fetchTimeHistory(from, to, issueId)
 
@@ -125,7 +128,8 @@ class RedmineRepository @Inject constructor(
         hours: Double,
         comments: String,
         activityId: Int? = null,
-    ): Result<Unit> = apiClient.logTimeEntry(issueId, hours, comments, activityId)
+        spentOn: LocalDate = LocalDate.now(),
+    ): Result<Unit> = apiClient.logTimeEntry(issueId, hours, comments, activityId, spentOn)
 
     suspend fun autoMoveToInProgressIfNew(issueId: Int): Result<Boolean> =
         apiClient.autoMoveToInProgressIfNew(issueId)

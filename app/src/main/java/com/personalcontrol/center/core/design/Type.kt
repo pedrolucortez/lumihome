@@ -6,6 +6,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.TextStyle
 import com.personalcontrol.center.R
+import com.personalcontrol.center.core.datastore.RestClockFont
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -90,38 +91,58 @@ val TabularClockStyle = TextStyle(
 )
 
 @OptIn(ExperimentalTextApi::class)
-val UrbanistFamily = FontFamily(
+private fun variableFontFamily(
+    resId: Int,
+    minWeight: Int = 300,
+    maxWeight: Int = 800,
+): FontFamily = FontFamily(
     *listOf(
         FontWeight.Light,
         FontWeight.Normal,
         FontWeight.Medium,
         FontWeight.SemiBold,
         FontWeight.Bold,
+        FontWeight.ExtraBold,
     ).map { weight ->
         Font(
-            resId = R.font.urbanist_variable,
+            resId = resId,
             weight = weight,
-            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+            variationSettings = FontVariation.Settings(
+                FontVariation.weight(weight.weight.coerceIn(minWeight, maxWeight)),
+            ),
         )
     }.toTypedArray()
 )
 
-@OptIn(ExperimentalTextApi::class)
-val FredokaFamily = FontFamily(
-    *listOf(
-        FontWeight.Light,
-        FontWeight.Normal,
-        FontWeight.Medium,
-        FontWeight.SemiBold,
-        FontWeight.Bold,
-    ).map { weight ->
-        Font(
-            resId = R.font.fredoka_variable,
-            weight = weight,
-            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
-        )
-    }.toTypedArray()
-)
+val UrbanistFamily = variableFontFamily(R.font.urbanist_variable, 300, 800)
+
+val FredokaFamily = variableFontFamily(R.font.fredoka_variable, 300, 700)
+
+val PlayfairDisplayFamily = variableFontFamily(R.font.playfair_display_variable, 400, 800)
+
+val CormorantGaramondFamily = variableFontFamily(R.font.cormorant_garamond_variable, 300, 700)
+
+val CinzelFamily = variableFontFamily(R.font.cinzel_variable, 400, 800)
+
+val Baloo2Family = variableFontFamily(R.font.baloo2_variable, 400, 800)
+
+val DynaPuffFamily = variableFontFamily(R.font.dynapuff_variable, 400, 700)
+
+val ComfortaaFamily = variableFontFamily(R.font.comfortaa_variable, 300, 700)
+
+fun RestClockFont.toFontFamily(): FontFamily = when (this) {
+    RestClockFont.FREDOKA -> FredokaFamily
+    RestClockFont.URBANIST -> UrbanistFamily
+    RestClockFont.PLAYFAIR -> PlayfairDisplayFamily
+    RestClockFont.CORMORANT -> CormorantGaramondFamily
+    RestClockFont.CINZEL -> CinzelFamily
+    RestClockFont.BALOO -> Baloo2Family
+    RestClockFont.DYNAPUFF -> DynaPuffFamily
+    RestClockFont.COMFORTAA -> ComfortaaFamily
+    RestClockFont.SPACE_GROTESK -> SpaceGroteskFamily
+    RestClockFont.GEIST -> GeistFamily
+    RestClockFont.SPACE_MONO -> SpaceMonoFamily
+}
 
 val ClassicTypography = BaseTypography.run {
     copy(

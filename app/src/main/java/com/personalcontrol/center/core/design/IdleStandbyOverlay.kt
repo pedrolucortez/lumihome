@@ -131,7 +131,10 @@ import com.personalcontrol.center.core.common.VoiceRecorderPhase
 import com.personalcontrol.center.core.common.WavAudioEncoder
 import com.personalcontrol.center.core.datastore.RestAnalogClockColor
 import com.personalcontrol.center.core.datastore.RestBackground
+import com.personalcontrol.center.core.datastore.RestClockFont
+import com.personalcontrol.center.core.datastore.RestClockScale
 import com.personalcontrol.center.core.datastore.RestClockStyle
+import com.personalcontrol.center.core.datastore.RestClockWeight
 import com.personalcontrol.center.core.datastore.RestDisplayMode
 import com.personalcontrol.center.core.datastore.RestTimeSize
 import com.personalcontrol.center.domain.model.CalendarEvent
@@ -207,9 +210,16 @@ fun IdleStandbyOverlay(
     modifier: Modifier = Modifier,
     clockStyle: RestClockStyle = RestClockStyle.DIGITAL,
     analogClockColor: RestAnalogClockColor = RestAnalogClockColor.AZUL,
+    clockFont: RestClockFont = RestClockFont.FREDOKA,
+    clockScale: RestClockScale = RestClockScale.NORMAL,
+    clockWeight: RestClockWeight = RestClockWeight.BOLD,
     onClockStyleChange: (RestClockStyle) -> Unit = {},
     onAnalogClockColorChange: (RestAnalogClockColor) -> Unit = {},
+    onClockFontChange: (RestClockFont) -> Unit = {},
+    onClockScaleChange: (RestClockScale) -> Unit = {},
+    onClockWeightChange: (RestClockWeight) -> Unit = {},
     onSpotifySeek: (Long) -> Unit = {},
+    onOpenSpotifyApp: () -> Unit = {},
     radioState: BrazilRadioState = BrazilRadioState(),
     onRadioToggle: () -> Unit = {},
     onRadioPrevious: () -> Unit = {},
@@ -462,26 +472,43 @@ fun IdleStandbyOverlay(
                     } else if (targetClockMode && clockStyle == RestClockStyle.ANALOG) {
                         RestAnalogClockContent(
                             analogColor = analogClockColor,
+                            clockFont = clockFont,
+                            clockScale = clockScale,
+                            clockWeight = clockWeight,
                             weather = weather,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            val clockSize = (minOf(maxHeight.value * 0.62f, maxWidth.value * 0.27f) / density.fontScale).sp
+                        val clockBgColor = Color(analogClockColor.bgArgb)
+                        val isLightClockBg = clockBgColor.luminance() > 0.45f
+                        val digitalInk = Color(analogClockColor.digitalInkArgb)
+                        val digitalMuted = digitalInk.copy(alpha = 0.72f)
+                        val colonColor = digitalInk.copy(alpha = 0.42f)
+                        val weatherIconTint = if (isLightClockBg) Color(0xFFB45309) else RestAmber
+                        val selectedFontFamily = clockFont.toFontFamily()
+                        val selectedWeight = FontWeight(clockWeight.weightValue)
+                        BoxWithConstraints(
+                            Modifier.fillMaxSize().background(clockBgColor),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val baseDp = minOf(maxHeight.value * 0.56f, maxWidth.value * 0.25f) * clockScale.factor
+                            val clampedDp = baseDp.coerceIn(48f, minOf(maxHeight.value * 0.76f, maxWidth.value * 0.31f))
+                            val clockSize = (clampedDp / density.fontScale).sp
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     buildAnnotatedString {
                                         clockText.forEach { ch ->
-                                            if (ch == ':') withStyle(SpanStyle(color = Color(0xFF696970))) { append(ch) }
+                                            if (ch == ':') withStyle(SpanStyle(color = colonColor)) { append(ch) }
                                             else append(ch)
                                         }
                                     },
                                     fontSize = clockSize,
                                     lineHeight = clockSize,
-                                    fontWeight = FontWeight.Light,
-                                    fontFamily = UrbanistFamily,
-                                    color = RestWhite,
+                                    fontWeight = selectedWeight,
+                                    fontFamily = selectedFontFamily,
+                                    color = digitalInk,
                                     letterSpacing = (-clockSize.value * 0.025f).sp,
+                                    softWrap = false,
                                     maxLines = 1,
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -490,11 +517,11 @@ fun IdleStandbyOverlay(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     weather?.let {
-                                        Icon(restWeatherIcon(it), null, Modifier.size(16.dp), tint = RestAmber)
-                                        Text("${it.tempC}°", color = RestWhite, fontFamily = UrbanistFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("·", color = RestMuted, fontSize = 14.sp)
+                                        Icon(restWeatherIcon(it), null, Modifier.size(16.dp), tint = weatherIconTint)
+                                        Text("${it.tempC}°", color = digitalInk, fontFamily = selectedFontFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("·", color = digitalMuted, fontSize = 14.sp)
                                     }
-                                    Text(shortDate, color = RestMuted, fontFamily = UrbanistFamily, fontSize = 14.sp)
+                                    Text(shortDate, color = digitalMuted, fontFamily = selectedFontFamily, fontSize = 14.sp)
                                 }
                             }
                         }
@@ -547,6 +574,7 @@ fun IdleStandbyOverlay(
                                 lyricsState = lyricsState,
                                 onSpotifyControl = onSpotifyControl,
                                 onSpotifySeek = onSpotifySeek,
+                                onOpenAlbumArt = onOpenSpotifyApp,
                                 onInteraction = onInteraction,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -833,10 +861,11 @@ fun IdleStandbyOverlay(
             }
 
             // Botão sanduíche (Menu rápido) — fixo no canto superior esquerdo
-            val activeAnalogBg = displayMode == RestDisplayMode.CLOCK && clockStyle == RestClockStyle.ANALOG
-            val menuBg = if (activeAnalogBg) Color.Black.copy(alpha = 0.22f) else RestGlassFill
-            val menuBorder = if (activeAnalogBg) Color.Black.copy(alpha = 0.14f) else RestGlassBorder
-            val menuInk = if (activeAnalogBg && Color(analogClockColor.bgArgb).luminance() > 0.45f) Color(analogClockColor.numeralArgb) else RestWhite
+            val activeClockBg = displayMode == RestDisplayMode.CLOCK
+            val isLightClockBg = activeClockBg && Color(analogClockColor.bgArgb).luminance() > 0.45f
+            val menuBg = if (isLightClockBg) Color.Black.copy(alpha = 0.12f) else if (activeClockBg) Color.Black.copy(alpha = 0.24f) else RestGlassFill
+            val menuBorder = if (isLightClockBg) Color.Black.copy(alpha = 0.16f) else RestGlassBorder
+            val menuInk = if (isLightClockBg) Color(analogClockColor.digitalInkArgb) else RestWhite
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -927,6 +956,9 @@ fun IdleStandbyOverlay(
                     displayMode = displayMode,
                     clockStyle = clockStyle,
                     analogClockColor = analogClockColor,
+                    clockFont = clockFont,
+                    clockScale = clockScale,
+                    clockWeight = clockWeight,
                     lyricsEnabled = lyricsEnabled,
                     quickDevices = quickDevices,
                     brightness = brightness,
@@ -953,6 +985,18 @@ fun IdleStandbyOverlay(
                         onAnalogClockColorChange(color)
                         onInteraction()
                     },
+                    onSelectClockFont = { font ->
+                        onClockFontChange(font)
+                        onInteraction()
+                    },
+                    onSelectClockScale = { scale ->
+                        onClockScaleChange(scale)
+                        onInteraction()
+                    },
+                    onSelectClockWeight = { weight ->
+                        onClockWeightChange(weight)
+                        onInteraction()
+                    },
                     onToggleLyrics = onToggleLyrics,
                     onSelectBackground = onSelectBackground,
                     onToggleDevice = onToggleDevice,
@@ -972,12 +1016,17 @@ fun IdleStandbyOverlay(
 @Composable
 private fun RestAnalogClockContent(
     analogColor: RestAnalogClockColor,
+    clockFont: RestClockFont,
+    clockScale: RestClockScale,
+    clockWeight: RestClockWeight,
     weather: WeatherSnapshot?,
     modifier: Modifier = Modifier,
 ) {
     val bgColor = Color(analogColor.bgArgb)
     val numeralColor = Color(analogColor.numeralArgb)
     val handColor = Color(analogColor.handArgb)
+    val selectedFontFamily = clockFont.toFontFamily()
+    val selectedWeight = FontWeight(clockWeight.weightValue)
     val locale = remember { Locale.forLanguageTag("pt-BR") }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -1004,10 +1053,10 @@ private fun RestAnalogClockContent(
     ) {
         val dialDp = minOf(maxWidth, maxHeight) * 0.88f
         val density = LocalDensity.current
-        val numeralSp = (dialDp.value * 0.34f / density.fontScale).sp
+        val numeralSp = (dialDp.value * 0.33f * clockScale.factor / density.fontScale).sp
         val numeralStyle = TextStyle(
-            fontFamily = FredokaFamily,
-            fontWeight = FontWeight.Bold,
+            fontFamily = selectedFontFamily,
+            fontWeight = selectedWeight,
             fontSize = numeralSp,
             lineHeight = numeralSp,
             color = numeralColor,
@@ -1133,7 +1182,7 @@ private fun RestAnalogClockContent(
         Text(
             text = dateTag,
             color = numeralColor.copy(alpha = 0.88f),
-            fontFamily = FredokaFamily,
+            fontFamily = selectedFontFamily,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.4.sp,
@@ -1150,6 +1199,9 @@ private fun RestQuickMenuDrawer(
     displayMode: RestDisplayMode,
     clockStyle: RestClockStyle,
     analogClockColor: RestAnalogClockColor,
+    clockFont: RestClockFont,
+    clockScale: RestClockScale,
+    clockWeight: RestClockWeight,
     lyricsEnabled: Boolean,
     quickDevices: List<RestQuickDevice>,
     brightness: Float,
@@ -1160,6 +1212,9 @@ private fun RestQuickMenuDrawer(
     onSelectDisplayMode: (RestDisplayMode) -> Unit,
     onSelectClockStyle: (RestClockStyle) -> Unit,
     onSelectAnalogClockColor: (RestAnalogClockColor) -> Unit,
+    onSelectClockFont: (RestClockFont) -> Unit,
+    onSelectClockScale: (RestClockScale) -> Unit,
+    onSelectClockWeight: (RestClockWeight) -> Unit,
     onToggleLyrics: (Boolean) -> Unit,
     onSelectBackground: (RestBackground) -> Unit,
     onToggleDevice: (RestQuickDevice) -> Unit,
@@ -1297,7 +1352,7 @@ private fun RestQuickMenuDrawer(
                 }
             }
 
-            // Tipo de relógio (Digital / Analógico) + cores
+            // Tipo de relógio (Digital / Analógico) + cores + fonte + tamanho + grossura
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DrawerSectionTitle("Relógio")
                 Row(
@@ -1317,50 +1372,185 @@ private fun RestQuickMenuDrawer(
                         modifier = Modifier.weight(1f),
                     ) { onSelectClockStyle(RestClockStyle.ANALOG) }
                 }
-                if (clockStyle == RestClockStyle.ANALOG) {
-                    RestAnalogClockColor.entries.chunked(3).forEach { rowColors ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            rowColors.forEach { swatch ->
-                                val selected = analogClockColor == swatch
-                                Row(
+                Text(
+                    text = "Cor",
+                    color = RestMuted,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                RestAnalogClockColor.entries.chunked(3).forEach { rowColors ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowColors.forEach { swatch ->
+                            val selected = analogClockColor == swatch
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) RestGlassActiveFill else RestGlassItemFill)
+                                    .border(
+                                        1.dp,
+                                        if (selected) RestGlassActiveBorder else RestGlassItemBorder,
+                                        RoundedCornerShape(50),
+                                    )
+                                    .clickable { onSelectAnalogClockColor(swatch) }
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(36.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(if (selected) RestGlassActiveFill else RestGlassItemFill)
-                                        .border(
-                                            1.dp,
-                                            if (selected) RestGlassActiveBorder else RestGlassItemBorder,
-                                            RoundedCornerShape(50),
-                                        )
-                                        .clickable { onSelectAnalogClockColor(swatch) }
-                                        .padding(horizontal = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(swatch.bgArgb))
-                                            .border(0.75.dp, Color.White.copy(alpha = 0.55f), CircleShape),
-                                    )
-                                    Text(
-                                        text = swatch.label,
-                                        color = RestWhite,
-                                        fontFamily = UrbanistFamily,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                        .size(13.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(swatch.bgArgb))
+                                        .border(0.75.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                                )
+                                Text(
+                                    text = swatch.label,
+                                    color = RestWhite,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
-                            repeat(3 - rowColors.size) { Spacer(Modifier.weight(1f)) }
                         }
+                        repeat(3 - rowColors.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Text(
+                    text = "Fonte",
+                    color = RestMuted,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                RestClockFont.entries.chunked(2).forEach { rowFonts ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowFonts.forEach { fontOption ->
+                            val selected = clockFont == fontOption
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) RestGlassActiveFill else RestGlassItemFill)
+                                    .border(
+                                        1.dp,
+                                        if (selected) RestGlassActiveBorder else RestGlassItemBorder,
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                    .clickable { onSelectClockFont(fontOption) }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = fontOption.label,
+                                    color = RestWhite,
+                                    fontFamily = fontOption.toFontFamily(),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = fontOption.styleTag,
+                                    color = RestMuted,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        repeat(2 - rowFonts.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Text(
+                    text = "Tamanho",
+                    color = RestMuted,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                RestClockScale.entries.chunked(3).forEach { rowScales ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowScales.forEach { scaleOption ->
+                            val selected = clockScale == scaleOption
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) RestGlassActiveFill else RestGlassItemFill)
+                                    .border(
+                                        1.dp,
+                                        if (selected) RestGlassActiveBorder else RestGlassItemBorder,
+                                        RoundedCornerShape(50),
+                                    )
+                                    .clickable { onSelectClockScale(scaleOption) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = scaleOption.label,
+                                    color = RestWhite,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        repeat(3 - rowScales.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Text(
+                    text = "Grossura",
+                    color = RestMuted,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                RestClockWeight.entries.chunked(3).forEach { rowWeights ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowWeights.forEach { weightOption ->
+                            val selected = clockWeight == weightOption
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) RestGlassActiveFill else RestGlassItemFill)
+                                    .border(
+                                        1.dp,
+                                        if (selected) RestGlassActiveBorder else RestGlassItemBorder,
+                                        RoundedCornerShape(50),
+                                    )
+                                    .clickable { onSelectClockWeight(weightOption) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = weightOption.label,
+                                    color = RestWhite,
+                                    fontFamily = clockFont.toFontFamily(),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight(weightOption.weightValue),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        repeat(3 - rowWeights.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -1735,10 +1925,22 @@ private fun RestMusicContent(
     lyricsState: TrackLyricsState,
     onSpotifyControl: (String) -> Unit,
     onSpotifySeek: (Long) -> Unit,
+    onOpenAlbumArt: () -> Unit,
     onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier) {
+        MusicPlayerStage(
+            playback = playback,
+            lyricsEnabled = lyricsEnabled,
+            lyricsState = lyricsState,
+            onSpotifyControl = onSpotifyControl,
+            onSpotifySeek = onSpotifySeek,
+            onOpenAlbumArt = onOpenAlbumArt,
+            onInteraction = onInteraction,
+            modifier = Modifier.fillMaxSize(),
+        )
+
         // Hora, clima e data no canto superior direito
         Column(
             modifier = Modifier
@@ -1782,15 +1984,133 @@ private fun RestMusicContent(
             }
         }
 
-        MusicPlayerStage(
-            playback = playback,
-            lyricsEnabled = lyricsEnabled,
-            lyricsState = lyricsState,
-            onSpotifyControl = onSpotifyControl,
-            onSpotifySeek = onSpotifySeek,
+        // Controle discreto de volume no canto inferior direito
+        RestMusicDiscreteVolumeControl(
             onInteraction = onInteraction,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 18.dp),
         )
+    }
+}
+
+@Composable
+private fun RestMusicDiscreteVolumeControl(
+    onInteraction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val volumeController = rememberMediaVolumeController(onUserInteraction = onInteraction)
+    var expanded by remember { mutableStateOf(false) }
+    var interactionNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(expanded, interactionNonce) {
+        if (!expanded) return@LaunchedEffect
+        delay(4_500L)
+        expanded = false
+    }
+
+    val isMuted = volumeController.isMuted
+    val volumeIcon = when {
+        isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+        volumeController.volume / volumeController.maxVolume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
+    }
+
+    AnimatedContent(
+        targetState = expanded,
+        transitionSpec = {
+            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+        },
+        label = "musicDiscreteVolume",
+        modifier = modifier,
+    ) { isExpanded ->
+        if (isExpanded) {
+            Row(
+                modifier = Modifier
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(RestGlassFill)
+                    .border(1.dp, RestGlassBorder, RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = volumeIcon,
+                    contentDescription = if (isMuted) "Ativar som" else "Silenciar",
+                    tint = if (isMuted) RestMuted else RestWhite,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            volumeController.toggleMute()
+                            interactionNonce++
+                            onInteraction()
+                        },
+                )
+                Slider(
+                    value = volumeController.volume,
+                    onValueChange = {
+                        volumeController.onVolumeDrag(it)
+                        interactionNonce++
+                    },
+                    onValueChangeFinished = {
+                        volumeController.onVolumeDragFinished()
+                        interactionNonce++
+                    },
+                    valueRange = 0f..volumeController.maxVolume.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = RestWhite,
+                        activeTrackColor = RestWhite.copy(alpha = 0.90f),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                    ),
+                    modifier = Modifier.width(148.dp).height(28.dp),
+                )
+                Text(
+                    text = "${volumeController.percent}%",
+                    color = RestMuted,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 34.dp),
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Fechar volume",
+                    tint = RestMuted,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            expanded = false
+                            onInteraction()
+                        },
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable {
+                        expanded = true
+                        interactionNonce++
+                        onInteraction()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = volumeIcon,
+                    contentDescription = "Volume",
+                    tint = RestWhite.copy(alpha = 0.68f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 

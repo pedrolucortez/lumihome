@@ -1,10 +1,18 @@
 package com.personalcontrol.center.core.design
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -83,6 +92,7 @@ fun MusicPlayerStage(
     lyricsState: TrackLyricsState,
     onSpotifyControl: (String) -> Unit,
     onSpotifySeek: (Long) -> Unit,
+    onOpenAlbumArt: (() -> Unit)? = null,
     onInteraction: () -> Unit = {},
     modifier: Modifier = Modifier,
     startPaddingWithLyrics: Dp = 76.dp,
@@ -101,6 +111,7 @@ fun MusicPlayerStage(
     var scrubbingFraction by remember(playback?.trackId) { mutableStateOf<Float?>(null) }
     var optimisticSeekMs by remember(playback?.trackId, playback?.syncedAt) { mutableStateOf<Long?>(null) }
     var optimisticSeekAt by remember(playback?.trackId, playback?.syncedAt) { mutableLongStateOf(0L) }
+    var lyricsFocused by remember(lyricsEnabled) { mutableStateOf(false) }
 
     LaunchedEffect(playback?.trackId, playback?.isPlaying, playback?.syncedAt, lyricsEnabled) {
         val track = playback ?: return@LaunchedEffect
@@ -157,98 +168,133 @@ fun MusicPlayerStage(
             val coverSize = minOf(boxH * 0.38f, 200.dp).coerceIn(124.dp, 200.dp)
             val centerGap = (boxW * 0.11f).coerceIn(48.dp, 140.dp)
 
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = startPaddingWithLyrics, end = 24.dp, top = topPaddingWithLyrics, bottom = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(centerGap),
-            ) {
-                Column(
-                    modifier = Modifier.width(leftWidth),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    AlbumArtBox(artUrl, coverSize)
-                    Spacer(Modifier.height(6.dp))
-                    if (displayAlbum != null) {
-                        Text(
-                            text = displayAlbum,
-                            color = StageWhite.copy(alpha = 0.80f),
-                            fontFamily = UrbanistFamily,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(
-                        text = displayTitle,
-                        color = StageWhite,
-                        fontFamily = UrbanistFamily,
-                        fontSize = 32.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+            AnimatedContent(
+                targetState = lyricsFocused,
+                transitionSpec = {
+                    (fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.96f)) togetherWith
+                        (fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.98f))
+                },
+                label = "lyricsFocus",
+                modifier = Modifier.fillMaxSize(),
+            ) { focused ->
+                if (focused) {
+                    SyncedLyricsPane(
+                        lyricsState = lyricsState,
+                        elapsedMs = displayElapsedMs,
+                        hasTrack = !playback?.trackName.isNullOrBlank() && titleOverride == null,
+                        focused = true,
+                        onToggleFocus = {
+                            onInteraction()
+                            lyricsFocused = false
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 72.dp, vertical = 68.dp),
                     )
-                    if (displayArtist != null) {
-                        Text(
-                            text = displayArtist,
-                            color = StageWhite,
-                            fontFamily = UrbanistFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(
-                        text = sourceLabel,
-                        color = StageWhite.copy(alpha = 0.76f),
-                        fontFamily = UrbanistFamily,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                    )
-                    if (showSeekBar) {
-                        Spacer(Modifier.height(4.dp))
-                        MusicSeekBar(
-                            fraction = displayFraction,
-                            isDragging = previewFraction != null,
-                            enabled = durationMs > 0L,
-                            onScrub = ::handleScrub,
-                            onScrubEnd = ::handleScrubEnd,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = startPaddingWithLyrics, end = 24.dp, top = topPaddingWithLyrics, bottom = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(centerGap),
+                    ) {
+                        Column(
+                            modifier = Modifier.width(leftWidth),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text(
-                                text = formatTrackTime(displayElapsedMs),
-                                color = StageWhite.copy(alpha = 0.82f),
-                                fontFamily = UrbanistFamily,
-                                fontSize = 11.sp,
-                            )
-                            Text(
-                                text = formatTrackTime(durationMs),
-                                color = StageWhite.copy(alpha = 0.82f),
-                                fontFamily = UrbanistFamily,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    PlayerTransportControls(isPlaying, onSpotifyControl)
-                    extraBottomContent?.invoke()
-                }
-
-                SyncedLyricsPane(
-                    lyricsState = lyricsState,
-                    elapsedMs = displayElapsedMs,
-                    hasTrack = !playback?.trackName.isNullOrBlank() && titleOverride == null,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(top = 12.dp, bottom = 12.dp),
+                            AlbumArtBox(
+                    artUrl = artUrl,
+                    size = coverSize,
+                    onClick = onOpenAlbumArt?.let { open -> { onInteraction(); open() } },
                 )
+                            Spacer(Modifier.height(6.dp))
+                            if (displayAlbum != null) {
+                                Text(
+                                    text = displayAlbum,
+                                    color = StageWhite.copy(alpha = 0.80f),
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = displayTitle,
+                                color = StageWhite,
+                                fontFamily = UrbanistFamily,
+                                fontSize = 32.sp,
+                                lineHeight = 36.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (displayArtist != null) {
+                                Text(
+                                    text = displayArtist,
+                                    color = StageWhite,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = sourceLabel,
+                                color = StageWhite.copy(alpha = 0.76f),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                            )
+                            if (showSeekBar) {
+                                Spacer(Modifier.height(4.dp))
+                                MusicSeekBar(
+                                    fraction = displayFraction,
+                                    isDragging = previewFraction != null,
+                                    enabled = durationMs > 0L,
+                                    onScrub = ::handleScrub,
+                                    onScrubEnd = ::handleScrubEnd,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = formatTrackTime(displayElapsedMs),
+                                        color = StageWhite.copy(alpha = 0.82f),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 11.sp,
+                                    )
+                                    Text(
+                                        text = formatTrackTime(durationMs),
+                                        color = StageWhite.copy(alpha = 0.82f),
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            PlayerTransportControls(isPlaying, onSpotifyControl)
+                            extraBottomContent?.invoke()
+                        }
+
+                        SyncedLyricsPane(
+                            lyricsState = lyricsState,
+                            elapsedMs = displayElapsedMs,
+                            hasTrack = !playback?.trackName.isNullOrBlank() && titleOverride == null,
+                            focused = false,
+                            onToggleFocus = {
+                                onInteraction()
+                                lyricsFocused = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(top = 12.dp, bottom = 12.dp),
+                        )
+                    }
+                }
             }
         } else {
             val coverSize = minOf(boxH * 0.48f, boxW * 0.28f).coerceIn(136.dp, 240.dp)
@@ -259,7 +305,11 @@ fun MusicPlayerStage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                AlbumArtBox(artUrl, coverSize)
+                AlbumArtBox(
+                    artUrl = artUrl,
+                    size = coverSize,
+                    onClick = onOpenAlbumArt?.let { open -> { onInteraction(); open() } },
+                )
                 Column(
                     modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -339,11 +389,16 @@ fun MusicPlayerStage(
 }
 
 @Composable
-private fun AlbumArtBox(artUrl: String?, size: Dp) {
+private fun AlbumArtBox(
+    artUrl: String?,
+    size: Dp,
+    onClick: (() -> Unit)? = null,
+) {
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .background(Color.White.copy(alpha = 0.12f))
             .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
@@ -475,56 +530,98 @@ fun SyncedLyricsPane(
     elapsedMs: Long,
     hasTrack: Boolean,
     modifier: Modifier = Modifier,
+    focused: Boolean = false,
+    onToggleFocus: (() -> Unit)? = null,
 ) {
+    val toggleModifier = if (onToggleFocus != null) {
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = onToggleFocus,
+        )
+    } else Modifier
+    val textAlign = if (focused) TextAlign.Center else TextAlign.Start
+
     Box(
-        modifier = modifier,
-        contentAlignment = Alignment.CenterStart,
+        modifier = modifier.then(toggleModifier),
+        contentAlignment = if (focused) Alignment.Center else Alignment.CenterStart,
     ) {
         when {
             !hasTrack -> Text(
                 text = "Reproduza uma música no Spotify para ver a letra",
                 color = StageMuted,
                 fontFamily = UrbanistFamily,
-                fontSize = 16.sp,
+                fontSize = if (focused) 20.sp else 16.sp,
+                textAlign = textAlign,
             )
             lyricsState is TrackLyricsState.Loading -> Text(
                 text = "Buscando letra…",
                 color = StageMuted,
                 fontFamily = UrbanistFamily,
-                fontSize = 16.sp,
+                fontSize = if (focused) 20.sp else 16.sp,
+                textAlign = textAlign,
             )
             lyricsState is TrackLyricsState.Loaded && lyricsState.instrumental -> Text(
                 text = "Música instrumental",
                 color = StageWhite.copy(alpha = 0.78f),
                 fontFamily = UrbanistFamily,
-                fontSize = 18.sp,
+                fontSize = if (focused) 24.sp else 18.sp,
                 fontWeight = FontWeight.Medium,
+                textAlign = textAlign,
             )
             lyricsState is TrackLyricsState.Loaded && lyricsState.syncedLines.isNotEmpty() -> {
                 val lines = lyricsState.syncedLines
                 val activeIndex = LrcParser.activeLineIndex(lines, elapsedMs)
                 val window = LrcParser.visibleWindow(lines.size, activeIndex, above = 2, below = 3)
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = if (focused) Modifier.widthIn(max = 860.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(if (focused) 16.dp else 12.dp),
+                    horizontalAlignment = if (focused) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
                     for (index in window) {
                         val line = lines[index]
                         val isActive = index == activeIndex
                         val distance = if (activeIndex < 0) 2 else abs(index - activeIndex)
-                        val alpha = when {
-                            isActive -> 1f
-                            distance == 1 -> 0.64f
-                            else -> 0.50f
+                        val alpha = if (focused) {
+                            when {
+                                isActive -> 1f
+                                distance == 1 -> 0.68f
+                                else -> 0.44f
+                            }
+                        } else {
+                            when {
+                                isActive -> 1f
+                                distance == 1 -> 0.64f
+                                else -> 0.50f
+                            }
+                        }
+                        val lineFontSize = if (focused) {
+                            when {
+                                isActive -> 34.sp
+                                distance == 1 -> 24.sp
+                                else -> 21.sp
+                            }
+                        } else {
+                            if (isActive) 23.sp else 17.sp
+                        }
+                        val lineHeight = if (focused) {
+                            when {
+                                isActive -> 44.sp
+                                distance == 1 -> 32.sp
+                                else -> 28.sp
+                            }
+                        } else {
+                            if (isActive) 30.sp else 23.sp
                         }
                         Text(
                             text = line.text,
                             color = StageWhite.copy(alpha = alpha),
                             fontFamily = UrbanistFamily,
-                            fontSize = if (isActive) 23.sp else 17.sp,
-                            lineHeight = if (isActive) 30.sp else 23.sp,
+                            fontSize = lineFontSize,
+                            lineHeight = lineHeight,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 2,
+                            textAlign = textAlign,
+                            maxLines = if (focused) 3 else 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -533,17 +630,21 @@ fun SyncedLyricsPane(
             }
             lyricsState is TrackLyricsState.Loaded && lyricsState.plainLines.isNotEmpty() -> {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = (if (focused) Modifier.widthIn(max = 860.dp) else Modifier)
+                        .fillMaxWidth()
+                        .heightIn(max = if (focused) 360.dp else 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (focused) 14.dp else 10.dp),
+                    horizontalAlignment = if (focused) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
                     itemsIndexed(lyricsState.plainLines) { _, line ->
                         Text(
                             text = line,
                             color = StageWhite.copy(alpha = 0.84f),
                             fontFamily = UrbanistFamily,
-                            fontSize = 18.sp,
-                            lineHeight = 24.sp,
-                            modifier = Modifier.fillMaxWidth(),
+                            fontSize = if (focused) 24.sp else 18.sp,
+                            lineHeight = if (focused) 32.sp else 24.sp,
+                            textAlign = textAlign,
+                            modifier = Modifier.fillMaxWidth().then(toggleModifier),
                         )
                     }
                 }
@@ -552,7 +653,8 @@ fun SyncedLyricsPane(
                 text = "Letra não encontrada para esta faixa",
                 color = StageMuted,
                 fontFamily = UrbanistFamily,
-                fontSize = 16.sp,
+                fontSize = if (focused) 20.sp else 16.sp,
+                textAlign = textAlign,
             )
         }
     }

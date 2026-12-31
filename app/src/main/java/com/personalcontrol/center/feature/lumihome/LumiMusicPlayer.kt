@@ -194,6 +194,7 @@ internal fun LumiMusicScreen(
                 lyricsState = lyricsState,
                 onSpotifyControl = ::control,
                 onSpotifySeek = { vm.seekSpotify(it) },
+                onOpenAlbumArt = if (player == null) vm::openSpotifyApp else null,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 startPaddingWithLyrics = 36.dp,
                 topPaddingWithLyrics = 12.dp,

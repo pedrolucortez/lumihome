@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class RedmineDailyHoursState(
+    val selectedDate: java.time.LocalDate = java.time.LocalDate.now(),
     val entries: List<RedmineDailyTimeEntry> = emptyList(),
     val openTasks: List<RedmineDailyTask> = emptyList(),
     val sprintTasks: List<RedmineDailyTask> = emptyList(),
@@ -200,6 +201,7 @@ class RedmineDetailViewModel @Inject constructor(
 
     private val _dailyHours = MutableStateFlow(RedmineDailyHoursState())
     val dailyHours = _dailyHours.asStateFlow()
+    private var dailyHoursJob: kotlinx.coroutines.Job? = null
 
     suspend fun fetchTimeHistory(from: java.time.LocalDate, to: java.time.LocalDate, issueId: Int?) =
         repository.fetchTimeHistory(from, to, issueId)
@@ -207,21 +209,29 @@ class RedmineDetailViewModel @Inject constructor(
     suspend fun saveTimeHistory(entryId: Int?, input: com.personalcontrol.center.integrations.redmine.RedmineTimeInput) =
         repository.saveTimeHistory(entryId, input).onSuccess {
             refreshSelectedIssue(input.issueId)
-            loadDailyHours()
+            loadDailyHours(_dailyHours.value.selectedDate)
         }
 
-    fun loadDailyHours() {
-        viewModelScope.launch {
-            _dailyHours.value = _dailyHours.value.copy(isLoading = true, error = null)
-            val entries = repository.fetchTodayTimeEntries()
+    fun selectDailyHoursDate(date: java.time.LocalDate) {
+        _dailyHours.value = _dailyHours.value.copy(selectedDate = date)
+        loadDailyHours(date)
+    }
+
+    fun loadDailyHours(date: java.time.LocalDate = _dailyHours.value.selectedDate) {
+        dailyHoursJob?.cancel()
+        dailyHoursJob = viewModelScope.launch {
+            _dailyHours.value = _dailyHours.value.copy(selectedDate = date, isLoading = true, error = null)
+            val entries = repository.fetchTimeEntriesForDate(date)
             val closed = repository.fetchClosedToday()
             val open = repository.fetchMyOpenDailyTasks()
             val sprint = repository.fetchSprintDailyTasks()
             _dailyHours.value = RedmineDailyHoursState(
+                selectedDate = date,
                 entries = entries.getOrDefault(emptyList()),
                 openTasks = open.getOrDefault(emptyList()),
                 sprintTasks = sprint.getOrDefault(emptyList()),
                 closedToday = closed.getOrDefault(emptyList()),
+                isLoading = false,
                 error = entries.exceptionOrNull()?.message ?: closed.exceptionOrNull()?.message ?: open.exceptionOrNull()?.message ?: sprint.exceptionOrNull()?.message,
             )
         }
@@ -614,21 +624,35 @@ class RedmineDetailViewModel @Inject constructor(
         }
     }
 
-    fun submitTimeEntry(issueId: Int, hoursText: String, comments: String, activityId: Int?, onSuccess: () -> Unit = {}, onFailure: () -> Unit = {}) {
+    fun submitTimeEntry(
+        issueId: Int,
+        hoursText: String,
+        comments: String,
+        activityId: Int?,
+        spentOn: java.time.LocalDate = java.time.LocalDate.now(),
+        onSuccess: () -> Unit = {},
+        onFailure: () -> Unit = {},
+    ) {
         val hours = hoursText.replace(",", ".").toDoubleOrNull()
         if (hours == null || hours <= 0.0) {
             _feedback.value = "Informe um valor de horas válido"
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            repository.logTime(issueId, hours, comments, activityId)
+            repository.logTime(issueId, hours, comments, activityId, spentOn)
                 .onSuccess {
                     closeDialog()
-                    _feedback.value = "${hours}h registradas na tarefa #$issueId"
+                    val dateSuffix = if (spentOn == java.time.LocalDate.now()) {
+                        ""
+                    } else {
+                        val fmt = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+                        " em ${spentOn.format(fmt)}"
+                    }
+                    _feedback.value = "${hours}h registradas$dateSuffix na tarefa #$issueId"
                     refreshSelectedIssue(issueId)
                     kotlinx.coroutines.withContext(Dispatchers.Main) {
                         onSuccess()
-                        loadDailyHours()
+                        loadDailyHours(_dailyHours.value.selectedDate)
                     }
                 }
                 .onFailure {

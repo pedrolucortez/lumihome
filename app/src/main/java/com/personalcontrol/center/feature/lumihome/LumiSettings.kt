@@ -56,10 +56,17 @@ import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.IdleTimeout
 import com.personalcontrol.center.core.datastore.RestBackground
 import com.personalcontrol.center.core.datastore.RestChangeInterval
+import com.personalcontrol.center.core.datastore.RestClockFont
+import com.personalcontrol.center.core.datastore.RestClockScale
+import com.personalcontrol.center.core.datastore.RestClockWeight
 import com.personalcontrol.center.core.datastore.RestDisplayMode
 import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.design.ServiceBrandIcons
 import com.personalcontrol.center.core.design.thumbnailRes
+import com.personalcontrol.center.core.design.toFontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import com.personalcontrol.center.feature.settings.SettingsViewModel
 
 /** Seções das configurações. O [id] pode ser aberto direto pela rota "config:id". */
@@ -712,39 +719,72 @@ private fun RestSettings(settings: SettingsViewModel = hiltViewModel()) {
         ChoiceRow(RestDisplayMode.entries, prefs.restDisplayMode, { it.label }) { settings.setRestDisplayMode(it) }
         LumiLabel("Tipo de relógio", 16, bold = true)
         ChoiceRow(com.personalcontrol.center.core.datastore.RestClockStyle.entries, prefs.restClockStyle, { it.label }) { settings.setRestClockStyle(it) }
-        if (prefs.restClockStyle == com.personalcontrol.center.core.datastore.RestClockStyle.ANALOG) {
-            LumiLabel("Cor do relógio analógico", 14, bold = true)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.personalcontrol.center.core.datastore.RestAnalogClockColor.entries.chunked(3).forEach { rowColors ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowColors.forEach { swatch ->
-                            val selected = prefs.restAnalogClockColor == swatch
-                            Row(
+        LumiLabel("Cor do relógio", 14, bold = true)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.personalcontrol.center.core.datastore.RestAnalogClockColor.entries.chunked(3).forEach { rowColors ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowColors.forEach { swatch ->
+                        val selected = prefs.restAnalogClockColor == swatch
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) LumiPrimary.copy(alpha = 0.22f) else LumiCard)
+                                .border(if (selected) 1.5.dp else 1.dp, if (selected) LumiPrimary else LumiBorder, RoundedCornerShape(12.dp))
+                                .clickable { settings.setRestAnalogClockColor(swatch) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) LumiPrimary.copy(alpha = 0.22f) else LumiCard)
-                                    .border(if (selected) 1.5.dp else 1.dp, if (selected) LumiPrimary else LumiBorder, RoundedCornerShape(12.dp))
-                                    .clickable { settings.setRestAnalogClockColor(swatch) }
-                                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(Color(swatch.bgArgb))
-                                        .border(1.dp, Color.White.copy(alpha = 0.4f), androidx.compose.foundation.shape.CircleShape),
-                                )
-                                LumiLabel(swatch.label, 12, LumiText, selected)
-                            }
+                                    .size(20.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(Color(swatch.bgArgb))
+                                    .border(1.dp, Color.White.copy(alpha = 0.4f), androidx.compose.foundation.shape.CircleShape),
+                            )
+                            LumiLabel(swatch.label, 12, LumiText, selected)
                         }
-                        repeat(3 - rowColors.size) { Spacer(Modifier.weight(1f)) }
                     }
+                    repeat(3 - rowColors.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
+        LumiLabel("Fonte do relógio", 14, bold = true)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            RestClockFont.entries.chunked(3).forEach { rowFonts ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowFonts.forEach { fontOption ->
+                        val selected = prefs.restClockFont == fontOption
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) LumiPrimary.copy(alpha = 0.22f) else LumiCard)
+                                .border(if (selected) 1.5.dp else 1.dp, if (selected) LumiPrimary else LumiBorder, RoundedCornerShape(12.dp))
+                                .clickable { settings.setRestClockFont(fontOption) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = fontOption.label,
+                                color = LumiText,
+                                fontFamily = fontOption.toFontFamily(),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            LumiLabel(fontOption.styleTag, 11, LumiMuted)
+                        }
+                    }
+                    repeat(3 - rowFonts.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        LumiLabel("Tamanho da fonte do relógio", 14, bold = true)
+        ChoiceRow(RestClockScale.entries, prefs.restClockScale, { it.label }) { settings.setRestClockScale(it) }
+        LumiLabel("Grossura da fonte do relógio", 14, bold = true)
+        ChoiceRow(RestClockWeight.entries, prefs.restClockWeight, { it.label }) { settings.setRestClockWeight(it) }
         SwitchRow(
             "Exibir letra da música",
             "Mostra a letra sincronizada do Spotify na tela Música do modo descanso.",

@@ -209,6 +209,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesDataStore.setRestClockStyle(style) }
     fun setRestAnalogClockColor(color: com.personalcontrol.center.core.datastore.RestAnalogClockColor) =
         viewModelScope.launch { preferencesDataStore.setRestAnalogClockColor(color) }
+    fun setRestClockFont(font: com.personalcontrol.center.core.datastore.RestClockFont) =
+        viewModelScope.launch { preferencesDataStore.setRestClockFont(font) }
+    fun setRestClockScale(scale: com.personalcontrol.center.core.datastore.RestClockScale) =
+        viewModelScope.launch { preferencesDataStore.setRestClockScale(scale) }
+    fun setRestClockWeight(weight: com.personalcontrol.center.core.datastore.RestClockWeight) =
+        viewModelScope.launch { preferencesDataStore.setRestClockWeight(weight) }
     fun setRestMusicLyricsEnabled(enabled: Boolean) =
         viewModelScope.launch { preferencesDataStore.setRestMusicLyricsEnabled(enabled) }
     fun setRestTimeSize(size: com.personalcontrol.center.core.datastore.RestTimeSize) =

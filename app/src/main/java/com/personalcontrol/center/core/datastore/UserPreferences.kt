@@ -65,16 +65,58 @@ enum class RestAnalogClockColor(
     val bgArgb: Long,
     val numeralArgb: Long = 0xFF0B1324,
     val handArgb: Long = 0xFFFFFFFF,
+    val digitalInkArgb: Long = 0xFFFFFFFF,
 ) {
-    AZUL("Azul", 0xFF4E7BF5, 0xFF0B1324, 0xFFFFFFFF),
-    AMARELO("Amarelo", 0xFFF5CC1B, 0xFF0B1324, 0xFFFFFFFF),
-    LARANJA("Laranja", 0xFFF97316, 0xFF1A0D05, 0xFFFFFFFF),
-    VERMELHO("Vermelho", 0xFFEF4444, 0xFF1F0909, 0xFFFFFFFF),
-    AZUL_ROYAL("Azul Royal", 0xFF2563EB, 0xFF07112B, 0xFFFFFFFF),
-    AZUL_OCEANO("Azul Oceano", 0xFF0369A1, 0xFF061626, 0xFFFFFFFF),
-    AZUL_TURQUESA("Azul Turquesa", 0xFF06B6D4, 0xFF061D24, 0xFFFFFFFF),
-    VERDE_AMAZONIA("Verde Amazônia", 0xFF15803D, 0xFF051C0E, 0xFFFFFFFF),
-    PRETO("Preto", 0xFF000000, 0xFF253042, 0xFFFFFFFF),
+    AZUL("Azul", 0xFF4E7BF5, 0xFF0B1324, 0xFFFFFFFF, 0xFFFFFFFF),
+    AMARELO("Amarelo", 0xFFF5CC1B, 0xFF0B1324, 0xFFFFFFFF, 0xFF0B1324),
+    BRANCO("Branco", 0xFFF7F8FA, 0xFF111827, 0xFF111827, 0xFF111827),
+    BEGE("Bege", 0xFFEADBC8, 0xFF2B2118, 0xFF2B2118, 0xFF2B2118),
+    CREME("Creme", 0xFFF7EFE1, 0xFF33261A, 0xFF33261A, 0xFF33261A),
+    LARANJA("Laranja", 0xFFF97316, 0xFF1A0D05, 0xFFFFFFFF, 0xFFFFFFFF),
+    TERRACOTA("Terracota", 0xFFC85A32, 0xFF1F0C05, 0xFFFFFFFF, 0xFFFFFFFF),
+    CORAL("Coral", 0xFFFB7185, 0xFF2A0A12, 0xFFFFFFFF, 0xFFFFFFFF),
+    VERMELHO("Vermelho", 0xFFEF4444, 0xFF1F0909, 0xFFFFFFFF, 0xFFFFFFFF),
+    VINHO("Vinho", 0xFF6B142C, 0xFFF6D5DF, 0xFFFFFFFF, 0xFFFFF1F5),
+    LAVANDA("Lavanda", 0xFFC4B5FD, 0xFF1E1338, 0xFF1E1338, 0xFF1E1338),
+    ROXO_NOITE("Roxo Noite", 0xFF3B1D60, 0xFFE9D8FD, 0xFFFFFFFF, 0xFFF5F3FF),
+    AZUL_ROYAL("Azul Royal", 0xFF2563EB, 0xFF07112B, 0xFFFFFFFF, 0xFFFFFFFF),
+    AZUL_OCEANO("Azul Oceano", 0xFF0369A1, 0xFF061626, 0xFFFFFFFF, 0xFFFFFFFF),
+    AZUL_TURQUESA("Azul Turquesa", 0xFF06B6D4, 0xFF061D24, 0xFFFFFFFF, 0xFFFFFFFF),
+    MENTA("Menta", 0xFFA7F3D0, 0xFF063222, 0xFF063222, 0xFF063222),
+    VERDE_AMAZONIA("Verde Amazônia", 0xFF15803D, 0xFF051C0E, 0xFFFFFFFF, 0xFFFFFFFF),
+    GRAFITE("Grafite", 0xFF262B33, 0xFF94A3B8, 0xFFFFFFFF, 0xFFF8FAFC),
+    PRETO("Preto", 0xFF000000, 0xFF253042, 0xFFFFFFFF, 0xFFF4F6F7),
+}
+
+enum class RestClockFont(val label: String, val styleTag: String) {
+    FREDOKA("Fredoka", "Divertida"),
+    URBANIST("Urbanist", "Moderna"),
+    PLAYFAIR("Playfair", "Elegante"),
+    CORMORANT("Cormorant", "Clássica"),
+    CINZEL("Cinzel", "Sofisticada"),
+    BALOO("Baloo 2", "Divertida"),
+    DYNAPUFF("DynaPuff", "Divertida"),
+    COMFORTAA("Comfortaa", "Arredondada"),
+    SPACE_GROTESK("Space Grotesk", "Geométrica"),
+    GEIST("Geist", "Minimalista"),
+    SPACE_MONO("Space Mono", "Retrô"),
+}
+
+enum class RestClockScale(val label: String, val factor: Float) {
+    SMALL("Pequena", 0.78f),
+    MEDIUM("Média", 0.90f),
+    NORMAL("Padrão", 1.0f),
+    LARGE("Grande", 1.12f),
+    GIANT("Gigante", 1.24f),
+}
+
+enum class RestClockWeight(val label: String, val weightValue: Int) {
+    LIGHT("Fina", 300),
+    REGULAR("Normal", 400),
+    MEDIUM("Média", 500),
+    SEMI_BOLD("Seminegrito", 600),
+    BOLD("Negrito", 700),
+    EXTRA_BOLD("Extra", 800),
 }
 
 enum class RestTimeSize(val label: String, val fontSizeSp: Int) {
@@ -176,6 +218,9 @@ data class UserPreferences(
     val restDisplayMode: RestDisplayMode = RestDisplayMode.BACKGROUND,
     val restClockStyle: RestClockStyle = RestClockStyle.DIGITAL,
     val restAnalogClockColor: RestAnalogClockColor = RestAnalogClockColor.AZUL,
+    val restClockFont: RestClockFont = RestClockFont.FREDOKA,
+    val restClockScale: RestClockScale = RestClockScale.NORMAL,
+    val restClockWeight: RestClockWeight = RestClockWeight.BOLD,
     val restMusicLyricsEnabled: Boolean = true,
     val restTimeSize: RestTimeSize = RestTimeSize.LARGE,
     val idleTimeout: IdleTimeout = IdleTimeout.ONE_HOUR,
