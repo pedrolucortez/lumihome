@@ -13,6 +13,7 @@ import com.personalcontrol.center.domain.model.RedmineClosedIssue
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -23,6 +24,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import io.ktor.http.Parameters
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -34,7 +36,11 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.contentOrNull
+import java.net.URI
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -149,6 +155,7 @@ data class RedmineTimeEntryItemDto(
     val id: Int? = null,
     val hours: Double = 0.0,
     @SerialName("spent_on") val spentOn: String? = null,
+    @SerialName("custom_fields") val customFields: List<RedmineCustomFieldDto> = emptyList(),
 )
 
 @Serializable
@@ -167,6 +174,10 @@ data class RedmineIssueDto(
     @SerialName("assigned_to") val assignedTo: RedmineRef? = null,
     @SerialName("fixed_version") val fixedVersion: RedmineRef? = null,
     val subject: String,
+    val parent: RedmineRef? = null,
+    val tracker: RedmineRef? = null,
+    val category: RedmineRef? = null,
+    @SerialName("start_date") val startDate: String? = null,
     val description: String? = null,
     @SerialName("due_date") val dueDate: String? = null,
     @SerialName("created_on") val createdOn: String? = null,
@@ -180,6 +191,7 @@ data class RedmineIssueDto(
     @SerialName("custom_fields") val customFields: List<RedmineCustomFieldDto> = emptyList(),
     val relations: List<RedmineRelationDto> = emptyList(),
     val attachments: List<RedmineAttachmentDto> = emptyList(),
+    @SerialName("allowed_statuses") val allowedStatuses: List<RedmineRef>? = null,
 )
 
 @Serializable
@@ -232,6 +244,60 @@ private data class RedmineCreateIssuePatch(
     @SerialName("fixed_version_id") val fixedVersionId: Int? = null,
     @SerialName("parent_issue_id") val parentIssueId: Int? = null,
     @SerialName("assigned_to_id") val assignedToId: Int? = null,
+    @SerialName("tracker_id") val trackerId: Int? = null,
+    @SerialName("priority_id") val priorityId: Int? = null,
+    @SerialName("estimated_hours") val estimatedHours: Double? = null,
+)
+
+@Serializable
+private data class RedmineProjectsResponse(val projects: List<RedmineRef> = emptyList())
+
+@Serializable
+private data class RedmineProjectResponse(val project: RedmineProjectOptions)
+
+@Serializable
+data class RedmineProjectOptions(val trackers: List<RedmineRef> = emptyList())
+
+@Serializable
+private data class RedminePrioritiesResponse(@SerialName("issue_priorities") val priorities: List<RedmineRef> = emptyList())
+
+@Serializable
+private data class RedmineUploadResponse(val upload: RedmineUpload)
+
+@Serializable
+internal data class RedmineUpload(val token: String)
+
+data class RedmineIssueQuery(
+    val projectId: Int?,
+    val versionId: Int?,
+    val status: String,
+    val subject: String = "",
+    val parentId: Int? = null,
+    val mine: Boolean = false,
+    val assigneeId: Int? = null,
+)
+
+data class RedmineTransferResult(val issueId: Int, val feedback: String? = null)
+
+data class RedmineTaskInput(
+    val projectId: Int,
+    val subject: String,
+    val description: String,
+    val versionId: Int?,
+    val parentId: Int?,
+    val trackerId: Int?,
+    val priorityId: Int?,
+    val estimatedHours: Double?,
+)
+
+data class RedmineTimeInput(
+    val issueId: Int,
+    val date: LocalDate,
+    val hours: Double,
+    val comments: String,
+    val activityId: Int?,
+    val start: String?,
+    val end: String?,
 )
 
 @Serializable
@@ -525,6 +591,8 @@ class RedmineApiClient @Inject constructor(
     /** Sprint (version) currently tracked by the live board, if already discovered. */
     fun currentSprintVersionId(): Int? = cachedSelectedVersion?.id
 
+    fun currentSprintProjectId(): Int? = cachedSelectedVersion?.project?.id
+
     /** Forces the next sync to re-run sprint discovery, watchers and hours. */
     fun invalidateSyncCaches() {
         lastDiscoveryMs = 0L
@@ -758,6 +826,70 @@ class RedmineApiClient @Inject constructor(
         entries
     }
 
+    suspend fun fetchTimeHistory(from: LocalDate, to: LocalDate, issueId: Int?): Result<List<RedmineTimeEntryItemDto>> =
+        runCatching {
+            val (baseUrl, apiKey) = requireCredentials()
+            val entries = mutableListOf<RedmineTimeEntryItemDto>()
+            val supportedInterval = supportsDemanderTimeFields(baseUrl)
+            var offset = 0
+            while (true) {
+                val response = httpClient.get("$baseUrl/time_entries.json") {
+                    header("X-Redmine-API-Key", apiKey)
+                    parameter("user_id", "me")
+                    parameter("from", from)
+                    parameter("to", to)
+                    issueId?.let { parameter("issue_id", it) }
+                    parameter("sort", "spent_on:desc")
+                    parameter("limit", 100)
+                    parameter("offset", offset)
+                }
+                check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+                val page = response.body<RedmineTimeEntriesResponse>()
+                entries.addAll(if (supportedInterval) page.timeEntries else page.timeEntries.map { it.copy(customFields = emptyList()) })
+                offset += page.timeEntries.size
+                if (page.timeEntries.isEmpty()) break
+                if (offset >= (page.totalCount ?: Int.MAX_VALUE)) break
+                if (page.totalCount == null && page.timeEntries.size < 100) break
+            }
+            entries
+        }
+
+    suspend fun saveTimeHistory(entryId: Int?, input: RedmineTimeInput): Result<Unit> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        if (input.start != null) {
+            require(supportsDemanderTimeFields(baseUrl)) { "O intervalo de horários está disponível no Redmine Demander." }
+        }
+        val form = FormDataContent(Parameters.build {
+            if (entryId == null) append("time_entry[issue_id]", input.issueId.toString())
+            append("time_entry[spent_on]", input.date.toString())
+            append("time_entry[hours]", input.hours.toString())
+            append("time_entry[comments]", input.comments)
+            input.activityId?.let { append("time_entry[activity_id]", it.toString()) }
+            // IDs dos campos de horário usados pela instância Demander.
+            input.start?.let { append("time_entry[custom_field_values][1]", it) }
+            input.end?.let { append("time_entry[custom_field_values][2]", it) }
+        })
+        val response = if (entryId == null) {
+            httpClient.post("$baseUrl/time_entries.json") {
+                header("X-Redmine-API-Key", apiKey)
+                setBody(form)
+            }
+        } else {
+            httpClient.put("$baseUrl/time_entries/$entryId.json") {
+                header("X-Redmine-API-Key", apiKey)
+                setBody(form)
+            }
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        lastHoursMs = 0L
+        runCatching { refreshLoggedHours(baseUrl, apiKey, LocalDate.now()) }
+        fetchIssueDetail(input.issueId, cacheIfMissing = false)
+        Unit
+    }
+
+    private fun supportsDemanderTimeFields(baseUrl: String) =
+        URI(baseUrl).host.equals("redmine.retta.com.br", ignoreCase = true)
+
     private suspend fun refreshLoggedHours(baseUrl: String, apiKey: String, today: LocalDate) {
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val entries = mutableListOf<RedmineTimeEntryItemDto>()
@@ -822,7 +954,7 @@ class RedmineApiClient @Inject constructor(
         issues.sortedByDescending { it.closedAtMs }
     }
 
-    suspend fun fetchIssueDetail(issueId: Int): Result<RedmineIssueEntity> = runCatching {
+    suspend fun fetchIssueDetail(issueId: Int, cacheIfMissing: Boolean = true): Result<RedmineIssueEntity> = runCatching {
         val (baseUrl, apiKey) = requireCredentials()
         val existing = redmineDao.getById(issueId)
         val response = httpClient.get("$baseUrl/issues/$issueId.json") {
@@ -839,7 +971,7 @@ class RedmineApiClient @Inject constructor(
             hasUnreadActivity = false,
             isWatchedByMe = existing?.isWatchedByMe ?: false,
         )
-        redmineDao.upsertIssues(listOf(entity))
+        if (cacheIfMissing || existing != null) redmineDao.upsertIssues(listOf(entity))
         entity
     }
 
@@ -1015,7 +1147,7 @@ class RedmineApiClient @Inject constructor(
             setBody(RedmineUpdateIssueBody(RedmineIssuePatch(notes = clean, privateNotes = if (isPrivate) true else null)))
         }
         if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
-        fetchIssueDetail(issueId)
+        fetchIssueDetail(issueId, cacheIfMissing = false)
         Unit
     }
 
@@ -1053,6 +1185,10 @@ class RedmineApiClient @Inject constructor(
         description: String,
         fixedVersionId: Int?,
         parentIssueId: Int?,
+        trackerId: Int? = null,
+        priorityId: Int? = null,
+        estimatedHours: Double? = null,
+        cacheIfMissing: Boolean = true,
     ): Result<Int> = runCatching {
         val (baseUrl, apiKey) = requireCredentials()
         val cleanSubject = subject.trim()
@@ -1069,14 +1205,194 @@ class RedmineApiClient @Inject constructor(
                         fixedVersionId = fixedVersionId,
                         parentIssueId = parentIssueId,
                         assignedToId = cachedUserId,
+                        trackerId = trackerId,
+                        priorityId = priorityId,
+                        estimatedHours = estimatedHours,
                     ),
                 ),
             )
         }
         if (!response.status.isSuccess()) error("Redmine HTTP ${response.status.value}")
         val newId = response.body<RedmineSingleIssueResponse>().issue.id
-        fetchIssueDetail(newId)
+        fetchIssueDetail(newId, cacheIfMissing)
         newId
+    }
+
+    suspend fun listProjects(): Result<List<RedmineRef>> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val projects = mutableListOf<RedmineRef>()
+        while (true) {
+            val response = httpClient.get("$baseUrl/projects.json") {
+                header("X-Redmine-API-Key", apiKey)
+                parameter("limit", 100)
+                parameter("offset", projects.size)
+            }
+            check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+            val page = response.body<RedmineProjectsResponse>().projects
+            projects.addAll(page)
+            if (page.size < 100) break
+        }
+        projects.distinctBy { it.id }.sortedBy { it.name.lowercase() }
+    }
+
+    suspend fun projectTrackers(projectId: Int): Result<List<RedmineRef>> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.get("$baseUrl/projects/$projectId.json") {
+            header("X-Redmine-API-Key", apiKey)
+            parameter("include", "trackers")
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        response.body<RedmineProjectResponse>().project.trackers
+    }
+
+    suspend fun projectVersions(projectId: Int): Result<List<RedmineVersionDto>> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.get("$baseUrl/projects/$projectId/versions.json") {
+            header("X-Redmine-API-Key", apiKey)
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        response.body<RedmineVersionsResponse>().versions
+    }
+
+    suspend fun listPriorities(): Result<List<RedmineRef>> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.get("$baseUrl/enumerations/issue_priorities.json") {
+            header("X-Redmine-API-Key", apiKey)
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        response.body<RedminePrioritiesResponse>().priorities
+    }
+
+    suspend fun searchIssues(query: RedmineIssueQuery, offset: Int, limit: Int = 50): Result<RedmineIssuesResponse> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.get("$baseUrl/issues.json") {
+            header("X-Redmine-API-Key", apiKey)
+            query.projectId?.let {
+                parameter("project_id", it)
+                parameter("subproject_id", "!*")
+            }
+            query.versionId?.let { parameter("fixed_version_id", it) }
+            query.parentId?.let { parameter("parent_id", it) }
+            if (query.mine) {
+                parameter("assigned_to_id", "me")
+            } else {
+                query.assigneeId?.let { parameter("assigned_to_id", it) }
+            }
+            if (query.subject.isNotBlank()) parameter("subject", "~${query.subject}")
+            parameter("status_id", query.status)
+            parameter("sort", "priority:desc,updated_on:desc")
+            parameter("limit", limit)
+            parameter("offset", offset)
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        response.body<RedmineIssuesResponse>()
+    }
+
+    suspend fun workIssue(issueId: Int): Result<RedmineIssueDto> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.get("$baseUrl/issues/$issueId.json") {
+            header("X-Redmine-API-Key", apiKey)
+            parameter("include", "children,allowed_statuses")
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        response.body<RedmineSingleIssueResponse>().issue
+    }
+
+    suspend fun updateWorkIssue(issueId: Int, subject: String, description: String): Result<Unit> =
+        patchWorkIssue(issueId, buildJsonObject {
+            put("subject", subject.trim())
+            put("description", description)
+        })
+
+    private suspend fun patchWorkIssue(issueId: Int, patch: JsonObject): Result<Unit> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.put("$baseUrl/issues/$issueId.json") {
+            header("X-Redmine-API-Key", apiKey)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("issue", patch) })
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        fetchIssueDetail(issueId, cacheIfMissing = false)
+        Unit
+    }
+
+    suspend fun attachWorkFile(issueId: Int, name: String, mimeType: String, bytes: ByteArray): Result<Unit> = runCatching {
+        val (baseUrl, apiKey) = requireCredentials()
+        val response = httpClient.post("$baseUrl/uploads.json") {
+            header("X-Redmine-API-Key", apiKey)
+            parameter("filename", name)
+            contentType(ContentType.Application.OctetStream)
+            setBody(bytes)
+        }
+        check(response.status.isSuccess()) { "Envio do arquivo: Redmine HTTP ${response.status.value}" }
+        val token = response.body<RedmineUploadResponse>().upload.token
+        patchWorkIssue(issueId, buildJsonObject {
+            put("uploads", buildJsonArray {
+                add(buildJsonObject {
+                    put("token", token)
+                    put("filename", name)
+                    put("content_type", mimeType)
+                })
+            })
+        }).getOrThrow()
+    }
+
+    suspend fun transferWorkIssue(issueId: Int, versionId: Int, parentId: Int?, copy: Boolean): Result<RedmineTransferResult> = runCatching {
+        val source = workIssue(issueId).getOrThrow()
+        val versions = projectVersions(source.project.id).getOrThrow()
+        require(versionId != source.fixedVersion?.id) { "Escolha uma sprint diferente da atual." }
+        require(versions.any { it.id == versionId && it.status == "open" }) { "Escolha uma sprint aberta do projeto." }
+        if (parentId != null) {
+            require(parentId != issueId) { "Uma tarefa não pode ser seu próprio agrupador." }
+            val parent = workIssue(parentId).getOrThrow()
+            require(parent.project.id == source.project.id && parent.fixedVersion?.id == versionId) {
+                "O agrupador precisa pertencer ao projeto e à sprint de destino."
+            }
+        }
+        if (!copy) {
+            patchWorkIssue(issueId, buildJsonObject {
+                put("fixed_version_id", versionId)
+                put("parent_issue_id", parentId?.let(::JsonPrimitive) ?: JsonNull)
+            }).getOrThrow()
+            return@runCatching RedmineTransferResult(issueId)
+        }
+
+        val (baseUrl, apiKey) = requireCredentials()
+        val clone = buildJsonObject {
+            put("project_id", source.project.id)
+            put("subject", source.subject)
+            put("description", source.description.orEmpty())
+            put("fixed_version_id", versionId)
+            parentId?.let { put("parent_issue_id", it) }
+            source.tracker?.let { put("tracker_id", it.id) }
+            source.assignedTo?.let { put("assigned_to_id", it.id) }
+            source.category?.let { put("category_id", it.id) }
+            source.estimatedHours?.let { put("estimated_hours", it) }
+            source.startDate?.let { put("start_date", it) }
+            source.dueDate?.let { put("due_date", it) }
+            put("status_id", source.status.id)
+            put("priority_id", source.priority.id)
+            put("done_ratio", source.doneRatio)
+            val fields = source.customFields.filter { it.id != null }
+            if (fields.isNotEmpty()) put("custom_fields", buildJsonArray {
+                fields.forEach { field ->
+                    add(buildJsonObject {
+                        put("id", checkNotNull(field.id))
+                        put("value", field.value ?: JsonPrimitive(""))
+                    })
+                }
+            })
+        }
+        val response = httpClient.post("$baseUrl/issues.json") {
+            header("X-Redmine-API-Key", apiKey)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("issue", clone) })
+        }
+        check(response.status.isSuccess()) { "Redmine HTTP ${response.status.value}" }
+        val createdId = response.body<RedmineSingleIssueResponse>().issue.id
+        val relation = linkIssues(issueId, createdId)
+        val warning = if (relation.isFailure) "Cópia #$createdId criada. O Redmine não confirmou a relação com #$issueId." else null
+        RedmineTransferResult(createdId, warning)
     }
 
     suspend fun autoMoveToInProgressIfNew(issueId: Int): Result<Boolean> = runCatching {

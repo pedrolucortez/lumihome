@@ -40,6 +40,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +73,7 @@ import com.personalcontrol.center.domain.model.RedmineIssueDetail
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import com.personalcontrol.center.integrations.redmine.RedmineSprintResolver
 import com.personalcontrol.center.integrations.redmine.RedmineVersionDto
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 enum class RedmineAiAnalysisMode(val label: String, val subtitle: String) {
@@ -116,7 +119,7 @@ object RedmineAiPromptBuilder {
     }
 }
 
-private fun buildSpeechIntent(prompt: String): Intent =
+internal fun buildSpeechIntent(prompt: String): Intent =
     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
@@ -445,110 +448,21 @@ fun RedmineReassignDialog(
 }
 
 @Composable
-fun RedmineCreateIssueDialog(
-    projectName: String,
-    parentIssue: RedmineIssueDetail?,
-    onConfirm: (subject: String, description: String, asSubtask: Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val accent = dialogAccentColor()
-    var subject by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var asSubtask by remember(parentIssue?.id) { mutableStateOf(parentIssue != null) }
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) subject = spoken
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = dialogSurfaceColor(),
-        title = {
-            Text(
-                text = if (asSubtask && parentIssue != null) "Nova subtarefa (#${parentIssue.id})" else "Nova tarefa ($projectName)",
-                style = StandByTypography.titleMedium,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = subject,
-                    onValueChange = { subject = it },
-                    label = { Text("Título") },
-                    singleLine = true,
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                runCatching { voiceLauncher.launch(buildSpeechIntent("Título da tarefa...")) }
-                            },
-                        ) {
-                            Icon(Icons.Rounded.Mic, contentDescription = "Ditar", tint = accent)
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accent,
-                        unfocusedBorderColor = StandByColors.BorderSubtle,
-                        focusedTextColor = StandByColors.TextPrimary,
-                        unfocusedTextColor = StandByColors.TextPrimary,
-                    ),
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Descrição (opcional)") },
-                    minLines = 2,
-                    maxLines = 4,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accent,
-                        unfocusedBorderColor = StandByColors.BorderSubtle,
-                        focusedTextColor = StandByColors.TextPrimary,
-                        unfocusedTextColor = StandByColors.TextPrimary,
-                    ),
-                )
-                if (parentIssue != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { asSubtask = !asSubtask },
-                    ) {
-                        Checkbox(
-                            checked = asSubtask,
-                            onCheckedChange = { asSubtask = it },
-                            colors = CheckboxDefaults.colors(checkedColor = accent),
-                        )
-                        Text(
-                            text = "Vincular como subtarefa de #${parentIssue.id}",
-                            fontSize = 11.5.sp,
-                            color = StandByColors.TextPrimary,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = subject.isNotBlank(),
-                onClick = { onConfirm(subject, description, asSubtask) },
-                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
-            ) { Text("Criar", fontWeight = FontWeight.Bold) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar", color = StandByColors.TextSecondary) }
-        },
-    )
-}
-
-@Composable
 fun RedmineAiAnalyzeDialog(
     issue: RedmineIssueDetail,
+    viewModel: RedmineDetailViewModel,
     onSendToChatGpt: (String) -> Unit,
     onSendToMuse: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var useMuse by remember { mutableStateOf(false) }
+    var mcpAvailable by remember { mutableStateOf(false) }
+    var configureMcp by remember { mutableStateOf(false) }
+    var loadingMcp by remember { mutableStateOf(false) }
+    var mcpError by remember { mutableStateOf<String?>(null) }
+    var analyzedIssue by remember(issue.id) { mutableStateOf<RedmineIssueDetail?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { mcpAvailable = viewModel.mcpConfigured() }
     val targetColor = if (useMuse) AiAuraTheme.META_AI.accent else AiAuraTheme.CHATGPT.accent
 
     AlertDialog(
@@ -556,7 +470,41 @@ fun RedmineAiAnalyzeDialog(
         containerColor = dialogSurfaceColor(),
         title = { Text("Analisar #${issue.id} com IA", style = StandByTypography.titleMedium) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.heightIn(max = 375.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (mcpAvailable) {
+                    TextButton(enabled = !loadingMcp, onClick = {
+                        loadingMcp = true
+                        mcpError = null
+                        scope.launch {
+                            viewModel.mcpIssueHistory(issue.id).onSuccess { fresh ->
+                                analyzedIssue = issue.copy(
+                                    subject = fresh.subject,
+                                    description = fresh.description.orEmpty(),
+                                    projectName = fresh.project.name,
+                                    statusName = fresh.status.name,
+                                    priorityName = fresh.priority.name,
+                                    doneRatio = fresh.doneRatio,
+                                    assignedToName = fresh.assignedTo?.name,
+                                    journals = fresh.journals.filter { !it.notes.isNullOrBlank() }.map {
+                                        com.personalcontrol.center.domain.model.RedmineJournal(
+                                            it.id, it.user?.name.orEmpty(), it.notes.orEmpty(), it.createdOn.orEmpty(),
+                                        )
+                                    },
+                                )
+                            }.onFailure { mcpError = it.message }
+                            loadingMcp = false
+                        }
+                    }) { Text(if (loadingMcp) "Consultando histórico…" else "Atualizar histórico pelo MCP") }
+                    if (analyzedIssue != null) Text("Histórico atualizado.")
+                } else {
+                    TextButton(onClick = { configureMcp = !configureMcp }) { Text("Configurar MCP técnico") }
+                    if (configureMcp) RedmineMcpKeyEditor(viewModel) { mcpAvailable = true; configureMcp = false }
+                }
+                mcpError?.let { Text(it, color = StandByColors.TextSecondary) }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -591,7 +539,7 @@ fun RedmineAiAnalyzeDialog(
                             .background(StandByColors.SurfaceSecondary)
                             .border(BorderStroke(0.8.dp, targetColor.copy(alpha = 0.4f)), RoundedCornerShape(10.dp))
                             .clickable {
-                                val prompt = RedmineAiPromptBuilder.build(issue, mode)
+                                val prompt = RedmineAiPromptBuilder.build(analyzedIssue ?: issue, mode)
                                 if (useMuse) onSendToMuse(prompt) else onSendToChatGpt(prompt)
                             }
                             .padding(horizontal = 10.dp, vertical = 8.dp),

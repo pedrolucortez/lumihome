@@ -248,6 +248,12 @@ private fun RedmineDetailScreenContent(
                     onClick = viewModel::openSprintPicker,
                 )
                 SmallPillAction(
+                    label = "Consultar",
+                    icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                    accent = accent,
+                    onClick = viewModel::openWorkBoard,
+                )
+                SmallPillAction(
                     label = "Nova",
                     icon = Icons.Rounded.Add,
                     accent = accent,
@@ -347,6 +353,7 @@ private fun RenderActiveRedmineDialog(
                 },
             )
         }
+        RedmineDetailDialog.TimeHistory -> RedmineWorkHoursDialog(viewModel, activeIssue?.id, viewModel::closeDialog)
         RedmineDetailDialog.Time -> activeIssue?.let { issue ->
             LogTimeDialog(
                 issue = issue,
@@ -384,16 +391,19 @@ private fun RenderActiveRedmineDialog(
                 },
             )
         }
-        RedmineDetailDialog.CreateIssue -> {
-            RedmineCreateIssueDialog(
-                projectName = activeIssue?.projectName ?: "Sprint atual",
-                parentIssue = activeIssue,
-                onDismiss = viewModel::closeDialog,
-                onConfirm = { subject, desc, asSubtask ->
-                    viewModel.submitCreateIssue(subject, desc, asSubtask)
-                },
-            )
+        RedmineDetailDialog.CreateIssue -> RedmineWorkTaskDialog(
+            viewModel, activeIssue, viewModel.currentWorkProject(), viewModel.currentWorkVersion(), editing = false,
+        )
+        RedmineDetailDialog.EditIssue -> activeIssue?.let {
+            RedmineWorkTaskDialog(viewModel, it, it.projectId, state.selectedVersionId, editing = true)
         }
+        RedmineDetailDialog.WorkBoard -> RedmineWorkBoard(
+            viewModel, viewModel.currentWorkProject(), viewModel.currentWorkVersion(),
+        )
+        RedmineDetailDialog.TransferIssue -> activeIssue?.let { RedmineWorkTransferDialog(viewModel, it) }
+        RedmineDetailDialog.Movidesk -> RedmineWorkMovideskDialog(
+            viewModel, activeIssue, viewModel.currentWorkProject(), viewModel.currentWorkVersion(),
+        )
         RedmineDetailDialog.SprintPicker -> {
             RedmineSprintPickerDialog(
                 sprints = state.openSprints,
@@ -405,6 +415,7 @@ private fun RenderActiveRedmineDialog(
         RedmineDetailDialog.AiAnalyze -> activeIssue?.let { issue ->
             RedmineAiAnalyzeDialog(
                 issue = issue,
+                viewModel = viewModel,
                 onDismiss = viewModel::closeDialog,
                 onSendToChatGpt = { prompt ->
                     viewModel.closeDialog()

@@ -26,6 +26,7 @@ object CredentialKeys {
     val GOOGLE_REFRESH_TOKEN = stringPreferencesKey("google_refresh_token")
 
     val REDMINE_BASE_URL = stringPreferencesKey("redmine_base_url")
+    val DEMANDER_MCP_KEY = stringPreferencesKey("demander_mcp_key")
     val REDMINE_API_KEY = stringPreferencesKey("redmine_api_key")
 
     val OPENAI_ADMIN_API_KEY = stringPreferencesKey("openai_admin_api_key")

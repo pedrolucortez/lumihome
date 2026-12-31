@@ -167,6 +167,10 @@ private fun RedmineReferenceActions(issue: RedmineIssueDetail, viewModel: Redmin
     val context = androidx.compose.ui.platform.LocalContext.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IndustrialPillButton("Status", viewModel::openStatusDialog, large = true)
+        IndustrialPillButton("Editar e anexar", viewModel::openEditIssue, large = true)
+        IndustrialPillButton("Mover ou copiar", viewModel::openTransferIssue, large = true)
+        IndustrialPillButton("Movidesk", viewModel::openMovidesk, large = true)
+        IndustrialPillButton("Histórico de horas", viewModel::openTimeHistory, large = true)
         IndustrialPillButton("Comentar", viewModel::openCommentDialog, large = true)
         IndustrialPillButton("Atribuir", { viewModel.openReassignDialog(issue.projectId) }, large = true)
         if (mesa) {

@@ -14,6 +14,10 @@ import com.personalcontrol.center.domain.model.RedmineAttachment
 import com.personalcontrol.center.domain.model.RedmineIssueDetail
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
 import com.personalcontrol.center.integrations.redmine.RedmineVersionDto
+import com.personalcontrol.center.integrations.redmine.DemanderWorkMcp
+import com.personalcontrol.center.integrations.redmine.WorkMovideskTicket
+import com.personalcontrol.center.integrations.redmine.RedmineIssueQuery
+import com.personalcontrol.center.integrations.redmine.RedmineTaskInput
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,10 +62,15 @@ enum class RedmineTaskTab(val label: String) {
 sealed interface RedmineDetailDialog {
     data object Status : RedmineDetailDialog
     data object Time : RedmineDetailDialog
+    data object TimeHistory : RedmineDetailDialog
     data object Comment : RedmineDetailDialog
     data object DoneRatio : RedmineDetailDialog
     data object Reassign : RedmineDetailDialog
     data object CreateIssue : RedmineDetailDialog
+    data object EditIssue : RedmineDetailDialog
+    data object WorkBoard : RedmineDetailDialog
+    data object TransferIssue : RedmineDetailDialog
+    data object Movidesk : RedmineDetailDialog
     data object SprintPicker : RedmineDetailDialog
     data object AiAnalyze : RedmineDetailDialog
     data class Attachment(val attachment: RedmineAttachment) : RedmineDetailDialog
@@ -166,11 +175,12 @@ data class RedmineDetailUiState(
     val onlyMyIssues: Boolean = true,
     val activeTimer: ActiveRedmineTimer? = null,
     val pendingTimerStop: PendingTimerStop? = null,
+    val remoteIssue: RedmineIssueDetail? = null,
 ) {
     val filteredIssues: List<RedmineIssueDetail>
         get() = RedmineFilterHelper.apply(allIssues, filters)
     val selectedIssue: RedmineIssueDetail?
-        get() = allIssues.firstOrNull { it.id == selectedIssueId }
+        get() = allIssues.firstOrNull { it.id == selectedIssueId } ?: remoteIssue?.takeIf { it.id == selectedIssueId }
     fun countForTab(tab: RedmineTaskTab, nowMs: Long): Int =
         allIssues.count { RedmineFilterHelper.matchesTab(it, tab, if (tab == RedmineTaskTab.SPRINT) RedmineScope.ALL else RedmineScope.MINE, nowMs) }
     val statusOptions: List<String> get() = allIssues.map { it.statusName }.distinct().sorted()
@@ -185,10 +195,20 @@ class RedmineDetailViewModel @Inject constructor(
     private val syncEngine: IntegrationSyncEngine,
     private val preferencesDataStore: UserPreferencesDataStore,
     private val timerController: RedmineTimerController,
+    private val demanderMcp: DemanderWorkMcp,
 ) : ViewModel() {
 
     private val _dailyHours = MutableStateFlow(RedmineDailyHoursState())
     val dailyHours = _dailyHours.asStateFlow()
+
+    suspend fun fetchTimeHistory(from: java.time.LocalDate, to: java.time.LocalDate, issueId: Int?) =
+        repository.fetchTimeHistory(from, to, issueId)
+
+    suspend fun saveTimeHistory(entryId: Int?, input: com.personalcontrol.center.integrations.redmine.RedmineTimeInput) =
+        repository.saveTimeHistory(entryId, input).onSuccess {
+            refreshSelectedIssue(input.issueId)
+            loadDailyHours()
+        }
 
     fun loadDailyHours() {
         viewModelScope.launch {
@@ -209,6 +229,7 @@ class RedmineDetailViewModel @Inject constructor(
 
     private val _filters = MutableStateFlow(RedmineFilters())
     private val _selectedId = MutableStateFlow<Int?>(null)
+    private val _remoteIssue = MutableStateFlow<RedmineIssueDetail?>(null)
     private val _statuses = MutableStateFlow<List<Pair<Int, String>>>(emptyList())
     private val _activities = MutableStateFlow<List<RedmineTimeActivity>>(emptyList())
     private val _members = MutableStateFlow<List<Pair<Int, String>>>(emptyList())
@@ -249,15 +270,16 @@ class RedmineDetailViewModel @Inject constructor(
     val uiState: StateFlow<RedmineDetailUiState> = combine(
         repository.observeIssues(),
         _filters.asStateFlow(),
-        _selectedId.asStateFlow(),
+        combine(_selectedId, _remoteIssue) { id, detail -> id to detail },
         metaFlow,
         chromeFlow,
-    ) { issues, filters, selectedId, meta, chrome ->
+    ) { issues, filters, selection, meta, chrome ->
         val prefs = chrome.prefs
         RedmineDetailUiState(
             allIssues = issues,
             filters = filters,
-            selectedIssueId = selectedId,
+            selectedIssueId = selection.first,
+            remoteIssue = selection.second,
             availableStatuses = meta.statuses,
             timeActivities = meta.activities,
             projectMembers = meta.members,
@@ -321,22 +343,21 @@ class RedmineDetailViewModel @Inject constructor(
 
     fun selectIssue(id: Int) {
         _selectedId.value = id
+        _remoteIssue.value = null
         viewModelScope.launch(Dispatchers.IO) {
             repository.markIssueRead(id)
-            if (syncEngine.isConfigured(ServiceType.REDMINE)) {
-                repository.refreshIssueDetail(id)
-            }
+            refreshSelectedIssue(id)
         }
     }
 
-    fun openRelatedIssue(relatedId: Int) {
-        _selectedId.value = relatedId
-        viewModelScope.launch(Dispatchers.IO) {
-            if (syncEngine.isConfigured(ServiceType.REDMINE)) {
-                repository.refreshIssueDetail(relatedId)
-                    .onFailure { _feedback.value = "Não foi possível abrir #$relatedId" }
-            }
-        }
+    fun openRelatedIssue(relatedId: Int) = selectIssue(relatedId)
+
+    private suspend fun refreshSelectedIssue(id: Int) {
+        if (_selectedId.value != id) return
+        if (!syncEngine.isConfigured(ServiceType.REDMINE)) return
+        repository.refreshIssueDetail(id, cacheIfMissing = false)
+            .onSuccess { if (_selectedId.value == id) _remoteIssue.value = it }
+            .onFailure { if (_selectedId.value == id) _feedback.value = "Não foi possível atualizar #$id" }
     }
 
     fun setSearchQuery(query: String) {
@@ -440,6 +461,8 @@ class RedmineDetailViewModel @Inject constructor(
         }
     }
 
+    fun openTimeHistory() { _activeDialog.value = RedmineDetailDialog.TimeHistory }
+
     fun openTimeDialog() {
         _activeDialog.value = RedmineDetailDialog.Time
         loadTimeActivities()
@@ -469,6 +492,52 @@ class RedmineDetailViewModel @Inject constructor(
                 }
                 .onFailure { _feedback.value = it.message ?: "Erro ao vincular tarefas" }
         }
+    }
+
+    fun openEditIssue() { _activeDialog.value = RedmineDetailDialog.EditIssue }
+    fun openWorkBoard() { _activeDialog.value = RedmineDetailDialog.WorkBoard }
+    fun openTransferIssue() { _activeDialog.value = RedmineDetailDialog.TransferIssue }
+    fun openMovidesk() { _activeDialog.value = RedmineDetailDialog.Movidesk }
+
+    internal suspend fun mcpConfigured() = demanderMcp.isConfigured()
+    internal suspend fun saveMcpKey(key: String) = demanderMcp.saveKey(key)
+    internal suspend fun movideskTicket(id: Int) = demanderMcp.ticket(id)
+    internal suspend fun linkMovideskTicket(ticket: WorkMovideskTicket, issueId: Int) =
+        runCatching {
+            repository.workIssue(issueId).getOrThrow()
+            demanderMcp.linkTicket(ticket, issueId).getOrThrow()
+        }
+    internal suspend fun suggestWorkSprint() = demanderMcp.suggestedSprint()
+    internal suspend fun mcpIssueHistory(issueId: Int) = demanderMcp.issueHistory(issueId)
+
+    fun currentWorkProject() = repository.currentSprintProjectId()
+        ?: uiState.value.allIssues.firstOrNull { it.versionName == uiState.value.sprintName }?.projectId
+        ?: uiState.value.allIssues.firstOrNull()?.projectId
+
+    fun currentWorkVersion() = uiState.value.selectedVersionId ?: repository.currentSprintVersionId()
+
+    suspend fun listProjects() = repository.listProjects()
+    suspend fun workProjectMembers(projectId: Int) = repository.fetchProjectMembers(projectId)
+    suspend fun listPriorities() = repository.listPriorities()
+    suspend fun projectTrackers(projectId: Int) = repository.projectTrackers(projectId)
+    suspend fun projectVersions(projectId: Int) = repository.projectVersions(projectId)
+    suspend fun searchIssues(query: RedmineIssueQuery, offset: Int = 0) = repository.searchIssues(query, offset)
+    suspend fun countWorkIssues(query: RedmineIssueQuery) = repository.countWorkIssues(query)
+    suspend fun workIssue(issueId: Int) = repository.workIssue(issueId)
+    suspend fun updateWorkIssue(issueId: Int, subject: String, description: String) =
+        repository.updateWorkIssue(issueId, subject, description).onSuccess { refreshSelectedIssue(issueId) }
+    suspend fun createWorkIssue(input: RedmineTaskInput) = repository.createWorkIssue(input)
+    suspend fun attachWorkFile(issueId: Int, name: String, mimeType: String, bytes: ByteArray) =
+        repository.attachWorkFile(issueId, name, mimeType, bytes).onSuccess { refreshSelectedIssue(issueId) }
+    suspend fun transferWorkIssue(issueId: Int, versionId: Int, parentId: Int?, copy: Boolean) =
+        repository.transferWorkIssue(issueId, versionId, parentId, copy)
+    suspend fun listWorkStatuses() = repository.fetchStatuses()
+    suspend fun moveWorkStatus(issueId: Int, statusId: Int, statusName: String) =
+        repository.updateStatus(issueId, statusId, statusName, null)
+
+    fun openWorkIssue(issueId: Int) {
+        closeDialog()
+        openRelatedIssue(issueId)
     }
 
     fun openCreateIssueDialog() { _activeDialog.value = RedmineDetailDialog.CreateIssue }
@@ -503,6 +572,7 @@ class RedmineDetailViewModel @Inject constructor(
                 .onSuccess {
                     closeDialog()
                     _feedback.value = "Status atualizado para $statusName"
+                    refreshSelectedIssue(issueId)
                 }
                 .onFailure { _feedback.value = it.message ?: "Erro ao atualizar status" }
         }
@@ -514,6 +584,7 @@ class RedmineDetailViewModel @Inject constructor(
                 .onSuccess {
                     closeDialog()
                     _feedback.value = if (isPrivate) "Nota privada adicionada" else "Comentário publicado"
+                    refreshSelectedIssue(issueId)
                 }
                 .onFailure { _feedback.value = it.message ?: "Erro ao enviar comentário" }
         }
@@ -525,6 +596,7 @@ class RedmineDetailViewModel @Inject constructor(
                 .onSuccess {
                     closeDialog()
                     _feedback.value = "Progresso atualizado para $doneRatio%"
+                    refreshSelectedIssue(issueId)
                 }
                 .onFailure { _feedback.value = it.message ?: "Erro ao atualizar progresso" }
         }
@@ -536,28 +608,9 @@ class RedmineDetailViewModel @Inject constructor(
                 .onSuccess {
                     closeDialog()
                     _feedback.value = "Atribuída para ${assigneeName ?: "—"}"
+                    refreshSelectedIssue(issueId)
                 }
                 .onFailure { _feedback.value = it.message ?: "Erro ao reatribuir tarefa" }
-        }
-    }
-
-    fun submitCreateIssue(subject: String, description: String, asSubtask: Boolean) {
-        val current = uiState.value.selectedIssue ?: uiState.value.allIssues.firstOrNull()
-        val projectId = current?.projectId ?: 0
-        if (projectId <= 0) {
-            _feedback.value = "Sincronize uma sprint primeiro para identificar o projeto"
-            return
-        }
-        val parentId = if (asSubtask) current?.id else null
-        val versionId = uiState.value.selectedVersionId
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.createIssue(projectId, subject, description, versionId, parentId)
-                .onSuccess { newId ->
-                    closeDialog()
-                    _selectedId.value = newId
-                    _feedback.value = "Tarefa #$newId criada"
-                }
-                .onFailure { _feedback.value = it.message ?: "Erro ao criar tarefa" }
         }
     }
 
@@ -572,6 +625,7 @@ class RedmineDetailViewModel @Inject constructor(
                 .onSuccess {
                     closeDialog()
                     _feedback.value = "${hours}h registradas na tarefa #$issueId"
+                    refreshSelectedIssue(issueId)
                     kotlinx.coroutines.withContext(Dispatchers.Main) {
                         onSuccess()
                         loadDailyHours()

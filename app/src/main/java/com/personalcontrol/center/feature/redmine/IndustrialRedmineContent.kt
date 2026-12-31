@@ -137,6 +137,11 @@ fun IndustrialRedmineContent(
                     onClick = viewModel::openSprintPicker,
                 )
                 IndustrialPillButton(
+                    label = "Consultar",
+                    icon = Icons.Rounded.Search,
+                    onClick = viewModel::openWorkBoard,
+                )
+                IndustrialPillButton(
                     label = "Nova",
                     icon = Icons.Rounded.Add,
                     primary = true,

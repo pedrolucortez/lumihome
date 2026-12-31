@@ -10,6 +10,8 @@ import com.personalcontrol.center.domain.model.RedmineJournal
 import com.personalcontrol.center.domain.model.RedmineRelation
 import com.personalcontrol.center.domain.model.RedmineSubtask
 import com.personalcontrol.center.domain.model.RedmineTimeActivity
+import com.personalcontrol.center.integrations.redmine.RedmineIssueQuery
+import com.personalcontrol.center.integrations.redmine.RedmineTaskInput
 import com.personalcontrol.center.integrations.redmine.RedmineApiClient
 import com.personalcontrol.center.integrations.redmine.RedmineAttachmentPayload
 import com.personalcontrol.center.integrations.redmine.RedmineCustomFieldPayload
@@ -19,6 +21,8 @@ import com.personalcontrol.center.integrations.redmine.RedmineSubtaskPayload
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import com.personalcontrol.center.integrations.redmine.RedmineTimeInput
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,12 +46,20 @@ class RedmineRepository @Inject constructor(
 
     suspend fun fetchTodayTimeEntries() = apiClient.fetchTodayTimeEntries()
 
+    suspend fun fetchTimeHistory(from: LocalDate, to: LocalDate, issueId: Int?) =
+        apiClient.fetchTimeHistory(from, to, issueId)
+
+    suspend fun saveTimeHistory(entryId: Int?, input: RedmineTimeInput) =
+        apiClient.saveTimeHistory(entryId, input)
+
     suspend fun fetchClosedToday(): Result<List<RedmineClosedIssue>> = apiClient.fetchClosedToday()
 
     fun currentSprintVersionId(): Int? = apiClient.currentSprintVersionId()
 
-    suspend fun refreshIssueDetail(issueId: Int): Result<RedmineIssueDetail> =
-        apiClient.fetchIssueDetail(issueId).map { it.toDetail() }
+    fun currentSprintProjectId(): Int? = apiClient.currentSprintProjectId()
+
+    suspend fun refreshIssueDetail(issueId: Int, cacheIfMissing: Boolean = true): Result<RedmineIssueDetail> =
+        apiClient.fetchIssueDetail(issueId, cacheIfMissing).map { it.toDetail() }
 
     suspend fun fetchStatuses(): Result<List<Pair<Int, String>>> = apiClient.fetchStatuses()
 
@@ -76,6 +88,34 @@ class RedmineRepository @Inject constructor(
         fixedVersionId: Int?,
         parentIssueId: Int?,
     ): Result<Int> = apiClient.createIssue(projectId, subject, description, fixedVersionId, parentIssueId)
+
+    suspend fun listProjects() = apiClient.listProjects()
+    suspend fun listPriorities() = apiClient.listPriorities()
+    suspend fun projectTrackers(projectId: Int) = apiClient.projectTrackers(projectId)
+    suspend fun projectVersions(projectId: Int) = apiClient.projectVersions(projectId)
+    suspend fun searchIssues(query: RedmineIssueQuery, offset: Int) = apiClient.searchIssues(query, offset)
+    suspend fun countWorkIssues(query: RedmineIssueQuery) =
+        apiClient.searchIssues(query, offset = 0, limit = 1).map { it.totalCount }
+    suspend fun workIssue(issueId: Int) = apiClient.workIssue(issueId)
+    suspend fun updateWorkIssue(issueId: Int, subject: String, description: String) =
+        apiClient.updateWorkIssue(issueId, subject, description)
+    suspend fun createWorkIssue(input: RedmineTaskInput): Result<Int> = runCatching {
+        val parent = input.parentId?.let { apiClient.workIssue(it).getOrThrow() }
+        if (parent != null) {
+            require(parent.project.id == input.projectId) { "O agrupador precisa pertencer ao projeto selecionado." }
+            if (input.versionId != null) {
+                require(parent.fixedVersion?.id == input.versionId) { "O agrupador precisa pertencer à sprint selecionada." }
+            }
+        }
+        apiClient.createIssue(
+            input.projectId, input.subject, input.description, input.versionId ?: parent?.fixedVersion?.id, input.parentId,
+            input.trackerId, input.priorityId, input.estimatedHours, cacheIfMissing = false,
+        ).getOrThrow()
+    }
+    suspend fun attachWorkFile(issueId: Int, name: String, mimeType: String, bytes: ByteArray) =
+        apiClient.attachWorkFile(issueId, name, mimeType, bytes)
+    suspend fun transferWorkIssue(issueId: Int, versionId: Int, parentId: Int?, copy: Boolean) =
+        apiClient.transferWorkIssue(issueId, versionId, parentId, copy)
 
     suspend fun linkIssues(issueId: Int, relatedId: Int): Result<Unit> =
         apiClient.linkIssues(issueId, relatedId)

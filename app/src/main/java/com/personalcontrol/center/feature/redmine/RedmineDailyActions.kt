@@ -199,6 +199,10 @@ fun RedmineDailyHoursScreen(
                             RedmineReferencePanel {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 HoursSectionTitle("Registros do dia", colors)
+                                TextButton(onClick = {
+                                    onDismiss()
+                                    viewModel.openTimeHistory()
+                                }) { Text("Histórico de horas", color = colors.accent) }
                                 Spacer(Modifier.weight(1f))
                                 Text("${daily.entries.size} apontamentos", style = hoursBodyStyle(), color = colors.muted)
                             }

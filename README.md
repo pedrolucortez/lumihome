@@ -42,6 +42,13 @@ Em **Câmeras**, configure cada uma das duas câmeras com IP ou nome de rede (h�
 
 Prefira HTTPS para conexões remotas. Tokens de conexão protegidos pelo armazenamento seguro do app usam o Android Keystore.
 
+### Redmine no painel Trabalho
+
+- **Consultar** pesquisa tarefas no servidor, inclusive fechadas, e abre o Kanban por status. Use **Subtarefas** para explorar agrupamentos.
+- **Histórico de horas** consulta e corrige apontamentos pessoais por período ou tarefa. No Redmine Demander, é possível registrar início e fim.
+- No detalhe, **Editar e anexar** altera o título e a contextualização ou envia um arquivo. **Mover ou copiar** permite escolher a sprint e o agrupador de destino.
+- Em **Consultar → Movidesk**, salve sua chave individual do MCP técnico da Demander. A mesma chave habilita a consulta de histórico em **IA**. Para vincular um ticket, consulte-o e confirme o ID da tarefa Redmine.
+
 ## Desenvolvimento
 
 O painel Trabalho oferece os temas Industrial OLED, StandBy Clássico e **Mesa**.
