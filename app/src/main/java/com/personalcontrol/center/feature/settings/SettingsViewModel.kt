@@ -239,6 +239,9 @@ class SettingsViewModel @Inject constructor(
     fun setUiScale(scale: UiScale) = viewModelScope.launch { preferencesDataStore.setUiScale(scale) }
     fun setBrightnessMode(mode: BrightnessMode) = viewModelScope.launch { preferencesDataStore.setBrightnessMode(mode) }
     fun setManualBrightness(value: Float) = viewModelScope.launch { preferencesDataStore.setManualBrightness(value) }
+    fun setNightBrightness(value: Float) = viewModelScope.launch { preferencesDataStore.setNightBrightness(value) }
+    fun setNightStartHour(hour: Int) = viewModelScope.launch { preferencesDataStore.setNightStartHour(hour) }
+    fun setNightEndHour(hour: Int) = viewModelScope.launch { preferencesDataStore.setNightEndHour(hour) }
     fun setAllowMobileDataSync(enabled: Boolean) = viewModelScope.launch {
         preferencesDataStore.setAllowMobileDataSync(enabled)
         SyncWorkScheduler.scheduleAll(appContext, enabled, uiState.value.preferences.ecoModeEnabled)

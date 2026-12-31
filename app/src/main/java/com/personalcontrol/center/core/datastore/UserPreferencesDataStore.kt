@@ -96,6 +96,8 @@ class UserPreferencesDataStore @Inject constructor(
             manualBrightness = prefs[Keys.MANUAL_BRIGHTNESS] ?: 0.72f,
             nightBrightness = prefs[Keys.NIGHT_BRIGHTNESS] ?: 0.18f,
             autoNightDimEnabled = prefs[Keys.AUTO_NIGHT_DIM] ?: false,
+            nightStartHour = (prefs[Keys.NIGHT_START_HOUR] ?: 22).coerceIn(0, 23),
+            nightEndHour = (prefs[Keys.NIGHT_END_HOUR] ?: 7).coerceIn(0, 23),
             oledBurnInProtection = prefs[Keys.OLED_PROTECTION] ?: true,
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             lockLandscapeInStandBy = prefs[Keys.LOCK_LANDSCAPE] ?: true,
@@ -222,6 +224,18 @@ class UserPreferencesDataStore @Inject constructor(
     suspend fun setManualBrightnessWithMode(value: Float) = context.userPrefsDataStore.edit {
         it[Keys.BRIGHTNESS_MODE] = BrightnessMode.MANUAL.name
         it[Keys.MANUAL_BRIGHTNESS] = value.coerceIn(0.05f, 1.0f)
+    }
+
+    suspend fun setNightBrightness(value: Float) = context.userPrefsDataStore.edit {
+        it[Keys.NIGHT_BRIGHTNESS] = value.coerceIn(0.03f, 1.0f)
+    }
+
+    suspend fun setNightStartHour(hour: Int) = context.userPrefsDataStore.edit {
+        it[Keys.NIGHT_START_HOUR] = hour.coerceIn(0, 23)
+    }
+
+    suspend fun setNightEndHour(hour: Int) = context.userPrefsDataStore.edit {
+        it[Keys.NIGHT_END_HOUR] = hour.coerceIn(0, 23)
     }
 
     suspend fun setOledProtection(enabled: Boolean) = context.userPrefsDataStore.edit {
@@ -429,6 +443,8 @@ class UserPreferencesDataStore @Inject constructor(
         val MANUAL_BRIGHTNESS = floatPreferencesKey("manual_brightness")
         val NIGHT_BRIGHTNESS = floatPreferencesKey("night_brightness")
         val AUTO_NIGHT_DIM = booleanPreferencesKey("auto_night_dim_enabled")
+        val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
+        val NIGHT_END_HOUR = intPreferencesKey("night_end_hour")
         val OLED_PROTECTION = booleanPreferencesKey("oled_burn_in_protection")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val LOCK_LANDSCAPE = booleanPreferencesKey("lock_landscape_in_standby")

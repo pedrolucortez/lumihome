@@ -233,33 +233,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val restLastTouch = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-            val restDimStage = remember { mutableIntStateOf(0) }
             val restBrightnessOverride = remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
-            LaunchedEffect(isIdleLocked, prefs.oledBurnInProtection) {
-                restDimStage.intValue = 0
-                if (!isIdleLocked) restBrightnessOverride.value = null
-                if (!isIdleLocked || !prefs.oledBurnInProtection) return@LaunchedEffect
-                restLastTouch.longValue = SystemClock.elapsedRealtime()
-                while (true) {
-                    delay(15_000L)
-                    val inactiveMs = SystemClock.elapsedRealtime() - restLastTouch.longValue
-                    restDimStage.intValue = when {
-                        inactiveMs >= 600_000L -> 3
-                        inactiveMs >= 300_000L -> 2
-                        inactiveMs >= 120_000L -> 1
-                        else -> 0
-                    }
+            LaunchedEffect(isIdleLocked) {
+                if (!isIdleLocked) {
+                    restBrightnessOverride.value = null
+                } else {
+                    restLastTouch.longValue = SystemClock.elapsedRealtime()
                 }
             }
-            val restBrightness = restBrightnessOverride.value
-                ?: if (prefs.autoNightDimEnabled) prefs.nightBrightness
-                else when (if (prefs.oledBurnInProtection) restDimStage.intValue else 0) {
-                    1 -> 0.12f
-                    2 -> 0.06f
-                    3 -> 0.03f
-                    else -> 0.35f
-                }
             val currentHour = remember { mutableIntStateOf(LocalTime.now().hour) }
+            val isNightNow = DevicePowerController.isWithinNightSchedule(
+                currentHour.intValue,
+                prefs.nightStartHour,
+                prefs.nightEndHour,
+            )
+            val scheduledRestBrightness = if (prefs.autoNightDimEnabled && isNightNow) {
+                prefs.nightBrightness
+            } else {
+                prefs.manualBrightness
+            }
+            val restBrightness = restBrightnessOverride.value ?: scheduledRestBrightness
 
             LaunchedEffect(prefs.idleTimeout) {
                 while (true) {
@@ -294,6 +287,8 @@ class MainActivity : ComponentActivity() {
                 prefs.manualBrightness,
                 prefs.nightBrightness,
                 prefs.autoNightDimEnabled,
+                prefs.nightStartHour,
+                prefs.nightEndHour,
                 isIdleLocked,
                 restBrightness,
                 hasManualRestBrightness,
@@ -439,7 +434,6 @@ class MainActivity : ComponentActivity() {
                         protectOled = prefs.oledBurnInProtection,
                         onInteraction = {
                             restLastTouch.longValue = SystemClock.elapsedRealtime()
-                            restDimStage.intValue = 0
                         },
                         isCharging = isCharging,
                         batteryPct = batteryPct,
@@ -499,7 +493,7 @@ class MainActivity : ComponentActivity() {
                             navController.navigate(AppDestination.LumiModule("muse")) { launchSingleTop = true }
                         },
                         quickDevices = quickDevices,
-                        brightness = restBrightnessOverride.value ?: prefs.manualBrightness,
+                        brightness = restBrightnessOverride.value ?: scheduledRestBrightness,
                         nightModeEnabled = prefs.autoNightDimEnabled,
                         onSelectBackground = { bg ->
                             lifecycleScope.launch { preferencesDataStore.setRestBackground(bg) }
@@ -518,19 +512,21 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onBrightnessPreview = { value ->
-                            val clamped = value.coerceIn(0.05f, 1f)
+                            val clamped = value.coerceIn(0.03f, 1f)
                             restBrightnessOverride.value = clamped
                             restLastTouch.longValue = SystemClock.elapsedRealtime()
-                            restDimStage.intValue = 0
                             DevicePowerController.applyWindowBrightness(this@MainActivity, clamped)
                         },
                         onBrightnessCommit = { value ->
-                            val clamped = value.coerceIn(0.05f, 1f)
+                            val clamped = value.coerceIn(0.03f, 1f)
                             restBrightnessOverride.value = clamped
                             restLastTouch.longValue = SystemClock.elapsedRealtime()
-                            restDimStage.intValue = 0
                             lifecycleScope.launch {
-                                preferencesDataStore.setManualBrightnessWithMode(clamped)
+                                if (prefs.autoNightDimEnabled && isNightNow) {
+                                    preferencesDataStore.setNightBrightness(clamped)
+                                } else {
+                                    preferencesDataStore.setManualBrightnessWithMode(clamped)
+                                }
                             }
                         },
                         onNightModeToggle = { enabled ->

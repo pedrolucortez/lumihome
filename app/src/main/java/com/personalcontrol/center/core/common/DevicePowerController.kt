@@ -33,21 +33,24 @@ object DevicePowerController {
         preferences: UserPreferences,
         isIdleLocked: Boolean,
         currentHour: Int,
-        idleBrightness: Float,
+        idleBrightness: Float = preferences.manualBrightness,
         hasManualIdleOverride: Boolean = false,
     ): Float {
-        val nightScheduleActive = preferences.autoNightDimEnabled &&
-            isWithinNightSchedule(currentHour, preferences.nightStartHour, preferences.nightEndHour)
-        return when {
-            isIdleLocked -> if (hasManualIdleOverride) {
-                idleBrightness.coerceIn(0.05f, 1.0f)
+        if (isIdleLocked && hasManualIdleOverride) {
+            return idleBrightness.coerceIn(0.03f, 1.0f)
+        }
+        val isNight = isWithinNightSchedule(currentHour, preferences.nightStartHour, preferences.nightEndHour)
+        if (preferences.autoNightDimEnabled) {
+            return if (isNight) {
+                preferences.nightBrightness.coerceIn(0.03f, 1.0f)
             } else {
-                idleBrightness.coerceIn(0.03f, 0.35f)
+                preferences.manualBrightness.coerceIn(0.05f, 1.0f)
             }
-            nightScheduleActive -> preferences.nightBrightness.coerceIn(0.03f, 0.5f)
-            preferences.brightnessMode == BrightnessMode.AUTO -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            preferences.brightnessMode == BrightnessMode.MANUAL -> preferences.manualBrightness.coerceIn(0.05f, 1.0f)
-            else -> preferences.nightBrightness.coerceIn(0.03f, 0.5f)
+        }
+        return when (preferences.brightnessMode) {
+            BrightnessMode.AUTO -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            BrightnessMode.MANUAL -> preferences.manualBrightness.coerceIn(0.05f, 1.0f)
+            BrightnessMode.NIGHT_DIM -> preferences.nightBrightness.coerceIn(0.03f, 1.0f)
         }
     }
 

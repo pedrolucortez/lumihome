@@ -85,7 +85,7 @@ enum class RestAnalogClockColor(
     MENTA("Menta", 0xFFA7F3D0, 0xFF063222, 0xFF063222, 0xFF063222),
     VERDE_AMAZONIA("Verde Amazônia", 0xFF15803D, 0xFF051C0E, 0xFFFFFFFF, 0xFFFFFFFF),
     GRAFITE("Grafite", 0xFF262B33, 0xFF94A3B8, 0xFFFFFFFF, 0xFFF8FAFC),
-    PRETO("Preto", 0xFF000000, 0xFF253042, 0xFFFFFFFF, 0xFFF4F6F7),
+    PRETO("Preto", 0xFF000000, 0xFFFFFFFF, 0xFFEADBC8, 0xFFFFFFFF),
 }
 
 enum class RestClockFont(val label: String, val styleTag: String) {

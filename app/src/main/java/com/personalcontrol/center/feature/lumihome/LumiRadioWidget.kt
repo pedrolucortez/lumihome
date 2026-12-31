@@ -80,6 +80,12 @@ internal fun BrazilRadioWidget(
     val state by vm.brazilRadio.collectAsStateWithLifecycle()
     var showBrowser by remember { mutableStateOf(false) }
     var showVolumeMenu by remember { mutableStateOf(false) }
+    var volumeInteractionNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(showVolumeMenu, volumeInteractionNonce) {
+        if (!showVolumeMenu) return@LaunchedEffect
+        kotlinx.coroutines.delay(10_000L)
+        showVolumeMenu = false
+    }
 
     LaunchedEffect(Unit) {
         vm.ensureBrazilRadioLoaded()
@@ -323,7 +329,10 @@ internal fun BrazilRadioWidget(
                         .clip(CircleShape)
                         .background(if (showVolumeMenu) style.accent.copy(alpha = 0.28f) else style.ink.copy(alpha = 0.10f))
                         .border(0.75.dp, if (showVolumeMenu) style.accent else Color.Transparent, CircleShape)
-                        .clickable { showVolumeMenu = true },
+                        .clickable {
+                            showVolumeMenu = true
+                            volumeInteractionNonce++
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(volIcon, "Volume da rádio", Modifier.size(17.dp), tint = style.ink)
@@ -363,7 +372,11 @@ internal fun BrazilRadioWidget(
                         }
                         Slider(
                             value = state.volume,
-                            onValueChange = { vm.setBrazilRadioVolume(it) },
+                            onValueChange = {
+                                vm.setBrazilRadioVolume(it)
+                                volumeInteractionNonce++
+                            },
+                            onValueChangeFinished = { volumeInteractionNonce++ },
                             valueRange = 0.05f..1f,
                             colors = SliderDefaults.colors(
                                 thumbColor = Color(0xFF80CBC4),

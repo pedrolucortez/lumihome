@@ -207,39 +207,110 @@ private fun ScreenSettings(settings: SettingsViewModel = hiltViewModel()) {
     val prefs = rememberPreferences(settings)
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
-    var localBrightness by remember { mutableFloatStateOf(prefs.manualBrightness.coerceIn(0.05f, 1f)) }
-    var draggingBrightness by remember { mutableStateOf(false) }
-    LaunchedEffect(prefs.manualBrightness, draggingBrightness) {
-        if (!draggingBrightness) {
-            localBrightness = prefs.manualBrightness.coerceIn(0.05f, 1f)
+    var localDayBrightness by remember { mutableFloatStateOf(prefs.manualBrightness.coerceIn(0.05f, 1f)) }
+    var draggingDay by remember { mutableStateOf(false) }
+    var localNightBrightness by remember { mutableFloatStateOf(prefs.nightBrightness.coerceIn(0.03f, 1f)) }
+    var draggingNight by remember { mutableStateOf(false) }
+    LaunchedEffect(prefs.manualBrightness, draggingDay) {
+        if (!draggingDay) {
+            localDayBrightness = prefs.manualBrightness.coerceIn(0.05f, 1f)
         }
     }
+    LaunchedEffect(prefs.nightBrightness, draggingNight) {
+        if (!draggingNight) {
+            localNightBrightness = prefs.nightBrightness.coerceIn(0.03f, 1f)
+        }
+    }
+    val dayStartLabel = prefs.nightEndHour.toString().padStart(2, '0')
+    val nightStartLabel = prefs.nightStartHour.toString().padStart(2, '0')
+
     LauncherSettingsPanel()
     LumiPanel {
         LumiLabel("Brilho", 16, bold = true)
         LumiLabel("Vale só para o aplicativo, sem mudar o brilho do aparelho.", 12, LumiMuted)
         ChoiceRow(BrightnessMode.entries, prefs.brightnessMode, { it.label }) { settings.setBrightnessMode(it) }
-        if (prefs.brightnessMode == BrightnessMode.MANUAL) {
-            Slider(
-                value = localBrightness,
-                onValueChange = {
-                    draggingBrightness = true
-                    localBrightness = it
-                    activity?.let { act -> DevicePowerController.applyWindowBrightness(act, it) }
-                },
-                onValueChangeFinished = {
-                    draggingBrightness = false
-                    settings.setManualBrightness(localBrightness)
-                },
-                valueRange = .05f..1f,
-                colors = SliderDefaults.colors(
-                    thumbColor = LumiPrimary,
-                    activeTrackColor = LumiPrimary,
-                    inactiveTrackColor = LumiBorder,
-                ),
-            )
+
+        SwitchRow(
+            "Brilho automático por horário (Dia / Noite)",
+            "Dia das ${dayStartLabel}h às ${nightStartLabel}h · Noite das ${nightStartLabel}h às ${dayStartLabel}h.",
+            prefs.autoNightDimEnabled,
+        ) { settings.setAutoNightDim(it) }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            LumiLabel("Brilho padrão — Dia", 14, bold = true)
+            LumiLabel("${(localDayBrightness * 100f).toInt()}%", 13, LumiPrimary, bold = true)
         }
-        SwitchRow("Escurecer à noite", "Reduz o brilho das 22h às 7h.", prefs.autoNightDimEnabled) { settings.setAutoNightDim(it) }
+        Slider(
+            value = localDayBrightness,
+            onValueChange = {
+                draggingDay = true
+                localDayBrightness = it
+                activity?.let { act -> DevicePowerController.applyWindowBrightness(act, it) }
+            },
+            onValueChangeFinished = {
+                draggingDay = false
+                settings.setManualBrightness(localDayBrightness)
+            },
+            valueRange = .05f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = LumiPrimary,
+                activeTrackColor = LumiPrimary,
+                inactiveTrackColor = LumiBorder,
+            ),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            LumiLabel("Brilho padrão — Noite", 14, bold = true)
+            LumiLabel("${(localNightBrightness * 100f).toInt()}%", 13, LumiPrimary, bold = true)
+        }
+        Slider(
+            value = localNightBrightness,
+            onValueChange = {
+                draggingNight = true
+                localNightBrightness = it
+                activity?.let { act -> DevicePowerController.applyWindowBrightness(act, it) }
+            },
+            onValueChangeFinished = {
+                draggingNight = false
+                settings.setNightBrightness(localNightBrightness)
+                activity?.let { act ->
+                    val restored = DevicePowerController.resolveTargetBrightness(
+                        preferences = prefs.copy(nightBrightness = localNightBrightness),
+                        isIdleLocked = false,
+                        currentHour = java.time.LocalTime.now().hour,
+                    )
+                    DevicePowerController.applyWindowBrightness(act, restored)
+                }
+            },
+            valueRange = .03f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = LumiPrimary,
+                activeTrackColor = LumiPrimary,
+                inactiveTrackColor = LumiBorder,
+            ),
+        )
+
+        LumiLabel("Horário do Dia (início)", 14, bold = true)
+        HourSchedulePicker(
+            hour = prefs.nightEndHour,
+            presets = listOf(6, 7, 8, 9),
+            onChange = { settings.setNightEndHour(it) },
+        )
+
+        LumiLabel("Horário da Noite (início)", 14, bold = true)
+        HourSchedulePicker(
+            hour = prefs.nightStartHour,
+            presets = listOf(19, 20, 21, 22, 23),
+            onChange = { settings.setNightStartHour(it) },
+        )
     }
     LumiPanel {
         LumiLabel("Energia e movimento", 16, bold = true)
@@ -249,6 +320,27 @@ private fun ScreenSettings(settings: SettingsViewModel = hiltViewModel()) {
         SwitchRow("Proteger tela OLED", "Ajuda a evitar marcas permanentes na tela.",
             prefs.oledBurnInProtection) { settings.setOledProtection(it) }
         SwitchRow("Animações suaves", "Transições entre telas e controles.", prefs.animationsEnabled) { settings.setAnimationsEnabled(it) }
+    }
+}
+
+@Composable
+private fun HourSchedulePicker(
+    hour: Int,
+    presets: List<Int>,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LumiChip("−", false) { onChange((hour + 23) % 24) }
+        LumiLabel("${hour.toString().padStart(2, '0')}:00", 14, LumiText, bold = true)
+        LumiChip("+", false) { onChange((hour + 1) % 24) }
+        Spacer(Modifier.width(4.dp))
+        presets.forEach { preset ->
+            LumiChip("${preset.toString().padStart(2, '0')}h", hour == preset) { onChange(preset) }
+        }
     }
 }
 

@@ -483,7 +483,20 @@ fun IdleStandbyOverlay(
                         val isLightClockBg = clockBgColor.luminance() > 0.45f
                         val digitalInk = Color(analogClockColor.digitalInkArgb)
                         val digitalMuted = digitalInk.copy(alpha = 0.72f)
-                        val colonColor = digitalInk.copy(alpha = 0.42f)
+                        var colonVisible by remember { mutableStateOf(true) }
+                        LaunchedEffect(Unit) {
+                            while (true) {
+                                val nowMs = System.currentTimeMillis()
+                                colonVisible = ((nowMs / 1_000L) % 2L) == 0L
+                                delay((1_000L - nowMs % 1_000L).coerceAtLeast(100L))
+                            }
+                        }
+                        val colonAlpha by animateFloatAsState(
+                            targetValue = if (colonVisible) 0.90f else 0.0f,
+                            animationSpec = tween(durationMillis = 120),
+                            label = "digitalClockColonBlink",
+                        )
+                        val colonColor = digitalInk.copy(alpha = colonAlpha)
                         val weatherIconTint = if (isLightClockBg) Color(0xFFB45309) else RestAmber
                         val selectedFontFamily = clockFont.toFontFamily()
                         val selectedWeight = FontWeight(clockWeight.weightValue)
@@ -2005,7 +2018,7 @@ private fun RestMusicDiscreteVolumeControl(
 
     LaunchedEffect(expanded, interactionNonce) {
         if (!expanded) return@LaunchedEffect
-        delay(4_500L)
+        delay(10_000L)
         expanded = false
     }
 

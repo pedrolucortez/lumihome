@@ -52,6 +52,15 @@ class RestClockPreferencesTest {
     }
 
     @Test
+    fun blackClockUsesWhiteNumeralsAndBeigeHands() {
+        val black = RestAnalogClockColor.PRETO
+        assertEquals(0xFF000000, black.bgArgb)
+        assertEquals(0xFFFFFFFF, black.numeralArgb)
+        assertEquals(0xFFEADBC8, black.handArgb)
+        assertEquals(0xFFFFFFFF, black.digitalInkArgb)
+    }
+
+    @Test
     fun userPreferencesDefaultsMatchExpectedClockSettings() {
         val prefs = UserPreferences()
         assertEquals(RestClockFont.FREDOKA, prefs.restClockFont)

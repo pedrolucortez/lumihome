@@ -28,12 +28,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -54,6 +59,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.personalcontrol.center.core.common.InstalledAppInfo
 import com.personalcontrol.center.core.common.InstalledAppsHelper
 import com.personalcontrol.center.core.common.rememberAppIcon
+import com.personalcontrol.center.core.common.rememberMediaVolumeController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1530,6 +1536,7 @@ internal fun LumiMainHeader(
         ) {
             HeaderRadioPauseChip(vm = vm)
             onMuse?.let { MuseAction(onClick = it) }
+            HeaderVolumeAction()
             RestModeLockAction(onClick = { vm.enterRestMode() })
             trailingPrefix?.invoke()
             Row(
@@ -1632,6 +1639,116 @@ internal fun BackAction(modifier: Modifier = Modifier, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", Modifier.size(18.dp), tint = LumiText)
         LumiLabel("Voltar", 13, LumiText, true)
+    }
+}
+
+@Composable
+private fun HeaderVolumeAction() {
+    val volumeController = rememberMediaVolumeController()
+    var expanded by remember { mutableStateOf(false) }
+    var interactionNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(expanded, interactionNonce) {
+        if (!expanded) return@LaunchedEffect
+        kotlinx.coroutines.delay(10_000L)
+        expanded = false
+    }
+    val isMuted = volumeController.isMuted
+    val volumeIcon = when {
+        isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+        volumeController.volume / volumeController.maxVolume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
+    }
+    Box {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (expanded) LumiText.copy(alpha = 0.20f) else LumiSurface)
+                .border(1.dp, if (expanded) LumiText.copy(alpha = 0.50f) else edge, CircleShape)
+                .clickable {
+                    expanded = !expanded
+                    interactionNonce++
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = volumeIcon,
+                contentDescription = "Volume",
+                modifier = Modifier.size(18.dp),
+                tint = LumiText,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            offset = DpOffset(0.dp, 8.dp),
+            shape = RoundedCornerShape(18.dp),
+            containerColor = Color(0xFF101918).copy(alpha = 0.88f),
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .width(236.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = volumeIcon,
+                        contentDescription = if (isMuted) "Ativar som" else "Silenciar",
+                        tint = if (isMuted) Color.White.copy(alpha = 0.65f) else Color(0xFFF4F6F7),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                volumeController.toggleMute()
+                                interactionNonce++
+                            },
+                    )
+                    Text(
+                        text = "Volume",
+                        color = Color(0xFFF4F6F7),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${volumeController.percent}%",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.End,
+                    )
+                }
+                Slider(
+                    value = volumeController.volume,
+                    onValueChange = {
+                        volumeController.onVolumeDrag(it)
+                        interactionNonce++
+                    },
+                    onValueChangeFinished = {
+                        volumeController.onVolumeDragFinished()
+                        interactionNonce++
+                    },
+                    valueRange = 0f..volumeController.maxVolume.toFloat(),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFF4F6F7),
+                        activeTrackColor = Color(0xFFF4F6F7).copy(alpha = 0.90f),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(30.dp),
+                )
+            }
+        }
     }
 }
 

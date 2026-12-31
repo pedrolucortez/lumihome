@@ -60,16 +60,56 @@ class DevicePowerControllerTest {
     }
 
     @Test
-    fun resolveTargetBrightness_idleAutomaticCapsAt35Percent() {
-        val prefs = UserPreferences(brightnessMode = BrightnessMode.MANUAL, manualBrightness = 0.9f)
-        val result = DevicePowerController.resolveTargetBrightness(
-            preferences = prefs,
-            isIdleLocked = true,
-            currentHour = 14,
-            idleBrightness = 0.8f,
-            hasManualIdleOverride = false,
+    fun resolveTargetBrightness_idleRespectsConfiguredDayBrightnessWithoutCap() {
+        val manualPrefs = UserPreferences(
+            brightnessMode = BrightnessMode.MANUAL,
+            manualBrightness = 0.9f,
+            autoNightDimEnabled = false,
         )
-        assertEquals(0.35f, result, 0.0001f)
+        assertEquals(
+            0.9f,
+            DevicePowerController.resolveTargetBrightness(
+                preferences = manualPrefs,
+                isIdleLocked = true,
+                currentHour = 14,
+                idleBrightness = 0.8f,
+                hasManualIdleOverride = false,
+            ),
+            0.0001f,
+        )
+
+        val autoPrefs = UserPreferences(
+            brightnessMode = BrightnessMode.AUTO,
+            autoNightDimEnabled = false,
+        )
+        assertEquals(
+            -1f,
+            DevicePowerController.resolveTargetBrightness(
+                preferences = autoPrefs,
+                isIdleLocked = true,
+                currentHour = 14,
+                hasManualIdleOverride = false,
+            ),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun resolveTargetBrightness_customDayNightScheduleAppliesInBothModes() {
+        val prefs = UserPreferences(
+            brightnessMode = BrightnessMode.AUTO,
+            manualBrightness = 0.85f,
+            nightBrightness = 0.22f,
+            autoNightDimEnabled = true,
+            nightStartHour = 20,
+            nightEndHour = 6,
+        )
+        // Daytime in panel and rest mode
+        assertEquals(0.85f, DevicePowerController.resolveTargetBrightness(prefs, isIdleLocked = false, currentHour = 10), 0.0001f)
+        assertEquals(0.85f, DevicePowerController.resolveTargetBrightness(prefs, isIdleLocked = true, currentHour = 10), 0.0001f)
+        // Nighttime in panel and rest mode
+        assertEquals(0.22f, DevicePowerController.resolveTargetBrightness(prefs, isIdleLocked = false, currentHour = 21), 0.0001f)
+        assertEquals(0.22f, DevicePowerController.resolveTargetBrightness(prefs, isIdleLocked = true, currentHour = 2), 0.0001f)
     }
 
     @Test

@@ -37,8 +37,8 @@ android {
         applicationId = "com.personalcontrol.center"
         minSdk = 31
         targetSdk = 36
-        versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 9
-        versionName = (project.findProperty("appVersionName") as? String) ?: "1.0.9"
+        versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 10
+        versionName = (project.findProperty("appVersionName") as? String) ?: "1.0.10"
 
         buildConfigField("String", "OTA_S3_ENDPOINT", "\"${escapeBuildConfig(dotEnv["S3_ENDPOINT"].orEmpty())}\"")
         buildConfigField("String", "OTA_S3_REGION", "\"${escapeBuildConfig(dotEnv["S3_REGION"].orEmpty().ifBlank { "us-east-1" })}\"")

@@ -77,6 +77,12 @@ internal fun LumiMusicScreen(
         hasNotificationAccess = vm.hasMediaNotificationAccess()
     }
     var volumeMenu by remember { mutableStateOf(false) }
+    var volumeInteractionNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(volumeMenu, volumeInteractionNonce) {
+        if (!volumeMenu) return@LaunchedEffect
+        kotlinx.coroutines.delay(10_000L)
+        volumeMenu = false
+    }
     val volumeController = rememberMediaVolumeController()
 
     val playingOverride = player?.let { it.state == "playing" }
@@ -151,7 +157,10 @@ internal fun LumiMusicScreen(
                                 .clip(CircleShape)
                                 .background(LumiSurface)
                                 .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                                .clickable { volumeMenu = true },
+                                .clickable {
+                                    volumeMenu = true
+                                    volumeInteractionNonce++
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.VolumeUp, "Volume do aparelho", Modifier.size(18.dp), tint = Color.White)
@@ -177,8 +186,14 @@ internal fun LumiMusicScreen(
                                 }
                                 Slider(
                                     value = volumeController.volume,
-                                    onValueChange = volumeController::onVolumeDrag,
-                                    onValueChangeFinished = volumeController::onVolumeDragFinished,
+                                    onValueChange = {
+                                        volumeController.onVolumeDrag(it)
+                                        volumeInteractionNonce++
+                                    },
+                                    onValueChangeFinished = {
+                                        volumeController.onVolumeDragFinished()
+                                        volumeInteractionNonce++
+                                    },
                                     valueRange = 0f..volumeController.maxVolume.toFloat(),
                                 )
                             }
