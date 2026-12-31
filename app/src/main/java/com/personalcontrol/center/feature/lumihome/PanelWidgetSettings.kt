@@ -205,6 +205,7 @@ internal fun PanelWidgetSlot(
         "muse_space" -> MuseSpaceWidget(vm, modifier) { onOpenModule("muse") }
         "custom_static" -> SimulatedDeviceSlot(widget, tileUid, modifier)
         "entity" -> EntityOrFallbackSlot(widget, entities, vm, modifier, openSettings)
+        DEVICE_GROUP -> DeviceGroupSlot(widget, entities, vm, modifier)
         "routine" -> RoutineOrFallbackSlot(widget, vm, modifier, openSettings)
         else -> EmptyWidgetSlot(widget == null, modifier, openSettings)
     }

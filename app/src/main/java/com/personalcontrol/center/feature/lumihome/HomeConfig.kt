@@ -58,6 +58,9 @@ data class PanelWidget(
     val icon: String = "automatico",
     val displayName: String? = null,
     val layout: String? = null, // null = auto, "grid" = 2x2, "row" = 1 linha
+    /** Só em "device_group": cada entidade e a ação "on", "off" ou "run" usada antes de bloquear a tela. */
+    val links: Map<String, String> = emptyMap(),
+    val lockScreen: Boolean = false,
 )
 
 internal fun automaticPanelWidgets(entities: List<HomeEntity>, config: HomeConfig): List<PanelWidget?> {

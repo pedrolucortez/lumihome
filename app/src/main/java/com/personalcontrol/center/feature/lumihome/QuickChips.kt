@@ -56,7 +56,7 @@ private val chipIcons = linkedMapOf(
 
 internal data class HomeCommand(val domain: String, val service: String, val ids: List<String>)
 
-private val runnable = setOf("scene", "script", "automation")
+internal val runnable = setOf("scene", "script", "automation")
 internal val chipDomains = runnable + setOf("light", "switch", "fan", "climate", "cover", "media_player")
 
 /** Junta as ações em poucos comandos: um por serviço, com todas as entidades. */

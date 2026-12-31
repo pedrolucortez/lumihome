@@ -67,6 +67,7 @@ internal val panelWidgetCatalog: List<PanelWidgetCatalogEntry> = listOf(
     PanelWidgetCatalogEntry("muse_space", "widget", "muse_space", "Espaço do Muse", "Apps", 2, 2),
     PanelWidgetCatalogEntry("youtube", "widget", "youtube", "YouTube", "Apps", 1, 1),
     PanelWidgetCatalogEntry("custom_static", "widget", "custom_static", "Dispositivo sem ação (simular)", "Dispositivos", 1, 1),
+    PanelWidgetCatalogEntry(DEVICE_GROUP, "widget", DEVICE_GROUP, "Grupo de dispositivos (widget_id: ids separados por vírgula)", "Dispositivos", 1, 1),
 )
 
 private fun catalogKeyOf(tile: PanelGridTile): String =
@@ -216,6 +217,10 @@ internal object PanelLayoutSnapshotBuilder {
                 put("icon", w.icon)
                 w.displayName?.let { put("display_name", it) }
                 w.layout?.let { put("layout", it) }
+                if (w.type == DEVICE_GROUP) {
+                    put("lock_screen", w.lockScreen)
+                    put("links", buildJsonObject { w.links.forEach { (id, action) -> put(id, action) } })
+                }
             })
         }
     }
@@ -268,7 +273,15 @@ internal object PanelLayoutMutator {
         val reqColSpan = (colSpan ?: catalogEntry?.defaultColSpan ?: 1).coerceIn(1, cols)
         val reqRowSpan = (rowSpan ?: catalogEntry?.defaultRowSpan ?: 1).coerceIn(1, rows)
 
-        val widget = if (resolvedKind == "widget" && resolvedType != null) {
+        val widget = if (resolvedKind == "widget" && resolvedType == DEVICE_GROUP) {
+            val ids = widgetId.orEmpty().split(',').map { it.trim() }.filter { it.substringBefore('.') in deviceTypeLabels }
+            require(ids.isNotEmpty()) { "Informe em widget_id os dispositivos do grupo, separados por vírgula." }
+            PanelWidget(DEVICE_GROUP, DEVICE_GROUP_ID).bound(
+                iconKey = icon?.trim()?.takeIf { it.isNotEmpty() } ?: "luz",
+                label = displayName?.trim()?.takeIf { it.isNotEmpty() },
+                binding = WidgetBinding(ids.associateWith(::defaultLinkAction)),
+            )
+        } else if (resolvedKind == "widget" && resolvedType != null) {
             PanelWidget(
                 type = resolvedType,
                 id = widgetId?.trim()?.takeIf { it.isNotEmpty() } ?: if (resolvedType == "custom_static") "unlinked" else "default",
@@ -383,9 +396,12 @@ internal object PanelLayoutMutator {
                 !linkedEntityId.isNullOrBlank() -> linkedEntityId.trim()
                 else -> w.id
             }
+            val relinked = newType != w.type
             w.copy(
                 type = newType,
                 id = newId,
+                links = if (relinked) emptyMap() else w.links,
+                lockScreen = !relinked && w.lockScreen,
                 icon = icon?.trim()?.takeIf { it.isNotEmpty() } ?: w.icon,
                 displayName = if (displayName != null) displayName.trim().takeIf { it.isNotEmpty() } else w.displayName,
             )

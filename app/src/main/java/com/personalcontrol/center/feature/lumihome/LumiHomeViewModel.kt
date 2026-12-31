@@ -27,6 +27,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.personalcontrol.center.domain.model.DashboardSnapshot
 import com.personalcontrol.center.core.common.IdleModeController
+import com.personalcontrol.center.core.common.ScreenLocker
 import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.UserPreferences
 import com.personalcontrol.center.core.datastore.UserPreferencesDataStore
@@ -556,6 +557,52 @@ class LumiHomeViewModel @Inject constructor(
             missing > 0 -> "${chip.name} executado · $missing indisponível(is)"
             else -> "${chip.name} executado"
         })
+    }
+
+    private var groupJob: kotlinx.coroutines.Job? = null
+
+    /** Aciona todos os vínculos do widget e, se configurado, bloqueia a tela depois que os comandos terminam. */
+    fun runDeviceGroup(widget: PanelWidget, label: String) {
+        if (groupJob?.isActive == true) return
+        groupJob = viewModelScope.launch {
+            val problem = runGroupActions(groupActions(widget.binding(), connection.value.entities))
+            if (!widget.lockScreen) {
+                problem?.let { notify("$label: $it") }
+                return@launch
+            }
+            if (problem != null) {
+                // Dá tempo de ler: quem está saindo precisa saber que algo pode ter ficado ligado.
+                notify("$label: $problem. Bloqueando a tela…")
+                kotlinx.coroutines.delay(4_000)
+            }
+            if (!ScreenLocker.lock(appContext)) notify("Não foi possível bloquear a tela. Verifique a autorização.")
+        }
+    }
+
+    /** Retorna a descrição do problema ou nulo quando tudo foi aceito. */
+    private suspend fun runGroupActions(actions: Map<String, String>): String? {
+        if (actions.isEmpty()) return null
+        val known = connection.value.entities.associateBy { it.id }
+        val ready = actions.filterKeys { known[it]?.available == true }
+        val missing = actions.size - ready.size
+        if (ready.isEmpty()) return "dispositivos indisponíveis"
+        val smart = smartThings.state.value.entities.associateBy { it.id }
+        val (cloud, local) = ready.entries.partition { it.key in smart }
+        val results = kotlinx.coroutines.withTimeoutOrNull(15_000) {
+            val localJobs = groupCommands(local.associate { it.key to it.value })
+                .map { async { home.service(it.domain, it.service, it.ids) } }
+            val cloudJobs = cloud.map { (id, action) ->
+                async { smartThings.command(smart.getValue(id), if (action == "on") "turn_on" else "turn_off", buildJsonObject {}) }
+            }
+            (localJobs + cloudJobs).awaitAll()
+        } ?: return "os dispositivos demoraram para responder"
+        val failure = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+        return when {
+            failure != null -> (failure.message ?: "falha no comando").trimEnd('.')
+            missing == 1 -> "1 dispositivo indisponível"
+            missing > 1 -> "$missing dispositivos indisponíveis"
+            else -> null
+        }
     }
 
     fun toggle(entity: HomeEntity) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.personalcontrol.center.core.common.InstalledAppInfo
 import com.personalcontrol.center.core.common.InstalledAppsHelper
+import com.personalcontrol.center.core.common.ScreenLocker
 import com.personalcontrol.center.core.common.rememberAppIcon
 import com.personalcontrol.center.core.design.LocalReducedMotion
 import com.personalcontrol.center.core.design.ServiceBrandIcons
@@ -112,7 +114,7 @@ internal fun BoxScope.PortraitTileEditOverlay(
         modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (onEditGroup != null && tile.widget?.type in setOf("app_group", "entity", "custom_static")) {
+        if (onEditGroup != null && tile.widget?.type in setOf("app_group", "entity", "custom_static", DEVICE_GROUP)) {
             Box(
                 modifier = Modifier
                     .size(28.dp)
@@ -491,7 +493,7 @@ internal fun PanelEditableGrid(
                         }
 
                         // Ações no canto superior direito (editar apps/ícone e cor/opacidade do widget)
-                        val showEditGroup = onEditTile != null && tile.widget?.type in setOf("app_group", "entity", "custom_static")
+                        val showEditGroup = onEditTile != null && tile.widget?.type in setOf("app_group", "entity", "custom_static", DEVICE_GROUP)
                         if (showEditGroup || onStyleTile != null) {
                             Row(
                                 modifier = Modifier
@@ -619,12 +621,8 @@ private data class AddWidgetOption(
     val appPackage: String? = null,
     val isGroupBuilder: Boolean = false,
     val isStaticBuilder: Boolean = false,
+    val locksScreen: Boolean = false,
     val entityRef: HomeEntity? = null,
-)
-
-private val addableDeviceDomains = setOf(
-    "light", "switch", "fan", "climate", "cover", "lock",
-    "media_player", "scene", "script", "automation",
 )
 
 @Composable
@@ -642,7 +640,7 @@ private fun DialogAppIcon(packageName: String, size: Dp = 24.dp, tint: Color = C
 }
 
 @Composable
-private fun GlassModalIconButton(
+internal fun GlassModalIconButton(
     icon: ImageVector,
     contentDescription: String,
     loading: Boolean = false,
@@ -922,6 +920,7 @@ internal fun AppGroupEditorDialog(
 @Composable
 internal fun PanelAddWidgetDialog(
     entities: List<HomeEntity>,
+    config: HomeConfig,
     routines: Map<String, List<LumiRoutine>>,
     forHome: Boolean = false,
     onDismiss: () -> Unit,
@@ -942,8 +941,11 @@ internal fun PanelAddWidgetDialog(
     var groupLayout by remember { mutableStateOf("grid") }
     var groupSelection by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    var configuringEntity by remember { mutableStateOf<HomeEntity?>(null) }
-    var buildingStatic by remember { mutableStateOf(false) }
+    var buildingDevice by remember { mutableStateOf(false) }
+    var binding by remember { mutableStateOf(WidgetBinding()) }
+    var pickingLinks by remember { mutableStateOf(false) }
+    var iconTouched by remember { mutableStateOf(false) }
+    var deviceFilter by remember { mutableStateOf(DeviceFilter()) }
     var pickedIconKey by remember { mutableStateOf("luz") }
     var pickedLabel by remember { mutableStateOf("") }
     var previewActive by remember { mutableStateOf(true) }
@@ -972,6 +974,8 @@ internal fun PanelAddWidgetDialog(
         listOf("Todos", "Utilidades", "Apps", primaryGroupLabel, "Dispositivos", "Rotinas")
     }
 
+    val linkable = remember(entities) { entities.filter { it.domain in deviceTypeLabels }.sortedBy { it.name } }
+    val byRoom = remember(linkable, config.rooms) { devicesByRoom(linkable, config) }
     val options = remember(entities, routines, installedApps, forHome) {
         buildList {
             if (forHome) {
@@ -1027,13 +1031,25 @@ internal fun PanelAddWidgetDialog(
             add(AddWidgetOption("Rádio Brasil", "Emissoras brasileiras ao vivo com busca e favoritas", "Utilidades", Icons.Rounded.Radio, "widget", "widget1", PanelWidget("brazil_radio", "default", icon = "brazil_radio"), defaultSpan = 2 to 1))
             add(
                 AddWidgetOption(
-                    title = "Dispositivo sem ação (simular)",
-                    detail = "Ícone e nome com simulação liga/desliga; vincule depois ao editar",
+                    title = "Grupo de dispositivos",
+                    detail = "Um widget que liga e desliga vários juntos; sem vínculo, simula",
                     group = "Dispositivos",
                     icon = Icons.Rounded.Widgets,
                     kind = "widget",
                     styleKey = "widget1",
                     isStaticBuilder = true,
+                ),
+            )
+            add(
+                AddWidgetOption(
+                    title = "Bloquear a tela / Sair de casa",
+                    detail = "Desliga o que você escolher e apaga a tela",
+                    group = "Dispositivos",
+                    icon = Icons.Rounded.Lock,
+                    kind = "widget",
+                    styleKey = "widget1",
+                    isStaticBuilder = true,
+                    locksScreen = true,
                 ),
             )
 
@@ -1080,7 +1096,7 @@ internal fun PanelAddWidgetDialog(
                 )
             }
 
-            entities.filter { it.domain in addableDeviceDomains }.sortedBy { it.name }.forEach { entity ->
+            linkable.forEach { entity ->
                 add(
                     AddWidgetOption(
                         title = entity.name,
@@ -1111,15 +1127,18 @@ internal fun PanelAddWidgetDialog(
         }
     }
 
-    val filtered = remember(options, query, selectedCategory) {
+    val filteringDevices = selectedCategory == "Dispositivos" && deviceFilter.isActive
+    val filtered = remember(options, query, selectedCategory, linkable, byRoom, deviceFilter) {
         val q = query.trim()
+        val allowed = if (filteringDevices) filterDevices(linkable, byRoom, deviceFilter).mapTo(hashSetOf()) { it.id } else null
         options.filter { opt ->
             val matchesCategory = selectedCategory == "Todos" || opt.group == selectedCategory
             val matchesQuery = q.isEmpty() ||
                 opt.title.contains(q, ignoreCase = true) ||
                 opt.detail.contains(q, ignoreCase = true) ||
                 opt.group.contains(q, ignoreCase = true)
-            matchesCategory && matchesQuery
+            val matchesDevice = allowed == null || opt.widget?.id in allowed
+            matchesCategory && matchesQuery && matchesDevice
         }
     }
 
@@ -1144,9 +1163,21 @@ internal fun PanelAddWidgetDialog(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (configuringEntity != null || buildingStatic) {
-                    val entity = configuringEntity
-                    val isStatic = buildingStatic && entity == null
+                if (buildingDevice && pickingLinks) {
+                    WidgetLinkPicker(
+                        entities = entities,
+                        config = config,
+                        binding = binding,
+                        onChange = { next ->
+                            val first = linkable.firstOrNull { it.id == next.links.keys.singleOrNull() }
+                            if (first != null && binding.links.isEmpty() && !iconTouched && !next.lockScreen) {
+                                pickedIconKey = resolveSmartDeviceIconKey("automatico", first.domain)
+                            }
+                            binding = next
+                        },
+                        onDone = { pickingLinks = false },
+                    )
+                } else if (buildingDevice) {
                     val iconList = smartDeviceIconOptions
                     val previewBg = if (previewActive) Color.White else Color(0xFF1A2524)
                     val previewInk = if (previewActive) Color.Black else Color.White
@@ -1160,12 +1191,11 @@ internal fun PanelAddWidgetDialog(
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Voltar",
                             onClick = {
-                                configuringEntity = null
-                                buildingStatic = false
+                                buildingDevice = false
                             },
                         )
                         Text(
-                            text = if (isStatic) "Dispositivo sem ação" else (entity?.name ?: "Dispositivo"),
+                            text = "Configurar widget",
                             color = Color(0xFFF4F6F7),
                             fontFamily = UrbanistFamily,
                             fontSize = 20.sp,
@@ -1232,10 +1262,7 @@ internal fun PanelAddWidgetDialog(
                                 value = pickedLabel,
                                 onValueChange = { pickedLabel = it },
                                 placeholder = {
-                                    Text(
-                                        if (isStatic) "Nome (ex.: Ventilador, Luz da Sala…)"
-                                        else "Nome do dispositivo",
-                                    )
+                                    Text("Nome (ex.: Sala, Sair de casa…)")
                                 },
                                 singleLine = true,
                                 colors = lumiFieldColors(),
@@ -1247,6 +1274,11 @@ internal fun PanelAddWidgetDialog(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                LumiChip(
+                                    label = binding.summary(entities),
+                                    selected = !binding.isEmpty,
+                                    icon = if (binding.isEmpty) Icons.Rounded.LinkOff else Icons.Rounded.Link,
+                                ) { pickingLinks = true }
                                 Text("Tamanho:", color = Color.White.copy(alpha = 0.72f), fontFamily = UrbanistFamily, fontSize = 12.sp)
                                 listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
                                     LumiChip("${size.first}×${size.second}", selectedSize == size) {
@@ -1262,8 +1294,8 @@ internal fun PanelAddWidgetDialog(
                     }
 
                     Text(
-                        text = if (isStatic) "Escolha o ícone (simula liga/desliga até vincular a um dispositivo)"
-                        else "Escolha o ícone (com animação da natureza do dispositivo)",
+                        text = if (binding.isEmpty) "Escolha o ícone (simula liga/desliga até vincular dispositivos)"
+                        else "Escolha o ícone",
                         color = Color.White.copy(alpha = 0.80f),
                         fontFamily = UrbanistFamily,
                         fontSize = 12.sp,
@@ -1291,7 +1323,10 @@ internal fun PanelAddWidgetDialog(
                                         if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.16f),
                                         RoundedCornerShape(14.dp),
                                     )
-                                    .clickable { pickedIconKey = item.key }
+                                    .clickable {
+                                        pickedIconKey = item.key
+                                        iconTouched = true
+                                    }
                                     .padding(vertical = 10.dp, horizontal = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1320,41 +1355,23 @@ internal fun PanelAddWidgetDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LumiChip("Voltar") {
-                            configuringEntity = null
-                            buildingStatic = false
-                        }
+                        LumiChip("Voltar") { buildingDevice = false }
+                        LumiChip("Vincular dispositivos", icon = Icons.Rounded.Link) { pickingLinks = true }
                         LumiChip(
                             label = "Adicionar",
                             selected = true,
                         ) {
-                            if (isStatic) {
-                                onAdd(
-                                    "widget",
-                                    selectedSize.first,
-                                    selectedSize.second,
-                                    "widget1",
-                                    PanelWidget(
-                                        type = "custom_static",
-                                        id = "unlinked",
-                                        icon = pickedIconKey,
-                                        displayName = pickedLabel.trim().takeIf { it.isNotEmpty() },
-                                    ),
-                                )
-                            } else if (entity != null) {
-                                onAdd(
-                                    "widget",
-                                    selectedSize.first,
-                                    selectedSize.second,
-                                    "widget1",
-                                    PanelWidget(
-                                        type = "entity",
-                                        id = entity.id,
-                                        icon = pickedIconKey,
-                                        displayName = pickedLabel.trim().takeIf { it.isNotEmpty() } ?: entity.name,
-                                    ),
-                                )
-                            }
+                            val single = linkable.firstOrNull { it.id == binding.links.keys.singleOrNull() }
+                            val label = pickedLabel.trim().takeIf { it.isNotEmpty() }
+                                ?: single?.name?.takeIf { !binding.lockScreen }
+                            onAdd(
+                                "widget",
+                                selectedSize.first,
+                                selectedSize.second,
+                                "widget1",
+                                PanelWidget("custom_static", "unlinked").bound(pickedIconKey, label, binding),
+                            )
+                            if (binding.lockScreen && !ScreenLocker.isEnabled(context)) ScreenLocker.requestEnable(context)
                         }
                     }
                 } else if (buildingGroup) {
@@ -1614,6 +1631,11 @@ internal fun PanelAddWidgetDialog(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth().weight(1f),
                     ) {
+                        if (selectedCategory == "Dispositivos" && linkable.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                DeviceFilterBar(linkable, byRoom, deviceFilter, { deviceFilter = it })
+                            }
+                        }
                         items(filtered) { opt ->
                             val span = if (userPickedSize) selectedSize else opt.defaultSpan
                             Row(
@@ -1639,11 +1661,14 @@ internal fun PanelAddWidgetDialog(
                                                 buildingGroup = true
                                             }
                                             opt.isStaticBuilder -> {
-                                                pickedIconKey = "luz"
-                                                pickedLabel = ""
+                                                pickedIconKey = if (opt.locksScreen) "cadeado" else "luz"
+                                                pickedLabel = if (opt.locksScreen) "Sair de casa" else ""
                                                 previewActive = true
                                                 selectedSize = 1 to 1
-                                                buildingStatic = true
+                                                binding = WidgetBinding(lockScreen = opt.locksScreen)
+                                                iconTouched = false
+                                                pickingLinks = false
+                                                buildingDevice = true
                                             }
                                             opt.entityRef != null -> {
                                                 val ent = opt.entityRef
@@ -1651,7 +1676,10 @@ internal fun PanelAddWidgetDialog(
                                                 pickedLabel = ent.name
                                                 previewActive = true
                                                 selectedSize = span
-                                                configuringEntity = ent
+                                                binding = WidgetBinding().toggled(ent.id)
+                                                iconTouched = false
+                                                pickingLinks = false
+                                                buildingDevice = true
                                             }
                                             else -> {
                                                 onAdd(
@@ -2250,19 +2278,19 @@ internal fun PanelTabsEditorDialog(
 }
 
 /**
- * Modal Liquid Glass para editar o ícone animado, texto e vínculo de dispositivo
- * (permite vincular um widget sem ação a uma entidade real do Home Assistant ou desvincular).
+ * Modal Liquid Glass para editar o ícone animado, o texto e os vínculos
+ * (um ou vários dispositivos, com ou sem bloqueio da tela; sem vínculo, o widget só simula).
  */
 @Composable
 internal fun WidgetIconLabelEditorDialog(
-    isStatic: Boolean,
     domain: String?,
     initialIcon: String,
     initialLabel: String,
     onDismiss: () -> Unit,
-    onSave: (iconKey: String, label: String?, linkedEntityId: String?) -> Unit,
-    initialEntityId: String? = null,
-    entities: List<HomeEntity> = emptyList(),
+    onSave: (iconKey: String, label: String?, binding: WidgetBinding) -> Unit,
+    initialBinding: WidgetBinding,
+    entities: List<HomeEntity>,
+    config: HomeConfig,
 ) {
     val iconList = smartDeviceIconOptions
     var pickedIcon by remember(initialIcon, domain) {
@@ -2272,26 +2300,12 @@ internal fun WidgetIconLabelEditorDialog(
         )
     }
     var pickedLabel by remember(initialLabel) { mutableStateOf(initialLabel) }
-    var linkedEntityId by remember(initialEntityId) { mutableStateOf(initialEntityId) }
-    var entitySearch by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    var binding by remember(initialBinding) { mutableStateOf(initialBinding) }
     var pickingEntity by remember { mutableStateOf(false) }
     var previewActive by remember { mutableStateOf(true) }
     val previewBg = if (previewActive) Color.White else Color(0xFF1A2524)
     val previewInk = if (previewActive) Color.Black else Color.White
-
-    val linkableEntities = remember(entities) {
-        entities.filter { it.domain in addableDeviceDomains }.sortedBy { it.name }
-    }
-    val filteredEntities = remember(linkableEntities, entitySearch) {
-        val q = entitySearch.trim()
-        if (q.isEmpty()) linkableEntities
-        else linkableEntities.filter {
-            it.name.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true)
-        }
-    }
-    val linkedEntity = remember(linkableEntities, linkedEntityId) {
-        linkableEntities.firstOrNull { it.id == linkedEntityId }
-    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -2308,151 +2322,44 @@ internal fun WidgetIconLabelEditorDialog(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (pickingEntity) {
-                        GlassModalIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Voltar",
-                            onClick = { pickingEntity = false },
-                        )
-                    } else {
-                        Icon(Icons.Rounded.Edit, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
-                    }
-                    Text(
-                        text = when {
-                            pickingEntity -> "Vincular dispositivo"
-                            isStatic && linkedEntityId == null -> "Editar widget (sem ação)"
-                            else -> "Editar ícone e nome"
-                        },
-                        color = Color(0xFFF4F6F7),
-                        fontFamily = UrbanistFamily,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GlassModalIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Fechar",
-                        onClick = onDismiss,
-                    )
-                }
-
                 if (pickingEntity) {
-                    OutlinedTextField(
-                        value = entitySearch,
-                        onValueChange = { entitySearch = it },
-                        placeholder = { Text("Buscar dispositivo do Home Assistant…") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
-                        singleLine = true,
-                        colors = lumiFieldColors(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                    WidgetLinkPicker(
+                        entities = entities,
+                        config = config,
+                        binding = binding,
+                        onChange = { next ->
+                            val first = entities.firstOrNull { it.id == next.links.keys.singleOrNull() }
+                            if (first != null && binding.isEmpty && !next.lockScreen) {
+                                if (pickedLabel.isBlank()) pickedLabel = first.name
+                                if (initialIcon == "automatico" || initialIcon == "nenhum") {
+                                    pickedIcon = resolveSmartDeviceIconKey("automatico", first.domain)
+                                }
+                            }
+                            binding = next
+                        },
+                        onDone = { pickingEntity = false },
                     )
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 220.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    ) {
-                        item(key = "__unlink__") {
-                            val selected = linkedEntityId == null
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (selected) Color(0xFF416660).copy(alpha = 0.62f)
-                                        else Color.White.copy(alpha = 0.08f),
-                                    )
-                                    .border(
-                                        if (selected) 1.5.dp else 0.75.dp,
-                                        if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.16f),
-                                        RoundedCornerShape(14.dp),
-                                    )
-                                    .clickable {
-                                        linkedEntityId = null
-                                        pickingEntity = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(Icons.Rounded.LinkOff, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "Sem ação (simular)",
-                                        color = Color(0xFFF4F6F7),
-                                        fontFamily = UrbanistFamily,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        "Simula liga/desliga localmente",
-                                        color = Color.White.copy(alpha = 0.62f),
-                                        fontFamily = UrbanistFamily,
-                                        fontSize = 11.sp,
-                                    )
-                                }
-                            }
-                        }
-                        items(filteredEntities, key = { it.id }) { ent ->
-                            val selected = linkedEntityId == ent.id
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (selected) Color(0xFF416660).copy(alpha = 0.62f)
-                                        else Color.White.copy(alpha = 0.08f),
-                                    )
-                                    .border(
-                                        if (selected) 1.5.dp else 0.75.dp,
-                                        if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.16f),
-                                        RoundedCornerShape(14.dp),
-                                    )
-                                    .clickable {
-                                        linkedEntityId = ent.id
-                                        if (pickedLabel.isBlank()) pickedLabel = ent.name
-                                        if (initialIcon == "automatico" || initialIcon == "nenhum") {
-                                            pickedIcon = resolveSmartDeviceIconKey("automatico", ent.domain)
-                                        }
-                                        pickingEntity = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(deviceIcon(ent), null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        ent.name,
-                                        color = Color(0xFFF4F6F7),
-                                        fontFamily = UrbanistFamily,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        "${ent.domain} · ${ent.id}",
-                                        color = Color.White.copy(alpha = 0.62f),
-                                        fontFamily = UrbanistFamily,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        LumiChip("Voltar") { pickingEntity = false }
-                    }
                 } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Rounded.Edit, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
+                        Text(
+                            text = if (binding.isEmpty) "Editar widget (sem ação)" else "Editar widget",
+                            color = Color(0xFFF4F6F7),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GlassModalIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Fechar",
+                            onClick = onDismiss,
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2517,9 +2424,9 @@ internal fun WidgetIconLabelEditorDialog(
                                     selected = previewActive,
                                 ) { previewActive = !previewActive }
                                 LumiChip(
-                                    label = linkedEntity?.name?.let { "Vínculo: $it" } ?: "Sem ação (vincular…)",
-                                    selected = linkedEntity != null,
-                                    icon = if (linkedEntity != null) Icons.Rounded.Link else Icons.Rounded.LinkOff,
+                                    label = binding.summary(entities),
+                                    selected = !binding.isEmpty,
+                                    icon = if (binding.isEmpty) Icons.Rounded.LinkOff else Icons.Rounded.Link,
                                 ) { pickingEntity = true }
                             }
                         }
@@ -2576,7 +2483,8 @@ internal fun WidgetIconLabelEditorDialog(
                     ) {
                         LumiChip("Cancelar", onClick = onDismiss)
                         LumiChip("Salvar", selected = true) {
-                            onSave(pickedIcon, pickedLabel.trim().takeIf { it.isNotEmpty() }, linkedEntityId)
+                            onSave(pickedIcon, pickedLabel.trim().takeIf { it.isNotEmpty() }, binding)
+                            if (binding.lockScreen && !ScreenLocker.isEnabled(context)) ScreenLocker.requestEnable(context)
                         }
                     }
                 }

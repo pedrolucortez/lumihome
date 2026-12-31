@@ -122,6 +122,20 @@
         <receiver
             android:name=".core.update.AppUpdateInstallReceiver"
             android:exported="false" />
+
+        <!-- Usado só pelo widget "Bloquear a tela" (política force-lock) -->
+        <receiver
+            android:name=".core.common.ScreenLockAdminReceiver"
+            android:exported="true"
+            android:label="Lumi Home — Bloquear a tela"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/screen_lock_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

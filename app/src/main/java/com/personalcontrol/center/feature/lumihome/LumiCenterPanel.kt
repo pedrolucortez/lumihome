@@ -292,6 +292,7 @@ fun LumiCenterPanel(
         if (showAddDialog) {
             PanelAddWidgetDialog(
                 entities = connection.entities,
+                config = config,
                 routines = routines,
                 onDismiss = { showAddDialog = false },
                 onAdd = { kind, colSpan, rowSpan, styleKey, widget ->
@@ -335,37 +336,22 @@ fun LumiCenterPanel(
             if (widget != null) {
                 val ent = if (widget.type == "entity") connection.entities.firstOrNull { it.id == widget.id } else null
                 WidgetIconLabelEditorDialog(
-                    isStatic = widget.type == "custom_static",
                     domain = ent?.domain,
                     initialIcon = widget.icon,
                     initialLabel = widget.displayName ?: ent?.name.orEmpty(),
-                    initialEntityId = if (widget.type == "entity") widget.id else null,
+                    initialBinding = widget.binding(),
                     entities = connection.entities,
+                    config = config,
                     onDismiss = { editingIconTile = null },
-                    onSave = { iconKey, label, linkedEntityId ->
+                    onSave = { iconKey, label, binding ->
                         val next = layoutTiles.map { t ->
                             if (t.uid == target.uid && t.widget != null) {
-                                val updatedWidget = if (linkedEntityId != null) {
-                                    t.widget.copy(
-                                        type = "entity",
-                                        id = linkedEntityId,
-                                        icon = iconKey,
-                                        displayName = label,
-                                    )
-                                } else {
-                                    t.widget.copy(
-                                        type = "custom_static",
-                                        id = "unlinked",
-                                        icon = iconKey,
-                                        displayName = label,
-                                    )
-                                }
-                                t.copy(widget = updatedWidget)
+                                t.copy(widget = t.widget.bound(iconKey, label, binding))
                             } else t
                         }
                         saveLayout(next)
                         editingIconTile = null
-                        vm.notify(if (linkedEntityId != null) "Dispositivo vinculado." else "Widget atualizado.")
+                        vm.notify("Widget atualizado.")
                     },
                 )
             }
