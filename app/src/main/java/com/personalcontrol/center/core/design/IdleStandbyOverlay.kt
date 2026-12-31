@@ -122,6 +122,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.personalcontrol.center.R
+import com.personalcontrol.center.core.common.BrazilRadioState
 import com.personalcontrol.center.core.common.MuseVoiceRecorder
 import com.personalcontrol.center.core.common.TimeFormatters
 import com.personalcontrol.center.core.common.VoiceCapture
@@ -209,6 +210,10 @@ fun IdleStandbyOverlay(
     onClockStyleChange: (RestClockStyle) -> Unit = {},
     onAnalogClockColorChange: (RestAnalogClockColor) -> Unit = {},
     onSpotifySeek: (Long) -> Unit = {},
+    radioState: BrazilRadioState = BrazilRadioState(),
+    onRadioToggle: () -> Unit = {},
+    onRadioPrevious: () -> Unit = {},
+    onRadioNext: () -> Unit = {},
     lyricsEnabled: Boolean = true,
     lyricsState: TrackLyricsState = TrackLyricsState.Idle,
     onToggleLyrics: (Boolean) -> Unit = {},
@@ -651,8 +656,98 @@ fun IdleStandbyOverlay(
                             }
                         }
 
-                        // Player compacto Liquid Glass no canto inferior direito apenas quando estiver tocando (fora dos modos Música e Muse)
-                        if (!targetMusicMode && !targetMuseMode && playback?.isPlaying == true) {
+                        // Player compacto Liquid Glass no canto inferior direito (Rádio ao vivo ou Spotify)
+                        val activeRadioStation = radioState.currentStation.takeIf { radioState.playing }
+                        if (!targetMusicMode && !targetMuseMode && activeRadioStation != null) {
+                            val radioSubtitle = radioState.nowPlayingTitle?.takeIf { it.isNotBlank() }
+                                ?: activeRadioStation.state.ifBlank { "Rádio ao vivo" }
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 24.dp, bottom = 22.dp)
+                                    .widthIn(max = 280.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(RestGlassFill)
+                                    .border(1.dp, RestGlassBorder, RoundedCornerShape(50))
+                                    .pointerInput(swipeThreshold) {
+                                        var total = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { total = 0f },
+                                            onHorizontalDrag = { change, amount ->
+                                                change.consume()
+                                                total += amount
+                                            },
+                                            onDragEnd = {
+                                                if (abs(total) >= swipeThreshold) {
+                                                    if (total < 0) onRadioNext() else onRadioPrevious()
+                                                }
+                                            },
+                                            onDragCancel = { total = 0f },
+                                        )
+                                    }
+                                    .clickable { onRadioToggle() }
+                                    .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.12f))
+                                        .border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.7f), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Radio, null, Modifier.size(18.dp), tint = Color(0xFF4ADE80))
+                                    if (activeRadioStation.favicon.isNotBlank()) {
+                                        AsyncImage(
+                                            model = activeRadioStation.favicon,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f, fill = false)) {
+                                    Text(
+                                        text = activeRadioStation.name,
+                                        color = RestWhite,
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = radioSubtitle,
+                                        color = RestMuted,
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(RestGlassActiveFill)
+                                        .border(1.dp, RestGlassActiveBorder, CircleShape)
+                                        .clickable { onRadioToggle() },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (radioState.buffering) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = RestWhite,
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.Pause, "Pausar rádio", Modifier.size(16.dp), tint = RestWhite)
+                                    }
+                                }
+                            }
+                        } else if (!targetMusicMode && !targetMuseMode && playback?.isPlaying == true) {
                             Row(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)

@@ -48,6 +48,7 @@ data class PanelGridTile(
     val styleKey: String? = null,
     val widget: PanelWidget? = null,
     val cardStyle: CardStyle? = null,
+    val useLiquidGlass: Boolean = false,
 )
 
 @Serializable

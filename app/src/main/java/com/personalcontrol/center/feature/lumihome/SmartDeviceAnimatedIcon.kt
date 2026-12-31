@@ -1,5 +1,7 @@
 package com.personalcontrol.center.feature.lumihome
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,7 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -103,8 +107,11 @@ private fun staticFallbackVector(iconKey: String): ImageVector? = when (iconKey)
 }
 
 /**
- * Animated vector icon for smart home devices and decorative widgets,
+ * Animated vector icon for smart home devices and simulated widgets,
  * matching the stroke weight and visual language of [AnimatedDoorIcon].
+ *
+ * When [animateMotion] is `true`, plays nature-appropriate motion (fan spin, airflow,
+ * equalizer, radar, rays); when `false`, settles smoothly into its static ON or OFF pose.
  */
 @Composable
 internal fun SmartDeviceAnimatedIcon(
@@ -113,6 +120,7 @@ internal fun SmartDeviceAnimatedIcon(
     color: Color,
     backgroundColor: Color,
     modifier: Modifier = Modifier,
+    animateMotion: Boolean = active,
 ) {
     val resolvedKey = resolveSmartDeviceIconKey(iconKey, domain = null)
     val fallback = staticFallbackVector(iconKey.trim().lowercase())
@@ -123,7 +131,7 @@ internal fun SmartDeviceAnimatedIcon(
     if (resolvedKey == "porta") {
         val openProgress by animateFloatAsState(
             targetValue = if (active) 1f else 0f,
-            animationSpec = tween(durationMillis = 480),
+            animationSpec = tween(durationMillis = 520),
             label = "smartDoorProgress",
         )
         AnimatedDoorIcon(
@@ -137,53 +145,75 @@ internal fun SmartDeviceAnimatedIcon(
 
     val stateProgress by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
-        animationSpec = tween(durationMillis = 360),
+        animationSpec = tween(durationMillis = 380),
         label = "smartIconProgress",
     )
 
-    val phase = if (active) {
+    // Smooth finite rotation for spinning icons so they decelerate naturally instead of snapping.
+    val rotationTurns = remember(resolvedKey) { Animatable(0f) }
+    LaunchedEffect(animateMotion, resolvedKey) {
+        if (animateMotion && resolvedKey in setOf("ventilador", "ar", "led")) {
+            val delta = when (resolvedKey) {
+                "ventilador" -> 3.0f
+                "ar" -> 0.5f
+                else -> 0.5f
+            }
+            rotationTurns.animateTo(
+                targetValue = rotationTurns.value + delta,
+                animationSpec = tween(durationMillis = 2_800, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    val phase = if (animateMotion && resolvedKey !in setOf("ventilador", "ar", "led")) {
         val transition = rememberInfiniteTransition(label = "smartIconLoop")
-        val fast by transition.animateFloat(
+        val p by transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = if (resolvedKey == "ventilador") 850 else 1_600, easing = LinearEasing),
+                animation = tween(durationMillis = 1_400, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "smartIconPhase",
         )
-        fast
+        p
     } else 0f
 
     Canvas(modifier = modifier) {
         val stroke = 2.4.dp.toPx()
         when (resolvedKey) {
-            "luz" -> drawBulbIcon(stateProgress, phase, color, stroke)
-            "ventilador" -> drawFanIcon(phase, active, color, stroke)
-            "ar" -> drawAcIcon(stateProgress, phase, color, stroke)
-            "tomada" -> drawOutletIcon(stateProgress, phase, color, backgroundColor, stroke)
+            "luz" -> drawBulbIcon(stateProgress, phase, animateMotion, color, stroke)
+            "ventilador" -> drawFanIcon(rotationTurns.value, active || animateMotion, color, stroke)
+            "ar" -> drawAcIcon(stateProgress, rotationTurns.value, phase, animateMotion, color, stroke)
+            "tomada" -> drawOutletIcon(stateProgress, phase, animateMotion, color, backgroundColor, stroke)
             "cadeado" -> drawLockIcon(stateProgress, color, backgroundColor, stroke)
             "persiana" -> drawBlindsIcon(stateProgress, color, stroke)
-            "tv" -> drawTvIcon(stateProgress, phase, color, stroke)
-            "luminaria" -> drawPendantLampIcon(stateProgress, phase, color, stroke)
-            "led" -> drawLedIcon(stateProgress, phase, color, stroke)
-            "aquecedor" -> drawHeaterIcon(stateProgress, phase, color, stroke)
-            "sensor" -> drawSensorIcon(stateProgress, phase, color, stroke)
-            "rotina" -> drawSparkleIcon(stateProgress, phase, color, stroke)
-            "agua" -> drawWaterIcon(stateProgress, phase, color, stroke)
+            "tv" -> drawTvIcon(stateProgress, phase, animateMotion, color, stroke)
+            "luminaria" -> drawPendantLampIcon(stateProgress, phase, animateMotion, color, stroke)
+            "led" -> drawLedIcon(stateProgress, rotationTurns.value, color, stroke)
+            "aquecedor" -> drawHeaterIcon(stateProgress, phase, animateMotion, color, stroke)
+            "sensor" -> drawSensorIcon(stateProgress, phase, animateMotion, color, stroke)
+            "rotina" -> drawSparkleIcon(stateProgress, phase, animateMotion, color, stroke)
+            "agua" -> drawWaterIcon(stateProgress, phase, animateMotion, color, stroke)
             "casa" -> drawHouseIcon(stateProgress, color, backgroundColor, stroke)
-            else -> drawOutletIcon(stateProgress, phase, color, backgroundColor, stroke)
+            else -> drawOutletIcon(stateProgress, phase, animateMotion, color, backgroundColor, stroke)
         }
     }
 }
 
-private fun DrawScope.drawBulbIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawBulbIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.43f
     val r = size.minDimension * 0.24f
 
     if (progress > 0.01f) {
-        val pulse = 1f + 0.14f * sin(phase * 2f * PI).toFloat()
+        val pulse = if (animateMotion) 1f + 0.14f * sin(phase * 2f * PI).toFloat() else 1f
         drawCircle(color = color.copy(alpha = 0.20f * progress), radius = r * 1.38f * pulse, center = Offset(cx, cy))
         val rayInner = r * 1.28f
         val rayOuter = r * (1.28f + 0.48f * progress * pulse)
@@ -219,11 +249,11 @@ private fun DrawScope.drawBulbIcon(progress: Float, phase: Float, color: Color, 
     )
 }
 
-private fun DrawScope.drawFanIcon(phase: Float, active: Boolean, color: Color, stroke: Float) {
+private fun DrawScope.drawFanIcon(rotationTurns: Float, active: Boolean, color: Color, stroke: Float) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
     val r = size.minDimension * 0.40f
-    val angleDeg = if (active) phase * 360f else 0f
+    val angleDeg = rotationTurns * 360f
 
     rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
         for (i in 0 until 3) {
@@ -250,11 +280,18 @@ private fun DrawScope.drawFanIcon(phase: Float, active: Boolean, color: Color, s
     drawCircle(color = color, radius = r, center = Offset(cx, cy), style = Stroke(stroke * 0.65f, cap = StrokeCap.Round), alpha = if (active) 0.35f else 0.20f)
 }
 
-private fun DrawScope.drawAcIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawAcIcon(
+    progress: Float,
+    rotationTurns: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.44f
     val r = size.minDimension * 0.30f
-    val spinDeg = phase * 360f * 0.5f
+    val spinDeg = rotationTurns * 360f
 
     rotate(degrees = spinDeg, pivot = Offset(cx, cy)) {
         for (i in 0 until 6) {
@@ -278,7 +315,7 @@ private fun DrawScope.drawAcIcon(progress: Float, phase: Float, color: Color, st
         }
     }
     if (progress > 0.01f) {
-        val waveShift = sin(phase * 2f * PI).toFloat() * size.width * 0.05f
+        val waveShift = if (animateMotion) sin(phase * 2f * PI).toFloat() * size.width * 0.05f else 0f
         val y = size.height * 0.86f
         val wave = Path().apply {
             moveTo(size.width * 0.20f + waveShift, y)
@@ -289,12 +326,19 @@ private fun DrawScope.drawAcIcon(progress: Float, phase: Float, color: Color, st
     }
 }
 
-private fun DrawScope.drawOutletIcon(progress: Float, phase: Float, color: Color, bg: Color, stroke: Float) {
+private fun DrawScope.drawOutletIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    bg: Color,
+    stroke: Float,
+) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
     val r = size.minDimension * 0.34f
     if (progress > 0.01f) {
-        val pulse = 1f + 0.16f * sin(phase * 2f * PI).toFloat()
+        val pulse = if (animateMotion) 1f + 0.16f * sin(phase * 2f * PI).toFloat() else 1f
         drawCircle(color = color.copy(alpha = 0.24f * progress), radius = r * 1.24f * pulse, center = Offset(cx, cy))
         drawCircle(color = color, radius = r, center = Offset(cx, cy))
     } else {
@@ -401,7 +445,13 @@ private fun DrawScope.drawBlindsIcon(progress: Float, color: Color, stroke: Floa
     )
 }
 
-private fun DrawScope.drawTvIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawTvIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val left = size.width * 0.12f
     val top = size.height * 0.20f
     val w = size.width * 0.76f
@@ -421,8 +471,13 @@ private fun DrawScope.drawTvIcon(progress: Float, phase: Float, color: Color, st
 
     if (progress > 0.01f) {
         val barOffsets = listOf(0f, 1.9f, 3.6f)
+        val staticAmps = listOf(0.46f, 0.76f, 0.56f)
         barOffsets.forEachIndexed { idx, offset ->
-            val amp = 0.28f + 0.48f * ((sin(phase * 4f * PI + offset).toFloat() + 1f) * 0.5f)
+            val amp = if (animateMotion) {
+                0.28f + 0.48f * ((sin(phase * 4f * PI + offset).toFloat() + 1f) * 0.5f)
+            } else {
+                staticAmps[idx]
+            }
             val bx = cx + (idx - 1) * (w * 0.20f)
             val bh = h * 0.56f * amp * progress
             val baseY = top + h * 0.78f
@@ -437,12 +492,18 @@ private fun DrawScope.drawTvIcon(progress: Float, phase: Float, color: Color, st
     }
 }
 
-private fun DrawScope.drawPendantLampIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawPendantLampIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val cx = size.width * 0.5f
     drawLine(color = color, start = Offset(cx, size.height * 0.08f), end = Offset(cx, size.height * 0.30f), strokeWidth = stroke, cap = StrokeCap.Round)
 
     if (progress > 0.01f) {
-        val glow = 0.22f + 0.08f * sin(phase * 2f * PI).toFloat()
+        val glow = if (animateMotion) 0.22f + 0.08f * sin(phase * 2f * PI).toFloat() else 0.24f
         val cone = Path().apply {
             moveTo(cx - size.width * 0.22f, size.height * 0.54f)
             lineTo(cx + size.width * 0.22f, size.height * 0.54f)
@@ -464,11 +525,11 @@ private fun DrawScope.drawPendantLampIcon(progress: Float, phase: Float, color: 
     drawCircle(color = color.copy(alpha = 0.6f + 0.4f * progress), radius = size.minDimension * 0.08f, center = Offset(cx, size.height * 0.57f))
 }
 
-private fun DrawScope.drawLedIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawLedIcon(progress: Float, rotationTurns: Float, color: Color, stroke: Float) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
     val r = size.minDimension * 0.16f
-    rotate(degrees = if (progress > 0.01f) phase * 180f else 0f, pivot = Offset(cx, cy)) {
+    rotate(degrees = rotationTurns * 360f, pivot = Offset(cx, cy)) {
         for (i in 0 until 8) {
             val a = i * 45.0 * (PI / 180.0)
             val outer = size.minDimension * (if (i % 2 == 0) 0.40f else 0.30f) * (0.85f + 0.22f * progress)
@@ -484,12 +545,18 @@ private fun DrawScope.drawLedIcon(progress: Float, phase: Float, color: Color, s
     drawCircle(color = color, radius = r, center = Offset(cx, cy), style = if (progress > 0.5f) androidx.compose.ui.graphics.drawscope.Fill else Stroke(stroke))
 }
 
-private fun DrawScope.drawHeaterIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawHeaterIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val xs = listOf(0.30f, 0.50f, 0.70f)
-    val shift = sin(phase * 2f * PI).toFloat() * size.width * 0.045f * progress
+    val shift = if (animateMotion) sin(phase * 2f * PI).toFloat() * size.width * 0.045f * progress else 0f
     xs.forEachIndexed { idx, xFrac ->
         val x = size.width * xFrac
-        val dy = if (progress > 0.01f) ((phase + idx * 0.33f) % 1f) * size.height * 0.08f else 0f
+        val dy = if (animateMotion && progress > 0.01f) ((phase + idx * 0.33f) % 1f) * size.height * 0.08f else 0f
         val p = Path().apply {
             moveTo(x, size.height * 0.78f - dy)
             cubicTo(
@@ -509,14 +576,20 @@ private fun DrawScope.drawHeaterIcon(progress: Float, phase: Float, color: Color
     )
 }
 
-private fun DrawScope.drawSensorIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawSensorIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
     drawCircle(color = color, radius = size.minDimension * 0.11f, center = Offset(cx, cy))
     for (ring in 1..2) {
         val baseR = size.minDimension * (0.14f + ring * 0.13f)
-        val r = if (progress > 0.01f) baseR * (0.90f + 0.18f * ((phase + ring * 0.4f) % 1f)) else baseR
-        val alpha = if (progress > 0.01f) (1f - 0.35f * ring).coerceAtLeast(0.35f) else 0.55f
+        val r = if (animateMotion && progress > 0.01f) baseR * (0.90f + 0.18f * ((phase + ring * 0.4f) % 1f)) else baseR
+        val alpha = if (progress > 0.01f) (1f - 0.30f * ring).coerceAtLeast(0.45f) else 0.55f
         drawArc(
             color = color.copy(alpha = alpha),
             startAngle = -55f,
@@ -538,10 +611,16 @@ private fun DrawScope.drawSensorIcon(progress: Float, phase: Float, color: Color
     }
 }
 
-private fun DrawScope.drawSparkleIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawSparkleIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val cx = size.width * 0.5f
     val cy = size.height * 0.5f
-    val scale = 1f + 0.14f * sin(phase * 2f * PI).toFloat() * progress
+    val scale = if (animateMotion) 1f + 0.14f * sin(phase * 2f * PI).toFloat() * progress else 1f
     val r = size.minDimension * 0.34f * scale
     val inner = r * 0.30f
 
@@ -560,7 +639,13 @@ private fun DrawScope.drawSparkleIcon(progress: Float, phase: Float, color: Colo
     }
 }
 
-private fun DrawScope.drawWaterIcon(progress: Float, phase: Float, color: Color, stroke: Float) {
+private fun DrawScope.drawWaterIcon(
+    progress: Float,
+    phase: Float,
+    animateMotion: Boolean,
+    color: Color,
+    stroke: Float,
+) {
     val cx = size.width * 0.5f
     val drop = Path().apply {
         moveTo(cx, size.height * 0.15f)
@@ -581,7 +666,7 @@ private fun DrawScope.drawWaterIcon(progress: Float, phase: Float, color: Color,
     } else {
         drawPath(drop, color = color, style = Stroke(stroke, join = StrokeJoin.Round))
     }
-    if (progress > 0.01f) {
+    if (animateMotion && progress > 0.01f) {
         val rippleW = size.width * (0.28f + 0.34f * phase)
         drawOval(
             color = color.copy(alpha = (1f - phase) * 0.85f * progress),

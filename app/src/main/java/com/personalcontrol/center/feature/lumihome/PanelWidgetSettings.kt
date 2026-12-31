@@ -1,5 +1,7 @@
 package com.personalcontrol.center.feature.lumihome
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +42,7 @@ import com.personalcontrol.center.core.common.rememberAppIcon
 import com.personalcontrol.center.core.design.ServiceBrandIcons
 import com.personalcontrol.center.core.design.UrbanistFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 internal val youTubeBrandRed = Color(0xFFFF2D55)
@@ -143,6 +146,7 @@ internal fun PanelWidgetSlot(
     modifier: Modifier,
     openSettings: () -> Unit,
     onOpenModule: (String) -> Unit = {},
+    tileUid: String? = null,
 ) {
     when (widget?.type) {
         "app" -> AppShortcutSlot(widget, vm, modifier)
@@ -197,7 +201,7 @@ internal fun PanelWidgetSlot(
         "ambient_noise" -> AmbientNoiseWidget(vm, modifier)
         "brazil_radio" -> BrazilRadioWidget(vm, modifier)
         "gate" -> GateOpenerWidget(vm, modifier)
-        "custom_static" -> StaticDecorativeSlot(widget, modifier)
+        "custom_static" -> SimulatedDeviceSlot(widget, tileUid, modifier)
         "entity" -> EntityOrFallbackSlot(widget, entities, vm, modifier, openSettings)
         "routine" -> RoutineOrFallbackSlot(widget, vm, modifier, openSettings)
         else -> EmptyWidgetSlot(widget == null, modifier, openSettings)
@@ -455,13 +459,41 @@ private fun YouTubeShortcutSlot(widget: PanelWidget, vm: LumiHomeViewModel, modi
 }
 
 @Composable
-private fun StaticDecorativeSlot(widget: PanelWidget, modifier: Modifier) {
+private fun SimulatedDeviceSlot(widget: PanelWidget, tileUid: String?, modifier: Modifier) {
     val style = LocalCardStyle.current
     val label = widget.displayName?.trim().orEmpty()
     val showIcon = widget.icon.isNotBlank() && widget.icon != "nenhum"
+    val stateKey = tileUid ?: "${widget.id}_${widget.icon}_$label"
+    var simulatedOn by rememberSaveable(stateKey) { mutableStateOf(false) }
+    var animToken by remember { mutableIntStateOf(0) }
+    var animBurst by remember { mutableStateOf(false) }
+
+    LaunchedEffect(animToken) {
+        if (animToken > 0) {
+            animBurst = true
+            delay(3_000L)
+            animBurst = false
+        }
+    }
+
+    val cardBg by animateColorAsState(
+        targetValue = if (simulatedOn) style.activeBackground else style.background,
+        animationSpec = tween(durationMillis = 220),
+        label = "simDeviceCardBg",
+    )
+    val ink by animateColorAsState(
+        targetValue = if (simulatedOn) style.activeInk else style.ink,
+        animationSpec = tween(durationMillis = 220),
+        label = "simDeviceCardInk",
+    )
+
     Box(
         modifier = modifier
-            .panelCard(style.background)
+            .panelCard(cardBg)
+            .clickable {
+                simulatedOn = !simulatedOn
+                animToken += 1
+            }
             .padding(10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -472,16 +504,17 @@ private fun StaticDecorativeSlot(widget: PanelWidget, modifier: Modifier) {
             if (showIcon) {
                 SmartDeviceAnimatedIcon(
                     iconKey = widget.icon,
-                    active = false,
-                    color = style.ink,
-                    backgroundColor = style.background,
+                    active = simulatedOn,
+                    animateMotion = animBurst,
+                    color = ink,
+                    backgroundColor = cardBg,
                     modifier = Modifier.size(38.dp),
                 )
             }
             if (label.isNotEmpty()) {
                 Text(
                     text = label,
-                    color = style.ink,
+                    color = ink,
                     fontFamily = UrbanistFamily,
                     fontSize = 13.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,

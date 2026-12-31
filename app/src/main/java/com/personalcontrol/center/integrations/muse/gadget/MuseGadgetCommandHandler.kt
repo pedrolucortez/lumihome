@@ -14,6 +14,8 @@ import com.personalcontrol.center.core.database.MuseDao
 import com.personalcontrol.center.feature.lumihome.HomeEntity
 import com.personalcontrol.center.feature.lumihome.LumiHomeRepository
 import com.personalcontrol.center.feature.lumihome.LumiToolsController
+import com.personalcontrol.center.feature.lumihome.PanelLayoutMutator
+import com.personalcontrol.center.feature.lumihome.PanelLayoutSnapshotBuilder
 import com.personalcontrol.center.feature.lumihome.SmartThingsClimateRepository
 import com.personalcontrol.center.feature.lumihome.formatStopwatch
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
@@ -254,6 +256,93 @@ class MuseGadgetCommandHandler @Inject constructor(
                 required = mapOf("screen" to field("string", "timer, stopwatch, musica, casa, inicio, cameras, clima, calculadora, muse.")),
             ),
         )
+        put(
+            "panel.layout.read",
+            spec(
+                description = "Read the user's current Lumi Home tabs, placed widgets, used_widgets, unused_widgets, preferences, and widget catalog (mirrored to lumi_panel_layout.json).",
+                optional = mapOf(
+                    "tab_id" to field("string", "Optional tab id or kind (painel, inicio, or custom tab id) to filter."),
+                    "include_catalog" to field("boolean", "Include full widget catalog (default true)."),
+                ),
+            ),
+        )
+        put(
+            "panel.widget.add",
+            spec(
+                description = "Add a widget to any tab grid (5x4). Supports built-in widgets, Home Assistant entities (kind=widget, widget_type=entity, widget_id=entity_id), or unlinked simulated devices (widget_type=custom_static).",
+                optional = mapOf(
+                    "tab_id" to field("string", "Target tab id or kind (default: painel)."),
+                    "kind" to field("string", "widget (default), room, clock, weather, camera, music, home_work, home_casa, home_agenda, home_weather, home_stopwatch, home_calculator."),
+                    "widget_type" to field("string", "For kind=widget: brazil_radio, gate, postit, entity, custom_static, reminders_list, etc."),
+                    "widget_id" to field("string", "Entity ID when widget_type=entity, or 'unlinked' for custom_static."),
+                    "icon" to field("string", "Icon key: luz, ventilador, ar, tomada, cadeado, porta, persiana, tv, luminaria, led, aquecedor, sensor, rotina, agua, casa."),
+                    "display_name" to field("string", "Custom label displayed on the widget."),
+                    "col_span" to field("integer", "Width in grid columns (1..5)."),
+                    "row_span" to field("integer", "Height in grid rows (1..4)."),
+                    "col" to field("integer", "Optional target column (0..4)."),
+                    "row" to field("integer", "Optional target row (0..3)."),
+                    "use_liquid_glass" to field("boolean", "Use Liquid Glass background instead of photo/sky backdrop."),
+                    "color" to field("string", "Optional hex background color, e.g. #2459A6."),
+                    "opacity" to field("number", "Optional background opacity 0.0..1.0."),
+                ),
+            ),
+        )
+        put(
+            "panel.widget.update",
+            spec(
+                description = "Modify an existing widget: move, resize, change icon/label, link/unlink a Home Assistant entity, or apply/reset Liquid Glass color & opacity.",
+                required = mapOf("uid" to field("string", "Widget uid from panel.layout.read.")),
+                optional = mapOf(
+                    "tab_id" to field("string", "Optional tab id to narrow search."),
+                    "col" to field("integer", "New column (0..4)."),
+                    "row" to field("integer", "New row (0..3)."),
+                    "col_span" to field("integer", "New width (1..5)."),
+                    "row_span" to field("integer", "New height (1..4)."),
+                    "icon" to field("string", "New animated icon key."),
+                    "display_name" to field("string", "New label text."),
+                    "entity_id" to field("string", "Link/change Home Assistant entity ID (turns simulated widget into real entity widget)."),
+                    "unlink" to field("boolean", "Set true to unlink entity and turn widget into simulated on/off device."),
+                    "use_liquid_glass" to field("boolean", "Toggle Liquid Glass backdrop for Trabalho, Dispositivos, Clima."),
+                    "color" to field("string", "Hex background color, e.g. #0F4C5C."),
+                    "opacity" to field("number", "Background opacity 0.0..1.0."),
+                    "reset_style" to field("boolean", "Set true to restore default style and photo/sky backdrop."),
+                ),
+            ),
+        )
+        put(
+            "panel.widget.remove",
+            spec(
+                description = "Remove a widget from the panel by uid or by widget_type/display_name.",
+                optional = mapOf(
+                    "uid" to field("string", "Exact widget uid."),
+                    "tab_id" to field("string", "Optional tab id to restrict search."),
+                    "widget_type" to field("string", "Fallback match by widget type or kind."),
+                    "display_name" to field("string", "Fallback match by display name."),
+                ),
+            ),
+        )
+        put(
+            "panel.tab.manage",
+            spec(
+                description = "Create, rename, remove, reorder, or reset panel tabs.",
+                required = mapOf("action" to field("string", "add, rename, remove, reorder, reset.")),
+                optional = mapOf(
+                    "tab_id" to field("string", "Tab id (required for rename, remove, reorder; optional for add)."),
+                    "label" to field("string", "Tab label (required for add, rename)."),
+                    "index" to field("integer", "Target position index (0-based) for add or reorder."),
+                ),
+            ),
+        )
+        put(
+            "panel.prefs.update",
+            spec(
+                description = "Update panel header preferences such as title or hiding top tabs.",
+                optional = mapOf(
+                    "home_title" to field("string", "Header title text."),
+                    "hide_top_tabs" to field("boolean", "Hide or show the top tabs bar."),
+                ),
+            ),
+        )
         put("home.status", spec("Home Assistant & SmartThings connection state."))
         put(
             "home.states",
@@ -301,6 +390,9 @@ class MuseGadgetCommandHandler @Inject constructor(
                         "start/control timers via timer.set/timer.control (automatically opens the timer screen), " +
                         "start/control the stopwatch via stopwatch.control (automatically opens the stopwatch screen), " +
                         "navigate screens via panel.open, control media via media.control, " +
+                        "inspect which widgets/tabs are currently used or unused via panel.layout.read (also saved in lumi_panel_layout.json), " +
+                        "add/edit/move/resize/restyle/remove any widget via panel.widget.add/panel.widget.update/panel.widget.remove, " +
+                        "manage tabs via panel.tab.manage, update header prefs via panel.prefs.update, " +
                         "and read or (when enabled by the user) control smart home devices via home.states/home.call. " +
                         "Respond concisely in Portuguese (pt-BR) unless asked otherwise.",
                 )
@@ -312,6 +404,8 @@ class MuseGadgetCommandHandler @Inject constructor(
                 put("timer", true)
                 put("stopwatch", true)
                 put("navigation", true)
+                put("panel_layout", true)
+                put("panel_layout_file", lumiHomeRepository.layoutSnapshotPath())
                 put("media", true)
                 put("home_configured", lumiHomeRepository.state.value.configured)
                 put("home_control_enabled", allowHomeControlProvider())
@@ -351,6 +445,12 @@ class MuseGadgetCommandHandler @Inject constructor(
             "timer.control" -> handleTimerControl(params)
             "stopwatch.control" -> handleStopwatchControl(params)
             "panel.open" -> handlePanelOpen(params)
+            "panel.layout.read" -> handlePanelLayoutRead(params)
+            "panel.widget.add" -> handlePanelWidgetAdd(params)
+            "panel.widget.update" -> handlePanelWidgetUpdate(params)
+            "panel.widget.remove" -> handlePanelWidgetRemove(params)
+            "panel.tab.manage" -> handlePanelTabManage(params)
+            "panel.prefs.update" -> handlePanelPrefsUpdate(params)
             "home.status" -> ok(buildJsonObject {
                 val ha = lumiHomeRepository.state.value
                 val st = smartThingsRepository.state.value
@@ -553,6 +653,125 @@ class MuseGadgetCommandHandler @Inject constructor(
             put("opened", true)
             put("screen", screen)
         })
+    }
+
+    private fun handlePanelLayoutRead(params: JsonObject): JsonObject {
+        val includeCatalog = (params["include_catalog"] as? JsonPrimitive)?.booleanOrNull ?: true
+        val tabId = params.stringOrEmpty("tab_id").takeIf { it.isNotBlank() }
+        val payload = PanelLayoutSnapshotBuilder.buildJson(
+            config = lumiHomeRepository.config.value,
+            entities = lumiHomeRepository.state.value.entities,
+            filePath = lumiHomeRepository.layoutSnapshotPath(),
+            filterTabId = tabId,
+            includeCatalog = includeCatalog,
+        )
+        return ok(payload)
+    }
+
+    private fun handlePanelWidgetAdd(params: JsonObject): JsonObject {
+        val result = PanelLayoutMutator.addWidget(
+            config = lumiHomeRepository.config.value,
+            entities = lumiHomeRepository.state.value.entities,
+            tabId = params.stringOrEmpty("tab_id").takeIf { it.isNotBlank() },
+            kind = params.stringOrEmpty("kind").takeIf { it.isNotBlank() },
+            widgetType = params.stringOrEmpty("widget_type").takeIf { it.isNotBlank() },
+            widgetId = params.stringOrEmpty("widget_id").takeIf { it.isNotBlank() },
+            icon = params.stringOrEmpty("icon").takeIf { it.isNotBlank() },
+            displayName = params.stringOrEmpty("display_name").takeIf { it.isNotBlank() },
+            colSpan = params.intOrNull("col_span"),
+            rowSpan = params.intOrNull("row_span"),
+            col = params.intOrNull("col"),
+            row = params.intOrNull("row"),
+            useLiquidGlass = (params["use_liquid_glass"] as? JsonPrimitive)?.booleanOrNull,
+            colorArgb = PanelLayoutMutator.parseColorArg(params.stringOrEmpty("color").takeIf { it.isNotBlank() }),
+            opacity = params.doubleOrNull("opacity")?.toFloat(),
+        )
+        return result.fold(
+            onSuccess = { (nextConfig, payload) ->
+                lumiHomeRepository.updateConfig { nextConfig }
+                ok(payload)
+            },
+            onFailure = { error(it.message ?: "falha ao adicionar widget") },
+        )
+    }
+
+    private fun handlePanelWidgetUpdate(params: JsonObject): JsonObject {
+        val hasDisplayName = params.containsKey("display_name")
+        val result = PanelLayoutMutator.updateWidget(
+            config = lumiHomeRepository.config.value,
+            entities = lumiHomeRepository.state.value.entities,
+            uid = params.stringOrEmpty("uid"),
+            tabId = params.stringOrEmpty("tab_id").takeIf { it.isNotBlank() },
+            col = params.intOrNull("col"),
+            row = params.intOrNull("row"),
+            colSpan = params.intOrNull("col_span"),
+            rowSpan = params.intOrNull("row_span"),
+            icon = params.stringOrEmpty("icon").takeIf { it.isNotBlank() },
+            displayName = if (hasDisplayName) params.stringOrEmpty("display_name") else null,
+            linkedEntityId = params.stringOrEmpty("entity_id").takeIf { it.isNotBlank() },
+            unlinkToSimulated = (params["unlink"] as? JsonPrimitive)?.booleanOrNull,
+            useLiquidGlass = (params["use_liquid_glass"] as? JsonPrimitive)?.booleanOrNull,
+            colorArgb = PanelLayoutMutator.parseColorArg(params.stringOrEmpty("color").takeIf { it.isNotBlank() }),
+            opacity = params.doubleOrNull("opacity")?.toFloat(),
+            resetStyle = (params["reset_style"] as? JsonPrimitive)?.booleanOrNull,
+        )
+        return result.fold(
+            onSuccess = { (nextConfig, payload) ->
+                lumiHomeRepository.updateConfig { nextConfig }
+                ok(payload)
+            },
+            onFailure = { error(it.message ?: "falha ao atualizar widget") },
+        )
+    }
+
+    private fun handlePanelWidgetRemove(params: JsonObject): JsonObject {
+        val result = PanelLayoutMutator.removeWidget(
+            config = lumiHomeRepository.config.value,
+            entities = lumiHomeRepository.state.value.entities,
+            uid = params.stringOrEmpty("uid").takeIf { it.isNotBlank() },
+            tabId = params.stringOrEmpty("tab_id").takeIf { it.isNotBlank() },
+            widgetType = params.stringOrEmpty("widget_type").takeIf { it.isNotBlank() },
+            displayName = params.stringOrEmpty("display_name").takeIf { it.isNotBlank() },
+        )
+        return result.fold(
+            onSuccess = { (nextConfig, payload) ->
+                lumiHomeRepository.updateConfig { nextConfig }
+                ok(payload)
+            },
+            onFailure = { error(it.message ?: "falha ao remover widget") },
+        )
+    }
+
+    private fun handlePanelTabManage(params: JsonObject): JsonObject {
+        val result = PanelLayoutMutator.manageTab(
+            config = lumiHomeRepository.config.value,
+            action = params.stringOrEmpty("action"),
+            tabId = params.stringOrEmpty("tab_id").takeIf { it.isNotBlank() },
+            label = params.stringOrEmpty("label").takeIf { it.isNotBlank() },
+            index = params.intOrNull("index"),
+        )
+        return result.fold(
+            onSuccess = { (nextConfig, payload) ->
+                lumiHomeRepository.updateConfig { nextConfig }
+                ok(payload)
+            },
+            onFailure = { error(it.message ?: "falha ao gerenciar abas") },
+        )
+    }
+
+    private fun handlePanelPrefsUpdate(params: JsonObject): JsonObject {
+        val result = PanelLayoutMutator.updatePrefs(
+            config = lumiHomeRepository.config.value,
+            homeTitle = params.stringOrEmpty("home_title").takeIf { it.isNotBlank() },
+            hideTopTabs = (params["hide_top_tabs"] as? JsonPrimitive)?.booleanOrNull,
+        )
+        return result.fold(
+            onSuccess = { (nextConfig, payload) ->
+                lumiHomeRepository.updateConfig { nextConfig }
+                ok(payload)
+            },
+            onFailure = { error(it.message ?: "falha ao atualizar preferências") },
+        )
     }
 
     private suspend fun handleHomeStates(params: JsonObject): JsonObject {

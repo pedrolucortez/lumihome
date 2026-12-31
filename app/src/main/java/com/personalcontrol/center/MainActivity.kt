@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var spotifyLocalBridge: SpotifyLocalMediaBridge
     @Inject lateinit var spotifyLyricsClient: SpotifyLyricsClient
     @Inject lateinit var museGadgetManager: MuseGadgetManager
+    @Inject lateinit var brazilRadioPlayer: com.personalcontrol.center.core.common.BrazilRadioPlayer
     @Inject lateinit var appUpdateManager: com.personalcontrol.center.core.update.AppUpdateManager
 
     private val batteryPctState = mutableIntStateOf(-1)
@@ -321,6 +322,7 @@ class MainActivity : ComponentActivity() {
 
             val restWallpaper = rememberRestWallpaper(prefs)
             val museState by museGadgetManager.state.collectAsStateWithLifecycle()
+            val restRadioState by brazilRadioPlayer.state.collectAsStateWithLifecycle()
             val updateState by appUpdateManager.state.collectAsStateWithLifecycle()
             LaunchedEffect(isIdleLocked, prefs.restDisplayMode) {
                 museGadgetManager.updateStandbyState(isIdleLocked, prefs.restDisplayMode.name.lowercase())
@@ -430,6 +432,10 @@ class MainActivity : ComponentActivity() {
                         batteryPct = batteryPct,
                         weather = weather,
                         playback = restSnapshot?.spotify,
+                        radioState = restRadioState,
+                        onRadioToggle = { brazilRadioPlayer.togglePlayPause() },
+                        onRadioPrevious = { brazilRadioPlayer.previousStation() },
+                        onRadioNext = { brazilRadioPlayer.nextStation() },
                         lyricsEnabled = prefs.restMusicLyricsEnabled,
                         lyricsState = restLyricsState,
                         onToggleLyrics = { enabled ->

@@ -47,6 +47,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.File
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -86,24 +87,56 @@ class LumiHomeRepository @Inject constructor(
     private val mutable = MutableStateFlow(HomeConnection())
     val state = mutable.asStateFlow()
     private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
+    private val layoutSnapshotFile = File(context.filesDir, "lumi_panel_layout.json")
+    private val prettyJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private val mutableConfig = MutableStateFlow(
         prefs.getString("home_config", null)
             ?.let { raw -> runCatching { json.decodeFromString<HomeConfig>(raw) }.getOrNull() } ?: HomeConfig(),
     )
     val config = mutableConfig.asStateFlow()
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    init {
+        syncLayoutSnapshotFile()
+    }
+
+    fun layoutSnapshotPath(): String = layoutSnapshotFile.absolutePath
+
+    fun syncLayoutSnapshotFile() {
+        val cfg = mutableConfig.value
+        val entities = mutable.value.entities
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val snapshot = PanelLayoutSnapshotBuilder.buildJson(
+                    config = cfg,
+                    entities = entities,
+                    filePath = layoutSnapshotFile.absolutePath,
+                    includeCatalog = true,
+                )
+                val tmp = File(layoutSnapshotFile.parentFile, "${layoutSnapshotFile.name}.tmp")
+                tmp.writeText(prettyJson.encodeToString(JsonObject.serializer(), snapshot), Charsets.UTF_8)
+                if (!tmp.renameTo(layoutSnapshotFile)) {
+                    layoutSnapshotFile.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
     fun updateConfig(change: (HomeConfig) -> HomeConfig) {
         val updated = mutableConfig.updateAndGet(change)
         prefs.edit().putString("home_config", json.encodeToString(updated)).apply()
+        syncLayoutSnapshotFile()
     }
 
     fun reloadFromStorage() {
         mutableConfig.value = prefs.getString("home_config", null)
             ?.let { raw -> runCatching { json.decodeFromString<HomeConfig>(raw) }.getOrNull() } ?: HomeConfig()
+        syncLayoutSnapshotFile()
         credentialsVersion.update { it + 1 }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val credentialsVersion = MutableStateFlow(0)
     private val socket = MutableStateFlow<HomeSocket?>(null)
     private val lock = Any()

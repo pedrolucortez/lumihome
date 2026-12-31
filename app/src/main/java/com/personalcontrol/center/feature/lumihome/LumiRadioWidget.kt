@@ -1,5 +1,22 @@
 package com.personalcontrol.center.feature.lumihome
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,9 +31,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -27,13 +46,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +79,7 @@ internal fun BrazilRadioWidget(
     val style = LocalCardStyle.current
     val state by vm.brazilRadio.collectAsStateWithLifecycle()
     var showBrowser by remember { mutableStateOf(false) }
+    var showVolumeMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         vm.ensureBrazilRadioLoaded()
@@ -75,56 +100,107 @@ internal fun BrazilRadioWidget(
         else -> "Emissoras do Brasil ao vivo"
     }
 
+    val starScale by animateFloatAsState(
+        targetValue = if (isFav) 1.18f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "radioStarScale",
+    )
+    val playBg by animateColorAsState(
+        targetValue = if (state.playing) style.accent.copy(alpha = 0.32f) else style.ink.copy(alpha = 0.14f),
+        animationSpec = tween(220),
+        label = "radioPlayBg",
+    )
+    val playBorder by animateColorAsState(
+        targetValue = if (state.playing) style.accent else style.ink.copy(alpha = 0.24f),
+        animationSpec = tween(220),
+        label = "radioPlayBorder",
+    )
+
+    val liveHaloPulse = if (state.playing && !state.buffering) {
+        val transition = rememberInfiniteTransition(label = "radioLivePulse")
+        val p by transition.animateFloat(
+            initialValue = 0.92f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1_100, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "radioPulseScale",
+        )
+        p
+    } else 1f
+
     Column(
         modifier
             .panelCard(style.background)
             .panelSwipe(
                 previous = { vm.previousBrazilRadioStation() },
                 next = { vm.nextBrazilRadioStation() },
-                canSwitch = state.stations.size > 1,
+                canSwitch = state.favorites.size > 1 || state.stations.size > 1,
             )
             .padding(10.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Cabeçalho com favicon, nome da estação, favorita e busca
+        // Cabeçalho limpo: favicon com halo animado, estação, estrela e menu sanduíche
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StationBadge(
-                favicon = currentStation?.favicon.orEmpty(),
-                size = 34.dp,
-                tint = if (state.playing) radioLiveColor else style.accent,
-                bg = style.ink.copy(alpha = 0.10f),
-                modifier = Modifier.clickable { showBrowser = true },
-            )
+            Box(
+                modifier = Modifier.size(38.dp).clickable { showBrowser = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state.playing && !state.buffering) {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .graphicsLayer {
+                                scaleX = liveHaloPulse
+                                scaleY = liveHaloPulse
+                            }
+                            .clip(RoundedCornerShape(11.dp))
+                            .border(1.5.dp, radioLiveColor.copy(alpha = 0.55f), RoundedCornerShape(11.dp)),
+                    )
+                }
+                StationBadge(
+                    favicon = currentStation?.favicon.orEmpty(),
+                    size = 34.dp,
+                    tint = if (state.playing) radioLiveColor else style.accent,
+                    bg = style.ink.copy(alpha = 0.10f),
+                )
+            }
             Column(
                 Modifier
                     .weight(1f)
                     .clickable { showBrowser = true },
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (state.playing && !state.buffering) {
-                        Box(
-                            Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(radioLiveColor),
+                AnimatedContent(
+                    targetState = currentStation?.name ?: "Rádio Brasil",
+                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+                    label = "radioStationTitle",
+                ) { stationTitle ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        if (state.playing && !state.buffering) {
+                            RadioEqualizerBars(
+                                playing = true,
+                                color = radioLiveColor,
+                                modifier = Modifier.height(11.dp),
+                            )
+                        }
+                        Text(
+                            text = stationTitle,
+                            color = style.ink,
+                            fontFamily = UrbanistFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = currentStation?.name ?: "Rádio Brasil",
-                        color = style.ink,
-                        fontFamily = UrbanistFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
                 if (subtitle != null) {
                     Text(
@@ -138,139 +214,171 @@ internal fun BrazilRadioWidget(
                 }
             }
             if (currentStation != null) {
-                Icon(
-                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = if (isFav) "Remover favorita" else "Favoritar rádio",
-                    modifier = Modifier
-                        .size(20.dp)
+                Box(
+                    Modifier
+                        .size(28.dp)
                         .clip(CircleShape)
                         .clickable { vm.toggleBrazilRadioFavorite(currentStation) },
-                    tint = if (isFav) radioStarColor else style.ink.copy(alpha = 0.7f),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = if (isFav) "Remover favorita" else "Favoritar rádio",
+                        modifier = Modifier.size(19.dp).graphicsLayer {
+                            scaleX = starScale
+                            scaleY = starScale
+                        },
+                        tint = if (isFav) radioStarColor else style.ink.copy(alpha = 0.72f),
+                    )
+                }
             }
             Box(
                 Modifier
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(50))
+                    .size(28.dp)
+                    .clip(CircleShape)
                     .background(style.ink.copy(alpha = 0.12f))
-                    .border(0.75.dp, style.ink.copy(alpha = 0.22f), RoundedCornerShape(50))
-                    .clickable { showBrowser = true }
-                    .padding(horizontal = 8.dp),
+                    .border(0.75.dp, style.ink.copy(alpha = 0.22f), CircleShape)
+                    .clickable { showBrowser = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Pesquisar rádios brasileiras",
-                        modifier = Modifier.size(14.dp),
-                        tint = style.ink,
-                    )
-                    Text(
-                        text = "Buscar",
-                        color = style.ink,
-                        fontFamily = UrbanistFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = "Favoritas e buscar rádios",
+                    modifier = Modifier.size(16.dp),
+                    tint = style.ink,
+                )
             }
         }
 
-        // Categorias rápidas
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            BrazilRadioCategory.entries.forEach { cat ->
-                val active = state.category == cat && state.searchQuery.isEmpty()
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (active) style.accent.copy(alpha = 0.28f) else style.ink.copy(alpha = 0.08f))
-                        .border(0.75.dp, if (active) style.accent else style.ink.copy(alpha = 0.16f), RoundedCornerShape(50))
-                        .clickable { vm.selectBrazilRadioCategory(cat) }
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        text = cat.label,
-                        color = style.ink,
-                        fontFamily = UrbanistFamily,
-                        fontSize = 10.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-
-        // Controles de transporte e volume
+        // Controles limpos: setinhas ao lado do play + ícone de volume que abre slider em popup
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(style.ink.copy(alpha = 0.10f))
-                    .clickable { vm.previousBrazilRadioStation() },
-                contentAlignment = Alignment.Center,
+            Spacer(Modifier.size(30.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Rounded.SkipPrevious, "Rádio anterior", Modifier.size(16.dp), tint = style.ink)
-            }
-            Box(
-                Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(if (state.playing) style.accent.copy(alpha = 0.30f) else style.ink.copy(alpha = 0.14f))
-                    .border(1.dp, if (state.playing) style.accent else style.ink.copy(alpha = 0.24f), CircleShape)
-                    .clickable { vm.toggleBrazilRadio() },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (state.buffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = style.ink,
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (state.playing) "Pausar rádio" else "Ouvir rádio",
-                        modifier = Modifier.size(18.dp),
-                        tint = style.ink,
-                    )
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(style.ink.copy(alpha = 0.10f))
+                        .clickable { vm.previousBrazilRadioStation() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.ChevronLeft, "Rádio anterior", Modifier.size(20.dp), tint = style.ink)
+                }
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(playBg)
+                        .border(1.dp, playBorder, CircleShape)
+                        .clickable { vm.toggleBrazilRadio() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedContent(
+                        targetState = Pair(state.buffering, state.playing),
+                        transitionSpec = {
+                            (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.78f)) togetherWith
+                                (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.78f))
+                        },
+                        label = "radioPlayIcon",
+                    ) { (isBuffering, isPlaying) ->
+                        if (isBuffering) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = style.ink,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) "Pausar rádio" else "Ouvir rádio",
+                                modifier = Modifier.size(20.dp),
+                                tint = style.ink,
+                            )
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(style.ink.copy(alpha = 0.10f))
+                        .clickable { vm.nextBrazilRadioStation() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.ChevronRight, "Próxima rádio", Modifier.size(20.dp), tint = style.ink)
                 }
             }
-            Box(
-                Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(style.ink.copy(alpha = 0.10f))
-                    .clickable { vm.nextBrazilRadioStation() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.SkipNext, "Próxima rádio", Modifier.size(16.dp), tint = style.ink)
+
+            Box {
+                val volIcon = when {
+                    state.volume <= 0.06f -> Icons.AutoMirrored.Rounded.VolumeOff
+                    state.volume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                    else -> Icons.AutoMirrored.Rounded.VolumeUp
+                }
+                Box(
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(if (showVolumeMenu) style.accent.copy(alpha = 0.28f) else style.ink.copy(alpha = 0.10f))
+                        .border(0.75.dp, if (showVolumeMenu) style.accent else Color.Transparent, CircleShape)
+                        .clickable { showVolumeMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(volIcon, "Volume da rádio", Modifier.size(17.dp), tint = style.ink)
+                }
+                DropdownMenu(
+                    expanded = showVolumeMenu,
+                    onDismissRequest = { showVolumeMenu = false },
+                    offset = DpOffset(0.dp, (-6).dp),
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = Color(0xFF101918).copy(alpha = 0.90f),
+                    tonalElevation = 0.dp,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                ) {
+                    Column(
+                        modifier = Modifier.width(210.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "Volume da rádio",
+                                color = Color(0xFFF4F6F7),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "${(state.volume * 100f).roundToInt()}%",
+                                color = Color(0xFF80CBC4),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Slider(
+                            value = state.volume,
+                            onValueChange = { vm.setBrazilRadioVolume(it) },
+                            valueRange = 0.05f..1f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFF80CBC4),
+                                activeTrackColor = Color(0xFF80CBC4),
+                                inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            ),
+                        )
+                    }
+                }
             }
-            Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, Modifier.size(13.dp), tint = style.ink.copy(alpha = 0.65f))
-            Slider(
-                value = state.volume,
-                onValueChange = { vm.setBrazilRadioVolume(it) },
-                valueRange = 0.05f..1f,
-                modifier = Modifier.weight(1f).height(20.dp),
-                colors = SliderDefaults.colors(
-                    thumbColor = style.accent,
-                    activeTrackColor = style.accent,
-                    inactiveTrackColor = style.ink.copy(alpha = 0.20f),
-                ),
-            )
-            Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(13.dp), tint = style.ink.copy(alpha = 0.65f))
         }
     }
 
@@ -295,6 +403,46 @@ internal fun BrazilRadioWidget(
 
 private fun LumiHomeViewModel.selectCategoryOrReload(category: BrazilRadioCategory) {
     selectBrazilRadioCategory(category, force = true)
+}
+
+@Composable
+private fun RadioEqualizerBars(
+    playing: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val phase = if (playing) {
+        val transition = rememberInfiniteTransition(label = "radioEqBars")
+        val p by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1_100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "radioEqPhase",
+        )
+        p
+    } else 0f
+    val offsets = listOf(0.0f, 1.7f, 3.1f, 4.5f)
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        offsets.forEach { offset ->
+            val frac = if (playing) {
+                0.28f + 0.72f * ((sin(phase * 2f * PI + offset).toFloat() + 1f) * 0.5f)
+            } else 0.25f
+            Box(
+                modifier = Modifier
+                    .width(2.2.dp)
+                    .fillMaxHeight(frac)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color),
+            )
+        }
+    }
 }
 
 @Composable
@@ -335,6 +483,11 @@ private fun BrazilRadioBrowserDialog(
     onRetry: () -> Unit,
 ) {
     var searchInput by remember(state.searchQuery) { mutableStateOf(state.searchQuery) }
+    LaunchedEffect(Unit) {
+        if (state.searchQuery.isEmpty() && state.favorites.isNotEmpty()) {
+            onSelectCategory(BrazilRadioCategory.FAVORITES)
+        }
+    }
     val quickSuggestions = remember {
         listOf("Jovem Pan", "CBN", "BandNews", "Antena 1", "Mix FM", "Alpha FM", "Itatiaia", "Gaúcha", "Tupi", "89 FM")
     }
@@ -448,18 +601,24 @@ private fun BrazilRadioBrowserDialog(
                     }
                 }
 
-                // Categorias
+                // Favoritas primeiro + demais categorias de exploração
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    BrazilRadioCategory.entries.forEach { cat ->
-                        val label = if (cat == BrazilRadioCategory.FAVORITES && state.favorites.isNotEmpty()) {
-                            "${cat.label} (${state.favorites.size})"
-                        } else {
-                            cat.label
+                    val orderedCategories = remember {
+                        listOf(BrazilRadioCategory.FAVORITES, BrazilRadioCategory.POPULAR) +
+                            BrazilRadioCategory.entries.filter {
+                                it != BrazilRadioCategory.FAVORITES && it != BrazilRadioCategory.POPULAR
+                            }
+                    }
+                    orderedCategories.forEach { cat ->
+                        val label = when {
+                            cat == BrazilRadioCategory.FAVORITES -> "Favoritas (${state.favorites.size})"
+                            cat == BrazilRadioCategory.POPULAR -> "Populares BR"
+                            else -> cat.label
                         }
                         LumiChip(
                             label = label,

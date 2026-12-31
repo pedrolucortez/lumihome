@@ -168,7 +168,7 @@ fun LumiCenterPanel(
                 "clock" -> ClockCard(modifier)
                 "weather" -> PanelWeather(
                     weather,
-                    tile.cardStyle == null && "clima" !in config.panelCardOverrides,
+                    !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
                     modifier,
                 ) { onModule("clima") }
                 "camera" -> PanelCameraCarousel(cameras, vm, modifier) { onModule("cameras") }
@@ -180,6 +180,7 @@ fun LumiCenterPanel(
                     modifier = modifier,
                     openSettings = { onModule("config:widgets") },
                     onOpenModule = onModule,
+                    tileUid = tile.uid,
                 )
             }
         }
@@ -338,16 +339,33 @@ fun LumiCenterPanel(
                     domain = ent?.domain,
                     initialIcon = widget.icon,
                     initialLabel = widget.displayName ?: ent?.name.orEmpty(),
+                    initialEntityId = if (widget.type == "entity") widget.id else null,
+                    entities = connection.entities,
                     onDismiss = { editingIconTile = null },
-                    onSave = { iconKey, label ->
+                    onSave = { iconKey, label, linkedEntityId ->
                         val next = layoutTiles.map { t ->
                             if (t.uid == target.uid && t.widget != null) {
-                                t.copy(widget = t.widget.copy(icon = iconKey, displayName = label))
+                                val updatedWidget = if (linkedEntityId != null) {
+                                    t.widget.copy(
+                                        type = "entity",
+                                        id = linkedEntityId,
+                                        icon = iconKey,
+                                        displayName = label,
+                                    )
+                                } else {
+                                    t.widget.copy(
+                                        type = "custom_static",
+                                        id = "unlinked",
+                                        icon = iconKey,
+                                        displayName = label,
+                                    )
+                                }
+                                t.copy(widget = updatedWidget)
                             } else t
                         }
                         saveLayout(next)
                         editingIconTile = null
-                        vm.notify("Widget atualizado.")
+                        vm.notify(if (linkedEntityId != null) "Dispositivo vinculado." else "Widget atualizado.")
                     },
                 )
             }
@@ -361,17 +379,31 @@ fun LumiCenterPanel(
                 "music" -> "musica"
                 else -> "widget1"
             }
+            val supportsBackdrop = target.kind in setOf("home_work", "home_casa", "home_weather", "weather")
             WidgetStyleDialog(
                 initialStyle = target.cardStyle ?: config.cardStyle(fallbackKey),
                 hasCustomStyle = target.cardStyle != null,
+                supportsBackdropToggle = supportsBackdrop,
+                initialUseLiquidGlass = target.useLiquidGlass,
+                onUseLiquidGlass = {
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = null, useLiquidGlass = true) else it
+                    })
+                    stylingTile = null
+                    vm.notify("Widget configurado em Liquid Glass.")
+                },
                 onDismiss = { stylingTile = null },
                 onResetDefault = {
-                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = null) else it })
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = null, useLiquidGlass = false) else it
+                    })
                     stylingTile = null
                     vm.notify("Aparência restaurada para o padrão.")
                 },
                 onSave = { newStyle ->
-                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = newStyle) else it })
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = newStyle, useLiquidGlass = true) else it
+                    })
                     stylingTile = null
                     vm.notify("Aparência do widget atualizada.")
                 },
@@ -492,6 +524,22 @@ internal fun PanelDevice(
         isStatelessTrigger -> triggered
         else -> device.on || device.climateOn
     }
+    var animToken by remember { mutableIntStateOf(0) }
+    var animBurst by remember { mutableStateOf(false) }
+    var prevActive by remember { mutableStateOf(isActive) }
+    LaunchedEffect(isActive) {
+        if (isActive != prevActive) {
+            prevActive = isActive
+            animToken += 1
+        }
+    }
+    LaunchedEffect(animToken) {
+        if (animToken > 0) {
+            animBurst = true
+            delay(3_000L)
+            animBurst = false
+        }
+    }
     val style = LocalCardStyle.current
     val cardBg by animateColorAsState(
         targetValue = if (isActive) style.activeBackground else style.background,
@@ -509,6 +557,7 @@ internal fun PanelDevice(
         modifier
             .panelCard(cardBg)
             .clickable(enabled = device.available) {
+                animToken += 1
                 when (device.domain) {
                     "lock" -> vm.command("lock", if (device.state == "locked") "unlock" else "lock", device.id)
                     "cover" -> vm.command(
@@ -519,11 +568,11 @@ internal fun PanelDevice(
                     "media_player" -> vm.command("media_player", if (device.on) "turn_off" else "turn_on", device.id)
                     "automation" -> {
                         vm.command("automation", "trigger", device.id)
-                        scope.launch { triggered = true; kotlinx.coroutines.delay(1_400L); triggered = false }
+                        scope.launch { triggered = true; delay(3_000L); triggered = false }
                     }
                     "scene", "script" -> {
                         vm.command(device.domain, "turn_on", device.id)
-                        scope.launch { triggered = true; kotlinx.coroutines.delay(1_400L); triggered = false }
+                        scope.launch { triggered = true; delay(3_000L); triggered = false }
                     }
                     else -> vm.toggle(device)
                 }
@@ -544,6 +593,7 @@ internal fun PanelDevice(
                     SmartDeviceAnimatedIcon(
                         iconKey = resolvedIcon,
                         active = isActive,
+                        animateMotion = animBurst,
                         color = ink,
                         backgroundColor = cardBg,
                         modifier = Modifier.size(20.dp),
@@ -569,6 +619,7 @@ internal fun PanelDevice(
                 SmartDeviceAnimatedIcon(
                     iconKey = resolvedIcon,
                     active = isActive,
+                    animateMotion = animBurst,
                     color = ink,
                     backgroundColor = cardBg,
                     modifier = Modifier.size(38.dp),

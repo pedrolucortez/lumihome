@@ -419,7 +419,11 @@ class BrazilRadioPlayer @Inject constructor(
 
     fun nextStation() {
         val current = _state.value
-        val list = current.stations
+        val list = if (current.favorites.size > 1 && current.searchQuery.isEmpty()) {
+            current.favorites
+        } else {
+            current.stations.ifEmpty { current.favorites }
+        }
         if (list.isEmpty()) return
         val idx = list.indexOfFirst { it.id == current.currentStation?.id || it.url == current.currentStation?.url }
         val nextIdx = if (idx >= 0) (idx + 1) % list.size else 0
@@ -428,7 +432,11 @@ class BrazilRadioPlayer @Inject constructor(
 
     fun previousStation() {
         val current = _state.value
-        val list = current.stations
+        val list = if (current.favorites.size > 1 && current.searchQuery.isEmpty()) {
+            current.favorites
+        } else {
+            current.stations.ifEmpty { current.favorites }
+        }
         if (list.isEmpty()) return
         val idx = list.indexOfFirst { it.id == current.currentStation?.id || it.url == current.currentStation?.url }
         val prevIdx = if (idx >= 0) (idx - 1 + list.size) % list.size else list.lastIndex

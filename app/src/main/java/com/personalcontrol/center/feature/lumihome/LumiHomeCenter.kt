@@ -1,9 +1,14 @@
 package com.personalcontrol.center.feature.lumihome
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -63,6 +68,7 @@ import androidx.compose.material3.Text
 import com.personalcontrol.center.core.design.LocalAnimationsEnabled
 import com.personalcontrol.center.core.design.UrbanistFamily
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.personalcontrol.center.R
 import com.personalcontrol.center.integrations.weather.WeatherSnapshot
 import java.time.Instant
@@ -178,7 +184,7 @@ fun LumiHomeScreen(
                     modifier,
                     onWork,
                     accent = true,
-                    showPhoto = tile.cardStyle == null,
+                    showPhoto = !tile.useLiquidGlass && tile.cardStyle == null,
                 )
                 "home_casa" -> ImageTile(
                     R.drawable.lumi_home_casa,
@@ -186,12 +192,12 @@ fun LumiHomeScreen(
                     Icons.Rounded.Home,
                     modifier,
                     { onModule("casa") },
-                    showPhoto = tile.cardStyle == null,
+                    showPhoto = !tile.useLiquidGlass && tile.cardStyle == null,
                 )
                 "home_agenda" -> LumiAgendaPreview(snapshot, modifier, viewModel::createReminder) { onModule("agenda") }
                 "home_weather", "weather" -> WeatherTile(
                     weather,
-                    tile.cardStyle == null && "clima" !in config.panelCardOverrides,
+                    !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
                     modifier,
                 ) { onModule("clima") }
                 "home_stopwatch" -> StopwatchTile(viewModel.tools, modifier)
@@ -206,6 +212,7 @@ fun LumiHomeScreen(
                     modifier = modifier,
                     openSettings = { onModule("config:widgets") },
                     onOpenModule = onModule,
+                    tileUid = tile.uid,
                 )
             }
         }
@@ -399,16 +406,33 @@ fun LumiHomeScreen(
                     domain = ent?.domain,
                     initialIcon = widget.icon,
                     initialLabel = widget.displayName ?: ent?.name.orEmpty(),
+                    initialEntityId = if (widget.type == "entity") widget.id else null,
+                    entities = connection.entities,
                     onDismiss = { editingIconTile = null },
-                    onSave = { iconKey, label ->
+                    onSave = { iconKey, label, linkedEntityId ->
                         val next = layoutTiles.map { t ->
                             if (t.uid == target.uid && t.widget != null) {
-                                t.copy(widget = t.widget.copy(icon = iconKey, displayName = label))
+                                val updatedWidget = if (linkedEntityId != null) {
+                                    t.widget.copy(
+                                        type = "entity",
+                                        id = linkedEntityId,
+                                        icon = iconKey,
+                                        displayName = label,
+                                    )
+                                } else {
+                                    t.widget.copy(
+                                        type = "custom_static",
+                                        id = "unlinked",
+                                        icon = iconKey,
+                                        displayName = label,
+                                    )
+                                }
+                                t.copy(widget = updatedWidget)
                             } else t
                         }
                         saveLayout(next)
                         editingIconTile = null
-                        viewModel.notify("Widget atualizado.")
+                        viewModel.notify(if (linkedEntityId != null) "Dispositivo vinculado." else "Widget atualizado.")
                     },
                 )
             }
@@ -421,17 +445,31 @@ fun LumiHomeScreen(
                 "music" -> "musica"
                 else -> "widget1"
             }
+            val supportsBackdrop = target.kind in setOf("home_work", "home_casa", "home_weather", "weather")
             WidgetStyleDialog(
                 initialStyle = target.cardStyle ?: config.cardStyle(fallbackKey),
                 hasCustomStyle = target.cardStyle != null,
+                supportsBackdropToggle = supportsBackdrop,
+                initialUseLiquidGlass = target.useLiquidGlass,
+                onUseLiquidGlass = {
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = null, useLiquidGlass = true) else it
+                    })
+                    stylingTile = null
+                    viewModel.notify("Widget configurado em Liquid Glass.")
+                },
                 onDismiss = { stylingTile = null },
                 onResetDefault = {
-                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = null) else it })
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = null, useLiquidGlass = false) else it
+                    })
                     stylingTile = null
                     viewModel.notify("Aparência restaurada para o padrão.")
                 },
                 onSave = { newStyle ->
-                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = newStyle) else it })
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = newStyle, useLiquidGlass = true) else it
+                    })
                     stylingTile = null
                     viewModel.notify("Aparência do widget atualizada.")
                 },
@@ -749,7 +787,7 @@ internal fun LumiCustomTabScreen(
                     modifier,
                     onWork,
                     accent = true,
-                    showPhoto = tile.cardStyle == null,
+                    showPhoto = !tile.useLiquidGlass && tile.cardStyle == null,
                 )
                 "home_casa" -> ImageTile(
                     R.drawable.lumi_home_casa,
@@ -757,12 +795,12 @@ internal fun LumiCustomTabScreen(
                     Icons.Rounded.Home,
                     modifier,
                     { onModule("casa") },
-                    showPhoto = tile.cardStyle == null,
+                    showPhoto = !tile.useLiquidGlass && tile.cardStyle == null,
                 )
                 "home_agenda" -> LumiAgendaPreview(snapshot, modifier, vm::createReminder) { onModule("agenda") }
                 "home_weather", "weather" -> WeatherTile(
                     weather,
-                    tile.cardStyle == null && "clima" !in config.panelCardOverrides,
+                    !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
                     modifier,
                 ) { onModule("clima") }
                 "home_stopwatch" -> StopwatchTile(vm.tools, modifier)
@@ -777,6 +815,7 @@ internal fun LumiCustomTabScreen(
                     modifier = modifier,
                     openSettings = { onModule("config:widgets") },
                     onOpenModule = onModule,
+                    tileUid = tile.uid,
                 )
             }
         }
@@ -937,33 +976,64 @@ internal fun LumiCustomTabScreen(
                     domain = ent?.domain,
                     initialIcon = widget.icon,
                     initialLabel = widget.displayName ?: ent?.name.orEmpty(),
+                    initialEntityId = if (widget.type == "entity") widget.id else null,
+                    entities = connection.entities,
                     onDismiss = { editingIconTile = null },
-                    onSave = { iconKey, label ->
+                    onSave = { iconKey, label, linkedEntityId ->
                         val next = layoutTiles.map { t ->
                             if (t.uid == target.uid && t.widget != null) {
-                                t.copy(widget = t.widget.copy(icon = iconKey, displayName = label))
+                                val updatedWidget = if (linkedEntityId != null) {
+                                    t.widget.copy(
+                                        type = "entity",
+                                        id = linkedEntityId,
+                                        icon = iconKey,
+                                        displayName = label,
+                                    )
+                                } else {
+                                    t.widget.copy(
+                                        type = "custom_static",
+                                        id = "unlinked",
+                                        icon = iconKey,
+                                        displayName = label,
+                                    )
+                                }
+                                t.copy(widget = updatedWidget)
                             } else t
                         }
                         saveLayout(next)
                         editingIconTile = null
-                        vm.notify("Widget atualizado.")
+                        vm.notify(if (linkedEntityId != null) "Dispositivo vinculado." else "Widget atualizado.")
                     },
                 )
             }
         }
         stylingTile?.let { target ->
             val fallbackKey = target.styleKey ?: "widget1"
+            val supportsBackdrop = target.kind in setOf("home_work", "home_casa", "home_weather", "weather")
             WidgetStyleDialog(
                 initialStyle = target.cardStyle ?: config.cardStyle(fallbackKey),
                 hasCustomStyle = target.cardStyle != null,
+                supportsBackdropToggle = supportsBackdrop,
+                initialUseLiquidGlass = target.useLiquidGlass,
+                onUseLiquidGlass = {
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = null, useLiquidGlass = true) else it
+                    })
+                    stylingTile = null
+                    vm.notify("Widget configurado em Liquid Glass.")
+                },
                 onDismiss = { stylingTile = null },
                 onResetDefault = {
-                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = null) else it })
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = null, useLiquidGlass = false) else it
+                    })
                     stylingTile = null
                     vm.notify("Aparência restaurada para o padrão.")
                 },
                 onSave = { newStyle ->
-                    saveLayout(layoutTiles.map { if (it.uid == target.uid) it.copy(cardStyle = newStyle) else it })
+                    saveLayout(layoutTiles.map {
+                        if (it.uid == target.uid) it.copy(cardStyle = newStyle, useLiquidGlass = true) else it
+                    })
                     stylingTile = null
                     vm.notify("Aparência do widget atualizada.")
                 },
@@ -1458,6 +1528,7 @@ internal fun LumiMainHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            HeaderRadioPauseChip(vm = vm)
             onMuse?.let { MuseAction(onClick = it) }
             trailingPrefix?.invoke()
             Row(
@@ -1560,6 +1631,76 @@ internal fun BackAction(modifier: Modifier = Modifier, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", Modifier.size(18.dp), tint = LumiText)
         LumiLabel("Voltar", 13, LumiText, true)
+    }
+}
+
+@Composable
+private fun HeaderRadioPauseChip(vm: LumiHomeViewModel) {
+    val state by vm.brazilRadio.collectAsStateWithLifecycle()
+    val station = state.currentStation
+    val visible = state.playing && station != null
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f),
+        exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.85f),
+    ) {
+        if (station != null) {
+            Row(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(pill)
+                    .background(LumiSurface)
+                    .border(1.dp, edge, pill)
+                    .clickable { vm.toggleBrazilRadio() }
+                    .padding(start = 5.dp, end = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(modifier = Modifier.size(26.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(LumiText.copy(alpha = 0.12f))
+                            .border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.72f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Radio, null, Modifier.size(14.dp), tint = Color(0xFF4ADE80))
+                        if (station.favicon.isNotBlank()) {
+                            AsyncImage(
+                                model = station.favicon,
+                                contentDescription = station.name,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF4ADE80))
+                            .border(1.dp, Color(0xFF101918), CircleShape),
+                    )
+                }
+                if (state.buffering) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = LumiText,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Pause,
+                        contentDescription = "Pausar rádio",
+                        modifier = Modifier.size(17.dp),
+                        tint = LumiText,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1675,7 +1816,12 @@ private fun ImageTile(
 private fun WeatherTile(weather: WeatherSnapshot?, picture: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val style = LocalCardStyle.current
     val ink = if (picture) Color.White else style.ink
-    BoxWithConstraints(modifier.clip(cardShape).background(style.background).border(1.dp, edge, cardShape).clickable(onClick = onClick)) {
+    val boxMod = if (picture) {
+        modifier.clip(cardShape).background(style.background).border(1.dp, edge, cardShape).clickable(onClick = onClick)
+    } else {
+        modifier.panelCard(style.background).clickable(onClick = onClick)
+    }
+    BoxWithConstraints(boxMod) {
         if (picture) WeatherWidgetBackdrop(weather)
         val iconTint = if (picture) Color(0xFFFFAB19) else style.accent
         if (maxWidth >= 220.dp) {
