@@ -149,23 +149,49 @@ internal fun SmartDeviceAnimatedIcon(
         label = "smartIconProgress",
     )
 
-    // Smooth finite rotation for spinning icons so they decelerate naturally instead of snapping.
+    // Smooth continuous spin for fan & AC while ON; finite decelerating spin for LED pulse.
     val rotationTurns = remember(resolvedKey) { Animatable(0f) }
     LaunchedEffect(animateMotion, resolvedKey) {
-        if (animateMotion && resolvedKey in setOf("ventilador", "ar", "led")) {
-            val delta = when (resolvedKey) {
-                "ventilador" -> 3.0f
-                "ar" -> 0.5f
-                else -> 0.5f
-            }
+        if (animateMotion && resolvedKey == "led") {
             rotationTurns.animateTo(
-                targetValue = rotationTurns.value + delta,
+                targetValue = rotationTurns.value + 0.5f,
                 animationSpec = tween(durationMillis = 2_800, easing = FastOutSlowInEasing),
             )
         }
     }
 
-    val phase = if (animateMotion && resolvedKey !in setOf("ventilador", "ar", "led")) {
+    val continuousFanTurns = if (active && resolvedKey == "ventilador") {
+        val transition = rememberInfiniteTransition(label = "fanSpinLoop")
+        val t by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "fanSpinTurns",
+        )
+        t
+    } else 0f
+
+    val continuousAcTurns = if (active && resolvedKey == "ar") {
+        val transition = rememberInfiniteTransition(label = "acSpinLoop")
+        val t by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4_500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "acSpinTurns",
+        )
+        t
+    } else 0f
+
+    val phase = if (
+        (active && resolvedKey == "ar") ||
+        (animateMotion && resolvedKey !in setOf("ventilador", "ar", "led"))
+    ) {
         val transition = rememberInfiniteTransition(label = "smartIconLoop")
         val p by transition.animateFloat(
             initialValue = 0f,
@@ -183,8 +209,8 @@ internal fun SmartDeviceAnimatedIcon(
         val stroke = 2.4.dp.toPx()
         when (resolvedKey) {
             "luz" -> drawBulbIcon(stateProgress, phase, animateMotion, color, stroke)
-            "ventilador" -> drawFanIcon(rotationTurns.value, active || animateMotion, color, stroke)
-            "ar" -> drawAcIcon(stateProgress, rotationTurns.value, phase, animateMotion, color, stroke)
+            "ventilador" -> drawFanIcon(continuousFanTurns, active, color, stroke)
+            "ar" -> drawAcIcon(stateProgress, continuousAcTurns, phase, active, color, stroke)
             "tomada" -> drawOutletIcon(stateProgress, phase, animateMotion, color, backgroundColor, stroke)
             "cadeado" -> drawLockIcon(stateProgress, color, backgroundColor, stroke)
             "persiana" -> drawBlindsIcon(stateProgress, color, stroke)

@@ -98,6 +98,7 @@ private val widgetIcons = linkedMapOf(
     "ambient_noise" to Icons.Rounded.GraphicEq,
     "brazil_radio" to Icons.Rounded.Radio,
     "gate" to Icons.Rounded.DoorFront,
+    "muse_space" to Icons.Rounded.AutoAwesome,
 )
 private val widgetDomains = setOf(
     "light", "switch", "fan", "climate", "cover", "lock",
@@ -201,6 +202,7 @@ internal fun PanelWidgetSlot(
         "ambient_noise" -> AmbientNoiseWidget(vm, modifier)
         "brazil_radio" -> BrazilRadioWidget(vm, modifier)
         "gate" -> GateOpenerWidget(vm, modifier)
+        "muse_space" -> MuseSpaceWidget(vm, modifier) { onOpenModule("muse") }
         "custom_static" -> SimulatedDeviceSlot(widget, tileUid, modifier)
         "entity" -> EntityOrFallbackSlot(widget, entities, vm, modifier, openSettings)
         "routine" -> RoutineOrFallbackSlot(widget, vm, modifier, openSettings)
@@ -608,6 +610,7 @@ internal fun PanelWidgetSettings(vm: LumiHomeViewModel) {
         val shortcutChoices = listOf(
             WidgetChoice(PanelWidget("youtube", "app", icon = "youtube"), "YouTube", "App oficial do YouTube"),
             WidgetChoice(PanelWidget("muse", "chat", icon = "muse"), "Muse", "Chat e assistente Meta Muse"),
+            WidgetChoice(PanelWidget("muse_space", "default", icon = "muse_space"), "Espaço do Muse", "Tela livre para a Muse exibir qualquer conteúdo"),
             WidgetChoice(PanelWidget("postit", "default", icon = "postit"), "Recados / Post-it", "Anotações rápidas da casa"),
             WidgetChoice(PanelWidget("redmine_summary", "default", icon = "redmine"), "Resumo do Redmine", "Horas do dia e tarefas abertas"),
             WidgetChoice(PanelWidget("next_event", "default", icon = "event"), "Próximo evento", "Contagem regressiva da agenda"),

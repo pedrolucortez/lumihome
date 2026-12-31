@@ -10,7 +10,7 @@ import javax.inject.Singleton
 /**
  * Tracks user inactivity and charging state to:
  * - Enter the selected standby display after the configured inactivity timeout.
- * - Release FLAG_KEEP_SCREEN_ON after 30 minutes on battery so the screen turns off.
+ * - Release FLAG_KEEP_SCREEN_ON whenever running on battery so the device respects system screen timeout.
  */
 @Singleton
 class IdleModeController @Inject constructor() {
@@ -20,7 +20,7 @@ class IdleModeController @Inject constructor() {
     private val _isCharging = MutableStateFlow(false)
     val isCharging: StateFlow<Boolean> = _isCharging.asStateFlow()
 
-    private val _allowScreenOffOnBattery = MutableStateFlow(false)
+    private val _allowScreenOffOnBattery = MutableStateFlow(true)
     val allowScreenOffOnBattery: StateFlow<Boolean> = _allowScreenOffOnBattery.asStateFlow()
 
     @Volatile private var lastInteractionElapsedMs: Long = SystemClock.elapsedRealtime()
@@ -28,14 +28,12 @@ class IdleModeController @Inject constructor() {
 
     fun updateChargingState(charging: Boolean) {
         _isCharging.value = charging
-        if (charging) {
-            _allowScreenOffOnBattery.value = false
-        }
+        _allowScreenOffOnBattery.value = !charging
     }
 
     fun recordInteraction() {
         lastInteractionElapsedMs = SystemClock.elapsedRealtime()
-        _allowScreenOffOnBattery.value = false
+        _allowScreenOffOnBattery.value = !_isCharging.value
     }
 
     fun enterIdleNow() {
@@ -49,7 +47,7 @@ class IdleModeController @Inject constructor() {
         // Guard against the button release event immediately dismissing the overlay.
         if (now - lockedAtElapsedMs < WAKE_DEBOUNCE_MS) return false
         _isIdleLocked.value = false
-        _allowScreenOffOnBattery.value = false
+        _allowScreenOffOnBattery.value = !_isCharging.value
         lastInteractionElapsedMs = now
         return true
     }
@@ -59,7 +57,7 @@ class IdleModeController @Inject constructor() {
         batteryScreenOffMs: Long = BATTERY_SCREEN_OFF_MS,
     ) {
         val elapsed = SystemClock.elapsedRealtime() - lastInteractionElapsedMs
-        if (!_isCharging.value && elapsed >= batteryScreenOffMs) {
+        if (!_isCharging.value) {
             _allowScreenOffOnBattery.value = true
         }
         if (!_isIdleLocked.value && elapsed >= idleTimeoutMs) {

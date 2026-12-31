@@ -64,6 +64,7 @@ data class MuseGadgetUiState(
     val allowHomeControl: Boolean = false,
     val pairingProgress: String? = null,
     val activeCard: MuseScreenCard? = null,
+    val spaceCard: MuseScreenCard? = null,
     val replyCard: MuseReplyCard? = null,
     val chatMessages: List<MuseChatMessage> = emptyList(),
     val streamingReply: String? = null,
@@ -118,6 +119,7 @@ class MuseGadgetManager @Inject constructor(
     private var tokenRefreshJob: Job? = null
     private var subscribeJob: Job? = null
     private var cardExpiryJob: Job? = null
+    private var spaceCardExpiryJob: Job? = null
     private var replyCardExpiryJob: Job? = null
     private var bleTransport: MuseBlePeripheralTransport? = null
     private var bleController: MuseBleSetupController? = null
@@ -136,8 +138,11 @@ class MuseGadgetManager @Inject constructor(
     init {
         commandHandler.allowHomeControlProvider = { allowHomeControl }
         commandHandler.activeCardGetter = { _state.value.activeCard }
+        commandHandler.spaceCardGetter = { _state.value.spaceCard }
         commandHandler.onShowCard = ::showCard
         commandHandler.onClearCard = ::dismissCard
+        commandHandler.onShowSpaceCard = ::showSpaceCard
+        commandHandler.onClearSpaceCard = ::dismissSpaceCard
         commandHandler.onNavigate = { target -> _navigationEvents.tryEmit(target) }
         commandHandler.connectionStatusProvider = { _state.value.connectionStatus.name.lowercase() }
         commandHandler.standbyActiveProvider = { standbyActive }
@@ -225,6 +230,7 @@ class MuseGadgetManager @Inject constructor(
         }.getOrDefault(emptyList())
 
         val persistedCard = loadStandbyCard()
+        val persistedSpaceCard = loadSpaceCard()
 
         identity = loadedIdentity.forPairing(loadedPairing)
         pairingData = loadedPairing
@@ -240,6 +246,7 @@ class MuseGadgetManager @Inject constructor(
                 metaModel = metaModel,
                 allowHomeControl = loadedAllowHome,
                 activeCard = it.activeCard ?: persistedCard,
+                spaceCard = it.spaceCard ?: persistedSpaceCard,
                 chatMessages = if (it.chatMessages.isNotEmpty()) it.chatMessages else persistedChat,
                 connectionStatus = if (loadedPairing != null) MuseConnectionStatus.CONNECTING else MuseConnectionStatus.UNPAIRED,
                 statusDetail = when {
@@ -549,6 +556,7 @@ class MuseGadgetManager @Inject constructor(
         scope.launch {
             credentials.clearAll(CredentialKeys.MUSE_GADGET_PAIRING_JSON)
             clearStandbyCardFile()
+            clearSpaceCardFile()
         }
         _state.update {
             it.copy(
@@ -558,6 +566,7 @@ class MuseGadgetManager @Inject constructor(
                 connectionStatus = MuseConnectionStatus.UNPAIRED,
                 statusDetail = reason,
                 activeCard = null,
+                spaceCard = null,
                 replyCard = null,
                 streamingReply = null,
                 agentActivity = null,
@@ -1107,6 +1116,56 @@ class MuseGadgetManager @Inject constructor(
         cardExpiryJob = null
         _state.update { it.copy(activeCard = null) }
         scope.launch { clearStandbyCardFile() }
+    }
+
+    fun pressSpaceButton(buttonId: String, label: String) {
+        scope.launch {
+            sendChat("Botão pressionado no Espaço do Muse: $label ($buttonId)")
+        }
+    }
+
+    fun showSpaceCard(card: MuseScreenCard) {
+        spaceCardExpiryJob?.cancel()
+        _state.update { it.copy(spaceCard = card) }
+        val expiresAt = card.expiresAtMs
+        if (expiresAt == null) {
+            scope.launch { saveSpaceCard(card) }
+            return
+        }
+        scope.launch { clearSpaceCardFile() }
+        val delayMs = (expiresAt - System.currentTimeMillis()).coerceAtLeast(1_000L)
+        spaceCardExpiryJob = scope.launch {
+            delay(delayMs)
+            _state.update { if (it.spaceCard?.id == card.id) it.copy(spaceCard = null) else it }
+        }
+    }
+
+    fun dismissSpaceCard() {
+        spaceCardExpiryJob?.cancel()
+        spaceCardExpiryJob = null
+        _state.update { it.copy(spaceCard = null) }
+        scope.launch { clearSpaceCardFile() }
+    }
+
+    private fun spaceCardFile(): File = File(context.filesDir, "muse_space_card.json")
+
+    private fun loadSpaceCard(): MuseScreenCard? = runCatching {
+        val file = spaceCardFile()
+        if (!file.exists()) return null
+        val card = json.decodeFromString<MuseScreenCard>(file.readText())
+        val expires = card.expiresAtMs
+        if (expires != null && expires <= System.currentTimeMillis()) {
+            file.delete()
+            null
+        } else card
+    }.getOrNull()
+
+    private fun saveSpaceCard(card: MuseScreenCard) {
+        runCatching { spaceCardFile().writeText(json.encodeToString(card)) }
+    }
+
+    private fun clearSpaceCardFile() {
+        runCatching { spaceCardFile().delete() }
     }
 
     private fun standbyCardFile(): File = File(context.filesDir, "muse_standby_card.json")

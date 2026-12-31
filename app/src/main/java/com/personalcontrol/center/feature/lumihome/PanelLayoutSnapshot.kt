@@ -64,6 +64,7 @@ internal val panelWidgetCatalog: List<PanelWidgetCatalogEntry> = listOf(
     PanelWidgetCatalogEntry("ambient_noise", "widget", "ambient_noise", "Som Ambiente", "Utilidades", 2, 1),
     PanelWidgetCatalogEntry("brazil_radio", "widget", "brazil_radio", "Rádio Brasil", "Utilidades", 2, 1),
     PanelWidgetCatalogEntry("muse", "widget", "muse", "Muse", "Apps", 1, 1),
+    PanelWidgetCatalogEntry("muse_space", "widget", "muse_space", "Espaço do Muse", "Apps", 2, 2),
     PanelWidgetCatalogEntry("youtube", "widget", "youtube", "YouTube", "Apps", 1, 1),
     PanelWidgetCatalogEntry("custom_static", "widget", "custom_static", "Dispositivo sem ação (simular)", "Dispositivos", 1, 1),
 )

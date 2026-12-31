@@ -67,18 +67,30 @@ object DevicePowerController {
         }
     }
 
+    fun shouldKeepScreenOn(
+        preferences: UserPreferences,
+        isCharging: Boolean,
+        allowScreenOffOnBattery: Boolean = false,
+    ): Boolean = preferences.standByModeEnabled &&
+        !preferences.ecoModeEnabled &&
+        isCharging &&
+        !allowScreenOffOnBattery
+
     /** Applies keep-screen-on flag, cutout mode, orientation lock, and immersive bars. */
     fun applyWindowChrome(
         activity: Activity,
         preferences: UserPreferences,
         allowScreenOffOnBattery: Boolean = false,
+        isCharging: Boolean = false,
     ) {
         val window = activity.window
 
-        // Keep screen on ONLY in StandBy Mode (not in Eco Mode and before 30-min battery timeout)
-        val keepScreenOn = preferences.standByModeEnabled &&
-            !preferences.ecoModeEnabled &&
-            !allowScreenOffOnBattery
+        // Keep screen on ONLY in StandBy Mode while charging so battery respects system screen timeout.
+        val keepScreenOn = shouldKeepScreenOn(
+            preferences = preferences,
+            isCharging = isCharging,
+            allowScreenOffOnBattery = allowScreenOffOnBattery,
+        )
         if (keepScreenOn) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -121,8 +133,9 @@ object DevicePowerController {
         currentHour: Int = java.time.LocalTime.now().hour,
         idleBrightness: Float = 0.35f,
         hasManualIdleOverride: Boolean = false,
+        isCharging: Boolean = false,
     ) {
-        applyWindowChrome(activity, preferences, allowScreenOffOnBattery)
+        applyWindowChrome(activity, preferences, allowScreenOffOnBattery, isCharging)
         val targetBrightness = resolveTargetBrightness(
             preferences = preferences,
             isIdleLocked = isIdleLocked,

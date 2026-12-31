@@ -16,6 +16,7 @@ import com.personalcontrol.center.feature.lumihome.LumiHomeRepository
 import com.personalcontrol.center.feature.lumihome.LumiToolsController
 import com.personalcontrol.center.feature.lumihome.PanelLayoutMutator
 import com.personalcontrol.center.feature.lumihome.PanelLayoutSnapshotBuilder
+import com.personalcontrol.center.feature.lumihome.resolvedTabs
 import com.personalcontrol.center.feature.lumihome.SmartThingsClimateRepository
 import com.personalcontrol.center.feature.lumihome.formatStopwatch
 import com.personalcontrol.center.integrations.spotify.SpotifyControlAction
@@ -180,8 +181,11 @@ class MuseGadgetCommandHandler @Inject constructor(
 ) {
     @Volatile var allowHomeControlProvider: () -> Boolean = { false }
     @Volatile var activeCardGetter: () -> MuseScreenCard? = { null }
+    @Volatile var spaceCardGetter: () -> MuseScreenCard? = { null }
     @Volatile var onShowCard: (MuseScreenCard) -> Unit = {}
     @Volatile var onClearCard: () -> Unit = {}
+    @Volatile var onShowSpaceCard: (MuseScreenCard) -> Unit = {}
+    @Volatile var onClearSpaceCard: () -> Unit = {}
     @Volatile var onNavigate: (String) -> Unit = {}
     @Volatile var connectionStatusProvider: () -> String = { "unknown" }
     @Volatile var standbyActiveProvider: () -> Boolean = { false }
@@ -208,11 +212,29 @@ class MuseGadgetCommandHandler @Inject constructor(
                     "fullscreen" to field("boolean", "Fill the Muse standby canvas edge-to-edge without a card frame (defaults to true for html/svg without title/text/buttons)."),
                     "buttons" to field("array", "Up to 6 objects with id and label."),
                     "ttl_s" to field("integer", "Auto-hide after 1..86400 seconds. Omit to persist."),
+                    "target" to field("string", "Optional destination: 'standby' (default), 'space' (Espaço do Muse widget), or 'both'."),
                 ),
             ),
         )
         put("screen.clear", spec("Dismiss the active card on the Lumi Home Panel."))
         put("screen.status", spec("Read the currently shown card on the panel."))
+        put(
+            "muse_space.show",
+            spec(
+                description = "Render anything freely inside the 'Espaço do Muse' widget on the main panel (HTML/CSS/JS/SVG with transparent background, images, title/text, or interactive buttons). Omit ttl_s to persist indefinitely.",
+                optional = mapOf(
+                    "title" to field("string", "Optional card title."),
+                    "text" to field("string", "Optional body text."),
+                    "image" to field("string", "Optional HTTPS/HTTP URL or data:image/... base64 URI."),
+                    "html" to field("string", "Self-contained HTML/CSS/SVG/JS rendered transparently inside the widget."),
+                    "svg" to field("string", "Raw <svg>...</svg> markup centered transparently inside the widget."),
+                    "buttons" to field("array", "Up to 6 objects with id and label."),
+                    "ttl_s" to field("integer", "Auto-hide after 1..86400 seconds. Omit to persist."),
+                ),
+            ),
+        )
+        put("muse_space.clear", spec("Clear the content inside the 'Espaço do Muse' widget."))
+        put("muse_space.status", spec("Check whether 'Espaço do Muse' is placed on any tab and what it currently displays."))
         put(
             "speech.say",
             spec(
@@ -391,6 +413,7 @@ class MuseGadgetCommandHandler @Inject constructor(
                         "start/control the stopwatch via stopwatch.control (automatically opens the stopwatch screen), " +
                         "navigate screens via panel.open, control media via media.control, " +
                         "inspect which widgets/tabs are currently used or unused via panel.layout.read (also saved in lumi_panel_layout.json), " +
+                        "render free HTML/SVG/image/text/buttons inside the 'Espaço do Muse' panel widget via muse_space.show/muse_space.clear/muse_space.status, " +
                         "add/edit/move/resize/restyle/remove any widget via panel.widget.add/panel.widget.update/panel.widget.remove, " +
                         "manage tabs via panel.tab.manage, update header prefs via panel.prefs.update, " +
                         "and read or (when enabled by the user) control smart home devices via home.states/home.call. " +
@@ -400,6 +423,7 @@ class MuseGadgetCommandHandler @Inject constructor(
             "device.capabilities" -> ok(buildJsonObject {
                 put("platform", "android-panel")
                 put("screen", true)
+                put("muse_space", true)
                 put("speech", true)
                 put("timer", true)
                 put("stopwatch", true)
@@ -432,6 +456,12 @@ class MuseGadgetCommandHandler @Inject constructor(
                     }
                 })
             }
+            "muse_space.show" -> handleMuseSpaceShow(params)
+            "muse_space.clear" -> {
+                onClearSpaceCard()
+                ok(buildJsonObject { put("cleared", true) })
+            }
+            "muse_space.status" -> handleMuseSpaceStatus()
             "speech.say" -> handleSpeechSay(params)
             "speech.stop" -> {
                 synchronized(ttsLock) { runCatching { tts?.stop() } }
@@ -502,8 +532,16 @@ class MuseGadgetCommandHandler @Inject constructor(
             html = resolvedHtml,
             fullscreen = fullscreen,
         )
-        onShowCard(card)
-        Log.i(TAG, "screen.show fullscreen=$fullscreen htmlLen=${resolvedHtml?.length ?: 0} hasImage=${imageUrl != null} title='$title'")
+        val target = params.stringOrEmpty("target").trim().lowercase(Locale.ROOT)
+        when (target) {
+            "space" -> onShowSpaceCard(card)
+            "both" -> {
+                onShowCard(card)
+                onShowSpaceCard(card)
+            }
+            else -> onShowCard(card)
+        }
+        Log.i(TAG, "screen.show target=${target.ifBlank { "standby" }} fullscreen=$fullscreen htmlLen=${resolvedHtml?.length ?: 0} hasImage=${imageUrl != null} title='$title'")
 
         // Persist in MuseDao for history/alerts visibility.
         if (!fullscreen || title.isNotBlank() || text.isNotBlank()) {
@@ -531,6 +569,70 @@ class MuseGadgetCommandHandler @Inject constructor(
             put("shown", true)
             put("id", card.id)
             put("fullscreen", fullscreen)
+        })
+    }
+
+    private fun handleMuseSpaceShow(params: JsonObject): JsonObject {
+        val explicitTitle = params.stringOrEmpty("title").trim()
+        val text = params.stringOrEmpty("text")
+        val rawHtml = params.stringOrEmpty("html").trim().takeIf { it.isNotEmpty() }
+        val rawSvg = params.stringOrEmpty("svg").trim().takeIf { it.isNotEmpty() }
+        val resolvedHtml = MuseHtmlNormalizer.normalize(rawHtml, rawSvg)
+        val imageUrl = params.stringOrEmpty("image").takeIf {
+            it.startsWith("https://", ignoreCase = true) ||
+                it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("data:image/", ignoreCase = true)
+        }
+        val ttlSeconds = params.intOrNull("ttl_s")?.coerceIn(1, 86_400)
+        val buttons = (params["buttons"] as? JsonArray)?.take(6)?.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val id = obj.stringOrEmpty("id").ifBlank { return@mapNotNull null }
+            val label = obj.stringOrEmpty("label").ifBlank { id }
+            MuseCardButton(id, label)
+        }.orEmpty()
+        val now = System.currentTimeMillis()
+        val card = MuseScreenCard(
+            id = "space_$now",
+            title = explicitTitle,
+            text = text,
+            imageUrl = imageUrl,
+            buttons = buttons,
+            expiresAtMs = ttlSeconds?.let { now + it * 1000L },
+            html = resolvedHtml,
+            fullscreen = resolvedHtml != null && explicitTitle.isBlank() && text.isBlank(),
+        )
+        onShowSpaceCard(card)
+        Log.i(TAG, "muse_space.show htmlLen=${resolvedHtml?.length ?: 0} hasImage=${imageUrl != null} title='$explicitTitle'")
+        return ok(buildJsonObject {
+            put("shown", true)
+            put("id", card.id)
+            put("has_html", resolvedHtml != null)
+        })
+    }
+
+    private fun handleMuseSpaceStatus(): JsonObject {
+        val card = spaceCardGetter()
+        val config = lumiHomeRepository.config.value
+        val placedTabs = config.resolvedTabs().filter { tab ->
+            val tiles = when (tab.kind) {
+                "painel" -> config.panelLayout.orEmpty()
+                "inicio" -> config.homeLayout.orEmpty()
+                "custom" -> config.customTabLayouts[tab.id].orEmpty()
+                else -> emptyList()
+            }
+            tiles.any { it.widget?.type == "muse_space" }
+        }.map { it.id }
+
+        return ok(buildJsonObject {
+            put("visible", card != null)
+            put("has_html", card?.html != null)
+            if (card != null) {
+                put("title", card.title)
+                put("text", card.text)
+            }
+            put("placed_on_tabs", buildJsonArray {
+                placedTabs.forEach { add(JsonPrimitive(it)) }
+            })
         })
     }
 

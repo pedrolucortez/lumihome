@@ -133,11 +133,6 @@ internal fun BrazilRadioWidget(
     Column(
         modifier
             .panelCard(style.background)
-            .panelSwipe(
-                previous = { vm.previousBrazilRadioStation() },
-                next = { vm.nextBrazilRadioStation() },
-                canSwitch = state.favorites.size > 1 || state.stations.size > 1,
-            )
             .padding(10.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {

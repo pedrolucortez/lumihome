@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -1353,4 +1354,224 @@ internal fun MuseScreenCardOverlay(
             }
         }
     }
+}
+
+/**
+ * Widget "Espaço do Muse": área livre no painel onde a Muse pode renderizar HTML/SVG/JS,
+ * imagens, textos e botões via `muse_space.show` (ou `screen.show(target="space")`).
+ */
+@Composable
+internal fun MuseSpaceWidget(
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    onOpenMuse: () -> Unit,
+) {
+    val style = LocalCardStyle.current
+    val museState by vm.museGadget.state.collectAsStateWithLifecycle()
+    val card = museState.spaceCard
+
+    Box(modifier = modifier.panelCard(style.background)) {
+        if (card == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onOpenMuse)
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_brand_muse),
+                    contentDescription = "Espaço do Muse",
+                    modifier = Modifier.size(34.dp),
+                    tint = Color.Unspecified,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Espaço do Muse",
+                    color = style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (museState.canChat) "Livre para a Muse exibir qualquer conteúdo"
+                    else "Conecte a Muse em Ajustes",
+                    color = style.ink.copy(alpha = 0.65f),
+                    fontFamily = UrbanistFamily,
+                    fontSize = 10.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        } else if (card.html != null) {
+            MuseSpaceHtmlView(
+                html = card.html,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (card.buttons.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                ) {
+                    card.buttons.forEach { btn ->
+                        LumiChip(btn.label, true) {
+                            vm.museGadget.pressSpaceButton(btn.id, btn.label)
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { vm.museGadget.dismissSpaceCard() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, "Limpar espaço", Modifier.size(14.dp), tint = Color.White)
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_brand_muse),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = Color.Unspecified,
+                    )
+                    Text(
+                        text = card.title.ifBlank { "Espaço do Muse" },
+                        color = style.ink,
+                        fontFamily = UrbanistFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(style.ink.copy(alpha = 0.12f))
+                            .clickable { vm.museGadget.dismissSpaceCard() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.Close, "Limpar espaço", Modifier.size(13.dp), tint = style.ink)
+                    }
+                }
+                card.imageUrl?.let { imgUrl ->
+                    AsyncImage(
+                        model = imgUrl,
+                        contentDescription = card.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                    )
+                }
+                if (card.text.isNotBlank()) {
+                    Text(
+                        text = card.text,
+                        color = style.ink.copy(alpha = 0.90f),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                if (card.buttons.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        card.buttons.forEach { btn ->
+                            LumiChip(btn.label, true) {
+                                vm.museGadget.pressSpaceButton(btn.id, btn.label)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MuseSpaceHtmlView(
+    html: String,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                overScrollMode = android.webkit.WebView.OVER_SCROLL_NEVER
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
+                isClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                setOnTouchListener { _, _ -> false }
+                settings.apply {
+                    javaScriptEnabled = true
+                    loadsImagesAutomatically = true
+                    blockNetworkImage = false
+                    domStorageEnabled = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    loadWithOverviewMode = true
+                    useWideViewPort = true
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        isAlgorithmicDarkeningAllowed = false
+                    }
+                }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: android.webkit.WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                    ): Boolean = true
+                }
+                tag = html
+                loadDataWithBaseURL("https://muse.ai/", html, "text/html", "UTF-8", null)
+            }
+        },
+        update = { webView ->
+            if (webView.tag != html) {
+                webView.tag = html
+                webView.loadDataWithBaseURL("https://muse.ai/", html, "text/html", "UTF-8", null)
+            }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.destroy()
+        },
+    )
 }

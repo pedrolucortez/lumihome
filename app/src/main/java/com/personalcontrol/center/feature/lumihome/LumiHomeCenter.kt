@@ -1530,6 +1530,7 @@ internal fun LumiMainHeader(
         ) {
             HeaderRadioPauseChip(vm = vm)
             onMuse?.let { MuseAction(onClick = it) }
+            RestModeLockAction(onClick = { vm.enterRestMode() })
             trailingPrefix?.invoke()
             Row(
                 modifier = Modifier
@@ -1631,6 +1632,26 @@ internal fun BackAction(modifier: Modifier = Modifier, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar", Modifier.size(18.dp), tint = LumiText)
         LumiLabel("Voltar", 13, LumiText, true)
+    }
+}
+
+@Composable
+private fun RestModeLockAction(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(LumiSurface)
+            .border(1.dp, edge, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Lock,
+            contentDescription = "Modo descanso",
+            modifier = Modifier.size(18.dp),
+            tint = LumiText,
+        )
     }
 }
 

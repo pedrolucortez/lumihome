@@ -1038,6 +1038,7 @@ internal fun PanelAddWidgetDialog(
             )
 
             add(AddWidgetOption("Muse", "Chat e assistente Meta Muse", "Apps", ServiceBrandIcons.Muse, "widget", "widget1", PanelWidget("muse", "chat", icon = "muse")))
+            add(AddWidgetOption("Espaço do Muse", "Tela livre para a Muse exibir HTML, SVG, textos, imagens ou botões", "Apps", ServiceBrandIcons.Muse, "widget", "widget1", PanelWidget("muse_space", "default", icon = "muse_space"), defaultSpan = 2 to 2))
             add(AddWidgetOption("YouTube (atalho)", "Abrir app oficial do YouTube", "Apps", Icons.Rounded.SmartDisplay, "widget", "widget2", PanelWidget("youtube", "app", icon = "youtube")))
             add(
                 AddWidgetOption(

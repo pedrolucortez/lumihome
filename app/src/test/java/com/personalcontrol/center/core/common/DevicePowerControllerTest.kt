@@ -3,6 +3,8 @@ package com.personalcontrol.center.core.common
 import com.personalcontrol.center.core.datastore.BrightnessMode
 import com.personalcontrol.center.core.datastore.UserPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DevicePowerControllerTest {
@@ -81,5 +83,28 @@ class DevicePowerControllerTest {
             hasManualIdleOverride = true,
         )
         assertEquals(0.82f, result, 0.0001f)
+    }
+
+    @Test
+    fun shouldKeepScreenOn_onlyWhenChargingInStandByWithoutEco() {
+        val standByPrefs = UserPreferences(standByModeEnabled = true, ecoModeEnabled = false)
+        assertFalse(
+            DevicePowerController.shouldKeepScreenOn(standByPrefs, isCharging = false, allowScreenOffOnBattery = false),
+        )
+        assertTrue(
+            DevicePowerController.shouldKeepScreenOn(standByPrefs, isCharging = true, allowScreenOffOnBattery = false),
+        )
+        assertFalse(
+            DevicePowerController.shouldKeepScreenOn(
+                UserPreferences(standByModeEnabled = true, ecoModeEnabled = true),
+                isCharging = true,
+            ),
+        )
+        assertFalse(
+            DevicePowerController.shouldKeepScreenOn(
+                UserPreferences(standByModeEnabled = false, ecoModeEnabled = false),
+                isCharging = true,
+            ),
+        )
     }
 }

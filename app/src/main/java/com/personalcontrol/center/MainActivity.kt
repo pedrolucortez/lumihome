@@ -159,8 +159,7 @@ class MainActivity : ComponentActivity() {
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val isCharging = plugged != 0 ||
-            status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+            status == BatteryManager.BATTERY_STATUS_CHARGING
         idleModeController.updateChargingState(isCharging)
 
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -277,6 +276,7 @@ class MainActivity : ComponentActivity() {
                 prefs.standByModeEnabled,
                 prefs.ecoModeEnabled,
                 prefs.lockLandscapeInStandBy,
+                isCharging,
                 allowScreenOffOnBattery,
                 windowFocusNonce.intValue,
             ) {
@@ -284,6 +284,7 @@ class MainActivity : ComponentActivity() {
                     activity = this@MainActivity,
                     preferences = prefs,
                     allowScreenOffOnBattery = allowScreenOffOnBattery,
+                    isCharging = isCharging,
                 )
             }
 
