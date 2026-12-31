@@ -409,6 +409,14 @@ class MainActivity : ComponentActivity() {
                         visible = isIdleLocked,
                         background = restWallpaper,
                         displayMode = prefs.restDisplayMode,
+                        clockStyle = prefs.restClockStyle,
+                        analogClockColor = prefs.restAnalogClockColor,
+                        onClockStyleChange = { style ->
+                            lifecycleScope.launch { preferencesDataStore.setRestClockStyle(style) }
+                        },
+                        onAnalogClockColorChange = { color ->
+                            lifecycleScope.launch { preferencesDataStore.setRestAnalogClockColor(color) }
+                        },
                         timeSize = prefs.restTimeSize,
                         onDisplayModeChange = { mode ->
                             lifecycleScope.launch { preferencesDataStore.setRestDisplayMode(mode) }

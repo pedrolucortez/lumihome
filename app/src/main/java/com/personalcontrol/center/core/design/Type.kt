@@ -106,6 +106,23 @@ val UrbanistFamily = FontFamily(
     }.toTypedArray()
 )
 
+@OptIn(ExperimentalTextApi::class)
+val FredokaFamily = FontFamily(
+    *listOf(
+        FontWeight.Light,
+        FontWeight.Normal,
+        FontWeight.Medium,
+        FontWeight.SemiBold,
+        FontWeight.Bold,
+    ).map { weight ->
+        Font(
+            resId = R.font.fredoka_variable,
+            weight = weight,
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+        )
+    }.toTypedArray()
+)
+
 val ClassicTypography = BaseTypography.run {
     copy(
         displayLarge = displayLarge.copy(fontFamily = UrbanistFamily),

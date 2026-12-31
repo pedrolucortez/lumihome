@@ -112,7 +112,7 @@ internal fun BoxScope.PortraitTileEditOverlay(
         modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (onEditGroup != null && tile.widget?.type == "app_group") {
+        if (onEditGroup != null && tile.widget?.type in setOf("app_group", "entity", "custom_static")) {
             Box(
                 modifier = Modifier
                     .size(28.dp)
@@ -125,7 +125,7 @@ internal fun BoxScope.PortraitTileEditOverlay(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Edit, "Editar apps do grupo", Modifier.size(15.dp), tint = Color.White)
+                Icon(Icons.Rounded.Edit, "Editar widget", Modifier.size(15.dp), tint = Color.White)
             }
         }
         val hasCustom = tile.cardStyle != null
@@ -490,8 +490,8 @@ internal fun PanelEditableGrid(
                             Icon(Icons.Rounded.Remove, "Remover widget", Modifier.size(16.dp), tint = Color.White)
                         }
 
-                        // Ações no canto superior direito (editar apps do grupo e cor/opacidade do widget)
-                        val showEditGroup = onEditTile != null && tile.widget?.type == "app_group"
+                        // Ações no canto superior direito (editar apps/ícone e cor/opacidade do widget)
+                        val showEditGroup = onEditTile != null && tile.widget?.type in setOf("app_group", "entity", "custom_static")
                         if (showEditGroup || onStyleTile != null) {
                             Row(
                                 modifier = Modifier
@@ -618,6 +618,8 @@ private data class AddWidgetOption(
     val defaultSpan: Pair<Int, Int> = 1 to 1,
     val appPackage: String? = null,
     val isGroupBuilder: Boolean = false,
+    val isStaticBuilder: Boolean = false,
+    val entityRef: HomeEntity? = null,
 )
 
 private val addableDeviceDomains = setOf(
@@ -940,6 +942,12 @@ internal fun PanelAddWidgetDialog(
     var groupLayout by remember { mutableStateOf("grid") }
     var groupSelection by remember { mutableStateOf<List<String>>(emptyList()) }
 
+    var configuringEntity by remember { mutableStateOf<HomeEntity?>(null) }
+    var buildingStatic by remember { mutableStateOf(false) }
+    var pickedIconKey by remember { mutableStateOf("luz") }
+    var pickedLabel by remember { mutableStateOf("") }
+    var previewActive by remember { mutableStateOf(true) }
+
     LaunchedEffect(Unit) {
         if (installedApps.isEmpty()) {
             installedApps = withContext(Dispatchers.IO) { InstalledAppsHelper.loadLaunchableApps(context) }
@@ -1017,6 +1025,17 @@ internal fun PanelAddWidgetDialog(
             add(AddWidgetOption("QR Code do Wi-Fi", "Mostre o QR do Wi-Fi para visitas conectarem", "Utilidades", Icons.Rounded.QrCode2, "widget", "widget1", PanelWidget("wifi_qr", "default", icon = "wifi_qr"), defaultSpan = 1 to 1))
             add(AddWidgetOption("Som Ambiente", "Boutique, spa, café, chuva, natureza e lareira (streams ao vivo)", "Utilidades", Icons.Rounded.GraphicEq, "widget", "widget1", PanelWidget("ambient_noise", "default", icon = "ambient_noise"), defaultSpan = 2 to 1))
             add(AddWidgetOption("Rádio Brasil", "Emissoras brasileiras ao vivo com busca e favoritas", "Utilidades", Icons.Rounded.Radio, "widget", "widget1", PanelWidget("brazil_radio", "default", icon = "brazil_radio"), defaultSpan = 2 to 1))
+            add(
+                AddWidgetOption(
+                    title = "Widget sem ação",
+                    detail = "Ícone e texto personalizados (apenas visual)",
+                    group = "Utilidades",
+                    icon = Icons.Rounded.Widgets,
+                    kind = "widget",
+                    styleKey = "widget1",
+                    isStaticBuilder = true,
+                ),
+            )
 
             add(AddWidgetOption("Muse", "Chat e assistente Meta Muse", "Apps", ServiceBrandIcons.Muse, "widget", "widget1", PanelWidget("muse", "chat", icon = "muse")))
             add(AddWidgetOption("YouTube (atalho)", "Abrir app oficial do YouTube", "Apps", Icons.Rounded.SmartDisplay, "widget", "widget2", PanelWidget("youtube", "app", icon = "youtube")))
@@ -1069,6 +1088,7 @@ internal fun PanelAddWidgetDialog(
                         icon = deviceIcon(entity),
                         kind = "widget",
                         widget = PanelWidget("entity", entity.id),
+                        entityRef = entity,
                     ),
                 )
             }
@@ -1123,7 +1143,220 @@ internal fun PanelAddWidgetDialog(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (buildingGroup) {
+                if (configuringEntity != null || buildingStatic) {
+                    val entity = configuringEntity
+                    val isStatic = buildingStatic && entity == null
+                    val iconList = if (isStatic) staticWidgetIconOptions else smartDeviceIconOptions
+                    val previewBg = if (!isStatic && previewActive) Color.White else Color(0xFF1A2524)
+                    val previewInk = if (!isStatic && previewActive) Color.Black else Color.White
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GlassModalIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Voltar",
+                            onClick = {
+                                configuringEntity = null
+                                buildingStatic = false
+                            },
+                        )
+                        Text(
+                            text = if (isStatic) "Widget sem ação" else (entity?.name ?: "Dispositivo"),
+                            color = Color(0xFFF4F6F7),
+                            fontFamily = UrbanistFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        GlassModalIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Fechar",
+                            onClick = onDismiss,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 128.dp, height = 104.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(previewBg)
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                .clickable { if (!isStatic) previewActive = !previewActive }
+                                .padding(10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (pickedIconKey != "nenhum") {
+                                    SmartDeviceAnimatedIcon(
+                                        iconKey = pickedIconKey,
+                                        active = !isStatic && previewActive,
+                                        color = previewInk,
+                                        backgroundColor = previewBg,
+                                        modifier = Modifier.size(38.dp),
+                                    )
+                                }
+                                if (pickedLabel.isNotBlank()) {
+                                    Text(
+                                        text = pickedLabel.trim(),
+                                        color = previewInk,
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = pickedLabel,
+                                onValueChange = { pickedLabel = it },
+                                placeholder = {
+                                    Text(
+                                        if (isStatic) "Texto opcional (ex.: Sala, Bom dia…)"
+                                        else "Nome do dispositivo",
+                                    )
+                                },
+                                singleLine = true,
+                                colors = lumiFieldColors(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Tamanho:", color = Color.White.copy(alpha = 0.72f), fontFamily = UrbanistFamily, fontSize = 12.sp)
+                                listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2).forEach { size ->
+                                    LumiChip("${size.first}×${size.second}", selectedSize == size) {
+                                        selectedSize = size
+                                    }
+                                }
+                                if (!isStatic) {
+                                    LumiChip(
+                                        label = if (previewActive) "Ligado" else "Desligado",
+                                        selected = previewActive,
+                                    ) { previewActive = !previewActive }
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (isStatic) "Escolha um ícone (opcional)" else "Escolha o ícone (com animação da natureza do dispositivo)",
+                        color = Color.White.copy(alpha = 0.80f),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 98.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        items(iconList, key = { it.key }) { item ->
+                            val selected = pickedIconKey == item.key
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) Color(0xFF416660).copy(alpha = 0.62f)
+                                        else Color.White.copy(alpha = 0.08f),
+                                    )
+                                    .border(
+                                        if (selected) 1.5.dp else 0.75.dp,
+                                        if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.16f),
+                                        RoundedCornerShape(14.dp),
+                                    )
+                                    .clickable { pickedIconKey = item.key }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    item.previewIcon,
+                                    contentDescription = item.label,
+                                    modifier = Modifier.size(26.dp),
+                                    tint = if (selected) Color(0xFF80CBC4) else Color(0xFFF4F6F7),
+                                )
+                                Text(
+                                    text = item.label,
+                                    color = Color(0xFFF4F6F7),
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LumiChip("Voltar") {
+                            configuringEntity = null
+                            buildingStatic = false
+                        }
+                        LumiChip(
+                            label = "Adicionar",
+                            selected = true,
+                        ) {
+                            if (isStatic) {
+                                onAdd(
+                                    "widget",
+                                    selectedSize.first,
+                                    selectedSize.second,
+                                    "widget1",
+                                    PanelWidget(
+                                        type = "custom_static",
+                                        id = "static",
+                                        icon = pickedIconKey,
+                                        displayName = pickedLabel.trim().takeIf { it.isNotEmpty() },
+                                    ),
+                                )
+                            } else if (entity != null) {
+                                onAdd(
+                                    "widget",
+                                    selectedSize.first,
+                                    selectedSize.second,
+                                    "widget1",
+                                    PanelWidget(
+                                        type = "entity",
+                                        id = entity.id,
+                                        icon = pickedIconKey,
+                                        displayName = pickedLabel.trim().takeIf { it.isNotEmpty() } ?: entity.name,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                } else if (buildingGroup) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1397,19 +1630,36 @@ internal fun PanelAddWidgetDialog(
                                         RoundedCornerShape(16.dp),
                                     )
                                     .clickable {
-                                        if (opt.isGroupBuilder) {
-                                            groupSelection = emptyList()
-                                            groupQuery = ""
-                                            groupLayout = "grid"
-                                            buildingGroup = true
-                                        } else {
-                                            onAdd(
-                                                opt.kind,
-                                                span.first,
-                                                span.second,
-                                                opt.styleKey,
-                                                opt.widget,
-                                            )
+                                        when {
+                                            opt.isGroupBuilder -> {
+                                                groupSelection = emptyList()
+                                                groupQuery = ""
+                                                groupLayout = "grid"
+                                                buildingGroup = true
+                                            }
+                                            opt.isStaticBuilder -> {
+                                                pickedIconKey = "estrela"
+                                                pickedLabel = ""
+                                                selectedSize = 1 to 1
+                                                buildingStatic = true
+                                            }
+                                            opt.entityRef != null -> {
+                                                val ent = opt.entityRef
+                                                pickedIconKey = resolveSmartDeviceIconKey("automatico", ent.domain)
+                                                pickedLabel = ent.name
+                                                previewActive = true
+                                                selectedSize = span
+                                                configuringEntity = ent
+                                            }
+                                            else -> {
+                                                onAdd(
+                                                    opt.kind,
+                                                    span.first,
+                                                    span.second,
+                                                    opt.styleKey,
+                                                    opt.widget,
+                                                )
+                                            }
                                         }
                                     }
                                     .padding(12.dp),
@@ -1449,7 +1699,7 @@ internal fun PanelAddWidgetDialog(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                if (!opt.isGroupBuilder) {
+                                if (!opt.isGroupBuilder && !opt.isStaticBuilder && opt.entityRef == null) {
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(50))
@@ -1466,7 +1716,7 @@ internal fun PanelAddWidgetDialog(
                                     }
                                 }
                                 Icon(
-                                    if (opt.isGroupBuilder) Icons.Rounded.ChevronRight else Icons.Rounded.AddCircleOutline,
+                                    if (opt.isGroupBuilder || opt.isStaticBuilder || opt.entityRef != null) Icons.Rounded.ChevronRight else Icons.Rounded.AddCircleOutline,
                                     null,
                                     Modifier.size(20.dp),
                                     tint = Color.White.copy(alpha = 0.85f),
@@ -1961,6 +2211,189 @@ internal fun PanelTabsEditorDialog(
                         onResetDefaults()
                     }
                     LumiChip("Concluir", selected = true, onClick = onDismiss)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Modal Liquid Glass para editar o ícone animado e o texto de um dispositivo ou widget sem ação.
+ */
+@Composable
+internal fun WidgetIconLabelEditorDialog(
+    isStatic: Boolean,
+    domain: String?,
+    initialIcon: String,
+    initialLabel: String,
+    onDismiss: () -> Unit,
+    onSave: (iconKey: String, label: String?) -> Unit,
+) {
+    val iconList = if (isStatic) staticWidgetIconOptions else smartDeviceIconOptions
+    var pickedIcon by remember(initialIcon, domain) {
+        mutableStateOf(
+            if (isStatic && initialIcon == "nenhum") "nenhum"
+            else resolveSmartDeviceIconKey(initialIcon, domain),
+        )
+    }
+    var pickedLabel by remember(initialLabel) { mutableStateOf(initialLabel) }
+    var previewActive by remember { mutableStateOf(!isStatic) }
+    val previewBg = if (!isStatic && previewActive) Color.White else Color(0xFF1A2524)
+    val previewInk = if (!isStatic && previewActive) Color.Black else Color.White
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DialogStyle {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .widthIn(min = 360.dp, max = 660.dp)
+                    .fillMaxWidth(0.92f)
+                    .heightIn(max = 640.dp)
+                    .lumiGlassModalSurface()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Rounded.Edit, null, Modifier.size(22.dp), tint = Color(0xFF80CBC4))
+                    Text(
+                        text = if (isStatic) "Editar widget sem ação" else "Editar ícone e nome",
+                        color = Color(0xFFF4F6F7),
+                        fontFamily = UrbanistFamily,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassModalIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Fechar",
+                        onClick = onDismiss,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 118.dp, height = 94.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(previewBg)
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                            .clickable { if (!isStatic) previewActive = !previewActive }
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (pickedIcon != "nenhum") {
+                                SmartDeviceAnimatedIcon(
+                                    iconKey = pickedIcon,
+                                    active = !isStatic && previewActive,
+                                    color = previewInk,
+                                    backgroundColor = previewBg,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                            }
+                            if (pickedLabel.isNotBlank()) {
+                                Text(
+                                    text = pickedLabel.trim(),
+                                    color = previewInk,
+                                    fontFamily = UrbanistFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = pickedLabel,
+                            onValueChange = { pickedLabel = it },
+                            placeholder = { Text(if (isStatic) "Texto opcional" else "Nome exibido") },
+                            singleLine = true,
+                            colors = lumiFieldColors(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (!isStatic) {
+                            LumiChip(
+                                label = if (previewActive) "Prévia: ligado" else "Prévia: desligado",
+                                selected = previewActive,
+                            ) { previewActive = !previewActive }
+                        }
+                    }
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                ) {
+                    items(iconList, key = { it.key }) { item ->
+                        val selected = pickedIcon == item.key
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) Color(0xFF416660).copy(alpha = 0.62f)
+                                    else Color.White.copy(alpha = 0.08f),
+                                )
+                                .border(
+                                    if (selected) 1.5.dp else 0.75.dp,
+                                    if (selected) Color(0xFF80CBC4) else Color.White.copy(alpha = 0.16f),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable { pickedIcon = item.key }
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                item.previewIcon,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(24.dp),
+                                tint = if (selected) Color(0xFF80CBC4) else Color(0xFFF4F6F7),
+                            )
+                            Text(
+                                text = item.label,
+                                color = Color(0xFFF4F6F7),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    LumiChip("Cancelar", onClick = onDismiss)
+                    LumiChip("Salvar", selected = true) {
+                        onSave(pickedIcon, pickedLabel.trim().takeIf { it.isNotEmpty() })
+                    }
                 }
             }
         }

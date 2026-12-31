@@ -362,6 +362,13 @@ private fun ProfileSettingsPanel(vm: LumiHomeViewModel) {
             vm.updateConfig { it.copy(homeTitle = clean) }
             vm.notify("Título atualizado")
         }
+        SwitchRow(
+            "Ocultar abas no topo",
+            "Remove a barra de abas do cabeçalho; continue arrastando para os lados para trocar de tela.",
+            config.hideTopTabs,
+        ) { hidden ->
+            vm.updateConfig { it.copy(hideTopTabs = hidden) }
+        }
     }
 }
 
@@ -703,6 +710,41 @@ private fun RestSettings(settings: SettingsViewModel = hiltViewModel()) {
         ChoiceRow(IdleTimeout.entries, prefs.idleTimeout, { it.label }) { settings.setIdleTimeout(it) }
         LumiLabel("Mostrar", 16, bold = true)
         ChoiceRow(RestDisplayMode.entries, prefs.restDisplayMode, { it.label }) { settings.setRestDisplayMode(it) }
+        LumiLabel("Tipo de relógio", 16, bold = true)
+        ChoiceRow(com.personalcontrol.center.core.datastore.RestClockStyle.entries, prefs.restClockStyle, { it.label }) { settings.setRestClockStyle(it) }
+        if (prefs.restClockStyle == com.personalcontrol.center.core.datastore.RestClockStyle.ANALOG) {
+            LumiLabel("Cor do relógio analógico", 14, bold = true)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.personalcontrol.center.core.datastore.RestAnalogClockColor.entries.chunked(3).forEach { rowColors ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowColors.forEach { swatch ->
+                            val selected = prefs.restAnalogClockColor == swatch
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) LumiPrimary.copy(alpha = 0.22f) else LumiCard)
+                                    .border(if (selected) 1.5.dp else 1.dp, if (selected) LumiPrimary else LumiBorder, RoundedCornerShape(12.dp))
+                                    .clickable { settings.setRestAnalogClockColor(swatch) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(Color(swatch.bgArgb))
+                                        .border(1.dp, Color.White.copy(alpha = 0.4f), androidx.compose.foundation.shape.CircleShape),
+                                )
+                                LumiLabel(swatch.label, 12, LumiText, selected)
+                            }
+                        }
+                        repeat(3 - rowColors.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
         SwitchRow(
             "Exibir letra da música",
             "Mostra a letra sincronizada do Spotify na tela Música do modo descanso.",

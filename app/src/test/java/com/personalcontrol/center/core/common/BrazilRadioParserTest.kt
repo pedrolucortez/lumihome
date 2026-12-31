@@ -98,4 +98,39 @@ class BrazilRadioParserTest {
         assertEquals(sample, decoded)
         assertTrue(BrazilRadioParser.deserializeStations("not-json").isEmpty())
     }
+
+    @Test
+    fun filterForeignLanguageDropsEnglishSpamWhileKeepingBrazilianStations() {
+        val raw = """
+            [
+              {
+                "stationuuid": "spam-en",
+                "name": "Smooth Jazz Lounge",
+                "url_resolved": "https://radio4.vip-radios.fm:18060/stream",
+                "language": "american english,english",
+                "lastcheckok": 1,
+                "clickcount": 2000
+              },
+              {
+                "stationuuid": "br-pt",
+                "name": "CBN São Paulo",
+                "url_resolved": "https://stream.example/cbn.aac",
+                "language": "portuguese",
+                "lastcheckok": 1,
+                "clickcount": 1000
+              },
+              {
+                "stationuuid": "br-empty-lang",
+                "name": "Rádio Itatiaia",
+                "url_resolved": "https://stream.example/itatiaia.mp3",
+                "language": "",
+                "lastcheckok": 1,
+                "clickcount": 900
+              }
+            ]
+        """.trimIndent()
+
+        val filtered = BrazilRadioParser.parseStations(raw, filterForeignLanguage = true)
+        assertEquals(listOf("CBN São Paulo", "Rádio Itatiaia"), filtered.map { it.name })
+    }
 }

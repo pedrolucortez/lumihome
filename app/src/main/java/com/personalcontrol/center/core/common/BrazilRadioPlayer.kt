@@ -90,13 +90,25 @@ object BrazilRadioParser {
     private val legacyPlaylistRegex = Regex("""\.(?:pls|m3u|asx|xspf)(?:\?.*)?$""", RegexOption.IGNORE_CASE)
     private val whitespaceRegex = Regex("""\s+""")
 
-    fun parseStations(rawJson: String): List<BrazilRadioStation> = runCatching {
+    fun parseStations(
+        rawJson: String,
+        filterForeignLanguage: Boolean = false,
+    ): List<BrazilRadioStation> = runCatching {
         val array = json.parseToJsonElement(rawJson).jsonArray
         data class Candidate(val station: BrazilRadioStation, val isLegacyPlaylist: Boolean)
         val candidates = array.mapNotNull { element ->
             val obj = element.jsonObject
             val lastCheckOk = obj["lastcheckok"]?.jsonPrimitive?.intOrNull ?: 1
             if (lastCheckOk == 0) return@mapNotNull null
+
+            val language = obj["language"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().lowercase()
+            if (filterForeignLanguage && language.isNotEmpty()) {
+                val isPortuguese = language.contains("portug") ||
+                    language.contains("brasil") ||
+                    language.contains("brazil") ||
+                    Regex("""\bpt\b""").containsMatchIn(language)
+                if (!isPortuguese) return@mapNotNull null
+            }
 
             val resolved = obj["url_resolved"]?.jsonPrimitive?.content?.trim().orEmpty()
             val rawUrl = obj["url"]?.jsonPrimitive?.content?.trim().orEmpty()
@@ -244,7 +256,11 @@ class BrazilRadioPlayer @Inject constructor(
 
     private fun loadInitialState(): BrazilRadioState {
         val favorites = BrazilRadioParser.deserializeStations(prefs.getString(KEY_FAVORITES, null))
-        val lastStation = BrazilRadioParser.parseSingleStation(prefs.getString(KEY_LAST_STATION, null))
+        val savedLast = BrazilRadioParser.parseSingleStation(prefs.getString(KEY_LAST_STATION, null))
+        val lastStation = savedLast?.takeUnless { st ->
+            st.url.contains("vip-radios.fm", ignoreCase = true) ||
+                st.name.equals("Smooth Jazz Lounge", ignoreCase = true)
+        }
         val volume = prefs.getFloat(KEY_VOLUME, 0.85f).coerceIn(0.05f, 1f)
         return BrazilRadioState(
             favorites = favorites,
@@ -578,6 +594,7 @@ class BrazilRadioPlayer @Inject constructor(
         tag: String?,
         query: String?,
     ): List<BrazilRadioStation> = withContext(Dispatchers.IO) {
+        val filterForeign = query.isNullOrBlank()
         for (mirror in RADIO_BROWSER_MIRRORS) {
             val result = runCatching {
                 val response = httpClient.get(mirror) {
@@ -587,19 +604,30 @@ class BrazilRadioPlayer @Inject constructor(
                     parameter("lastcheckok", "1")
                     parameter("order", "clickcount")
                     parameter("reverse", "true")
-                    parameter("limit", "30")
+                    parameter("limit", "60")
                     if (!tag.isNullOrBlank()) parameter("tag", tag)
                     if (!query.isNullOrBlank()) parameter("name", query)
                 }
                 if (response.status.isSuccess()) {
-                    BrazilRadioParser.parseStations(response.bodyAsText())
+                    BrazilRadioParser.parseStations(
+                        rawJson = response.bodyAsText(),
+                        filterForeignLanguage = filterForeign,
+                    )
                 } else {
                     emptyList()
                 }
             }.getOrDefault(emptyList())
             if (result.isNotEmpty()) return@withContext result
         }
-        emptyList()
+        if (!query.isNullOrBlank()) {
+            CURATED_BRAZIL_FALLBACK.filter {
+                it.name.contains(query, ignoreCase = true) ||
+                    it.tags.contains(query, ignoreCase = true) ||
+                    it.state.contains(query, ignoreCase = true)
+            }
+        } else {
+            CURATED_BRAZIL_FALLBACK
+        }
     }
 
     companion object {
@@ -611,8 +639,75 @@ class BrazilRadioPlayer @Inject constructor(
         private const val MAX_FAILOVER_RETRIES = 3
         private val RADIO_BROWSER_MIRRORS = listOf(
             "https://de1.api.radio-browser.info/json/stations/search",
+            "https://de2.api.radio-browser.info/json/stations/search",
             "https://at1.api.radio-browser.info/json/stations/search",
             "https://fi1.api.radio-browser.info/json/stations/search",
+        )
+        private val CURATED_BRAZIL_FALLBACK = listOf(
+            BrazilRadioStation(
+                id = "8e9b5ba4-dcc1-4dad-8ddf-e7cc04c33a00",
+                name = "Rádio Jovem Pan 100.9 FM",
+                url = "https://stream.zeno.fm/c45wbq2us3buv",
+                state = "São Paulo",
+                tags = "pop · hits · notícias",
+                bitrate = 128,
+            ),
+            BrazilRadioStation(
+                id = "3453d39d-ddc7-4995-a1a3-a0668d6da794",
+                name = "Rádio Mix 106.3 FM",
+                url = "https://playerservices.streamtheworld.com/api/livestream-redirect/MIXFM_SAOPAULOAAC.aac",
+                state = "São Paulo",
+                tags = "pop · rock · hits",
+                bitrate = 64,
+            ),
+            BrazilRadioStation(
+                id = "52994d67-31ea-448f-b6bc-7eaeb6a3504b",
+                name = "CBN São Paulo",
+                url = "https://playerservices.streamtheworld.com/api/livestream-redirect/CBN_SPAAC.aac",
+                state = "São Paulo",
+                tags = "news · jornalismo",
+                bitrate = 128,
+            ),
+            BrazilRadioStation(
+                id = "4a17b7fa-42a0-4c32-bdc6-dc1c59066c96",
+                name = "BandNews FM SP",
+                url = "https://playerservices.streamtheworld.com/api/livestream-redirect/BANDNEWSFM_SPAAC.m3u8",
+                state = "São Paulo",
+                tags = "news · jornalismo",
+                bitrate = 64,
+            ),
+            BrazilRadioStation(
+                id = "02fb63e7-410d-4dcb-a85f-1665cbd67a83",
+                name = "Rádio Gaúcha 93.7 FM",
+                url = "https://liverdgaupoa.rbsdirect.com.br/primary/gaucha_rbs.sdp/playlist.m3u8",
+                state = "Rio Grande do Sul",
+                tags = "news · esportes",
+                bitrate = 128,
+            ),
+            BrazilRadioStation(
+                id = "e5844d74-ce83-4e37-9b01-006b07c649e0",
+                name = "Rádio Itatiaia 95.7 FM",
+                url = "https://8903.brasilstream.com.br/stream",
+                state = "Minas Gerais",
+                tags = "news · esportes",
+                bitrate = 64,
+            ),
+            BrazilRadioStation(
+                id = "84a51775-4137-48c8-b72b-85f4b5edc7e5",
+                name = "Super Rádio Tupi 96.5 FM",
+                url = "https://8923.brasilstream.com.br/stream",
+                state = "Rio de Janeiro",
+                tags = "news · variedades",
+                bitrate = 32,
+            ),
+            BrazilRadioStation(
+                id = "531fced7-b22b-11e8-afe1-52543be04c81",
+                name = "Antena 1 FM 94.7 São Paulo",
+                url = "http://antena1.newradio.it/stream",
+                state = "São Paulo",
+                tags = "pop · adult contemporary",
+                bitrate = 96,
+            ),
         )
     }
 }

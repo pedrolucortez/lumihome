@@ -10,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -31,8 +30,6 @@ import com.personalcontrol.center.core.design.UrbanistFamily
 import com.personalcontrol.center.integrations.spotify.TrackLyricsState
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-
-private val musicPill = RoundedCornerShape(50)
 
 @Composable
 internal fun LumiMusicScreen(
@@ -79,7 +76,6 @@ internal fun LumiMusicScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasNotificationAccess = vm.hasMediaNotificationAccess()
     }
-    var sourceMenu by remember { mutableStateOf(false) }
     var volumeMenu by remember { mutableStateOf(false) }
     val volumeController = rememberMediaVolumeController()
 
@@ -117,7 +113,7 @@ internal fun LumiMusicScreen(
                 onMuse = { onModule("muse") },
             )
 
-            // Barra compacta: abrir Spotify, seletor de fonte, toggle Letra e volume
+            // Barra compacta: abrir Spotify, toggle Letra e volume
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -133,25 +129,6 @@ internal fun LumiMusicScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.MusicNote, "Abrir Spotify", Modifier.size(18.dp), tint = Color.White)
-                }
-
-                Box {
-                    Box(
-                        Modifier
-                            .clip(musicPill)
-                            .background(LumiSurface)
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), musicPill)
-                            .clickable { sourceMenu = true }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                    ) {
-                        LumiLabel(sourceLabel, 12, LumiText, true)
-                    }
-                    DropdownMenu(sourceMenu, { sourceMenu = false }) {
-                        DropdownMenuItem(text = { Text("Spotify") }, onClick = { selected = null; sourceMenu = false })
-                        players.forEach { item ->
-                            DropdownMenuItem(text = { Text(item.name) }, onClick = { selected = item.id; sourceMenu = false })
-                        }
-                    }
                 }
 
                 Row(

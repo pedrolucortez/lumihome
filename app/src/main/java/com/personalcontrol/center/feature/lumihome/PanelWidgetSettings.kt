@@ -197,6 +197,7 @@ internal fun PanelWidgetSlot(
         "ambient_noise" -> AmbientNoiseWidget(vm, modifier)
         "brazil_radio" -> BrazilRadioWidget(vm, modifier)
         "gate" -> GateOpenerWidget(vm, modifier)
+        "custom_static" -> StaticDecorativeSlot(widget, modifier)
         "entity" -> EntityOrFallbackSlot(widget, entities, vm, modifier, openSettings)
         "routine" -> RoutineOrFallbackSlot(widget, vm, modifier, openSettings)
         else -> EmptyWidgetSlot(widget == null, modifier, openSettings)
@@ -454,6 +455,46 @@ private fun YouTubeShortcutSlot(widget: PanelWidget, vm: LumiHomeViewModel, modi
 }
 
 @Composable
+private fun StaticDecorativeSlot(widget: PanelWidget, modifier: Modifier) {
+    val style = LocalCardStyle.current
+    val label = widget.displayName?.trim().orEmpty()
+    val showIcon = widget.icon.isNotBlank() && widget.icon != "nenhum"
+    Box(
+        modifier = modifier
+            .panelCard(style.background)
+            .padding(10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (showIcon) {
+                SmartDeviceAnimatedIcon(
+                    iconKey = widget.icon,
+                    active = false,
+                    color = style.ink,
+                    backgroundColor = style.background,
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+            if (label.isNotEmpty()) {
+                Text(
+                    text = label,
+                    color = style.ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 13.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun EntityOrFallbackSlot(
     widget: PanelWidget,
     entities: List<HomeEntity>,
@@ -466,6 +507,7 @@ private fun EntityOrFallbackSlot(
         PanelDevice(
             device, vm, modifier, chosenIcon(widget, deviceIcon(device)),
             widget.displayName?.takeIf { it.isNotBlank() } ?: device.name,
+            iconKey = widget.icon,
         )
     } else {
         EmptyWidgetSlot(isEmpty = false, modifier = modifier, openSettings = openSettings)

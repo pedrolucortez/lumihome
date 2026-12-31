@@ -90,8 +90,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -104,9 +106,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -123,7 +128,9 @@ import com.personalcontrol.center.core.common.VoiceCapture
 import com.personalcontrol.center.core.common.VoicePhase
 import com.personalcontrol.center.core.common.VoiceRecorderPhase
 import com.personalcontrol.center.core.common.WavAudioEncoder
+import com.personalcontrol.center.core.datastore.RestAnalogClockColor
 import com.personalcontrol.center.core.datastore.RestBackground
+import com.personalcontrol.center.core.datastore.RestClockStyle
 import com.personalcontrol.center.core.datastore.RestDisplayMode
 import com.personalcontrol.center.core.datastore.RestTimeSize
 import com.personalcontrol.center.domain.model.CalendarEvent
@@ -139,10 +146,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -195,6 +204,10 @@ fun IdleStandbyOverlay(
     onSpotifyControl: (String) -> Unit,
     onWake: () -> Unit,
     modifier: Modifier = Modifier,
+    clockStyle: RestClockStyle = RestClockStyle.DIGITAL,
+    analogClockColor: RestAnalogClockColor = RestAnalogClockColor.AZUL,
+    onClockStyleChange: (RestClockStyle) -> Unit = {},
+    onAnalogClockColorChange: (RestAnalogClockColor) -> Unit = {},
     onSpotifySeek: (Long) -> Unit = {},
     lyricsEnabled: Boolean = true,
     lyricsState: TrackLyricsState = TrackLyricsState.Idle,
@@ -440,6 +453,12 @@ fun IdleStandbyOverlay(
                                         1.0f to Color.Black.copy(alpha = 0.58f),
                                     ),
                                 ),
+                        )
+                    } else if (targetClockMode && clockStyle == RestClockStyle.ANALOG) {
+                        RestAnalogClockContent(
+                            analogColor = analogClockColor,
+                            weather = weather,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     } else {
                         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -719,6 +738,10 @@ fun IdleStandbyOverlay(
             }
 
             // Botão sanduíche (Menu rápido) — fixo no canto superior esquerdo
+            val activeAnalogBg = displayMode == RestDisplayMode.CLOCK && clockStyle == RestClockStyle.ANALOG
+            val menuBg = if (activeAnalogBg) Color.Black.copy(alpha = 0.22f) else RestGlassFill
+            val menuBorder = if (activeAnalogBg) Color.Black.copy(alpha = 0.14f) else RestGlassBorder
+            val menuInk = if (activeAnalogBg && Color(analogClockColor.bgArgb).luminance() > 0.45f) Color(analogClockColor.numeralArgb) else RestWhite
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -726,15 +749,15 @@ fun IdleStandbyOverlay(
                     .offset(x = (driftX * 4).dp, y = (driftY * 3).dp)
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(RestGlassFill)
-                    .border(1.dp, RestGlassBorder, CircleShape)
+                    .background(menuBg)
+                    .border(1.dp, menuBorder, CircleShape)
                     .clickable {
                         onInteraction()
                         drawerOpen = true
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Menu, "Abrir menu rápido", Modifier.size(20.dp), tint = RestWhite)
+                Icon(Icons.Rounded.Menu, "Abrir menu rápido", Modifier.size(20.dp), tint = menuInk)
             }
 
             // Indicador transitório de troca de modo (acompanha o HorizontalPager)
@@ -807,6 +830,8 @@ fun IdleStandbyOverlay(
                 RestQuickMenuDrawer(
                     background = background,
                     displayMode = displayMode,
+                    clockStyle = clockStyle,
+                    analogClockColor = analogClockColor,
                     lyricsEnabled = lyricsEnabled,
                     quickDevices = quickDevices,
                     brightness = brightness,
@@ -825,6 +850,14 @@ fun IdleStandbyOverlay(
                         }
                         drawerOpen = false
                     },
+                    onSelectClockStyle = { style ->
+                        onClockStyleChange(style)
+                        onInteraction()
+                    },
+                    onSelectAnalogClockColor = { color ->
+                        onAnalogClockColorChange(color)
+                        onInteraction()
+                    },
                     onToggleLyrics = onToggleLyrics,
                     onSelectBackground = onSelectBackground,
                     onToggleDevice = onToggleDevice,
@@ -842,9 +875,186 @@ fun IdleStandbyOverlay(
 }
 
 @Composable
+private fun RestAnalogClockContent(
+    analogColor: RestAnalogClockColor,
+    weather: WeatherSnapshot?,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor = Color(analogColor.bgArgb)
+    val numeralColor = Color(analogColor.numeralArgb)
+    val handColor = Color(analogColor.handArgb)
+    val locale = remember { Locale.forLanguageTag("pt-BR") }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay((1_000L - nowMs % 1_000L).coerceAtLeast(100L))
+        }
+    }
+
+    val cal = remember(nowMs / 1_000L) {
+        Calendar.getInstance().apply { timeInMillis = nowMs }
+    }
+    val hour = cal.get(Calendar.HOUR)
+    val minute = cal.get(Calendar.MINUTE)
+    val second = cal.get(Calendar.SECOND)
+    val dateTag = remember(nowMs / 60_000L) {
+        val raw = SimpleDateFormat("EEE dd", locale).format(Date(nowMs)).replace(".", "").uppercase(locale)
+        if (weather != null) "$raw · ${weather.tempC}°" else raw
+    }
+
+    BoxWithConstraints(
+        modifier = modifier.background(bgColor),
+    ) {
+        val dialDp = minOf(maxWidth, maxHeight) * 0.88f
+        val density = LocalDensity.current
+        val numeralSp = (dialDp.value * 0.34f / density.fontScale).sp
+        val numeralStyle = TextStyle(
+            fontFamily = FredokaFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = numeralSp,
+            lineHeight = numeralSp,
+            color = numeralColor,
+            letterSpacing = (-numeralSp.value * 0.04f).sp,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.Both,
+            ),
+        )
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(dialDp),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Numeral 12 (top center, clustered tight around center pivot)
+            Text(
+                text = "12",
+                style = numeralStyle,
+                modifier = Modifier.offset(y = -dialDp * 0.255f),
+            )
+            // Numeral 6 (bottom center)
+            Text(
+                text = "6",
+                style = numeralStyle,
+                modifier = Modifier.offset(y = dialDp * 0.275f),
+            )
+            // Numeral 9 (left center)
+            Text(
+                text = "9",
+                style = numeralStyle,
+                modifier = Modifier.offset(x = -dialDp * 0.275f, y = dialDp * 0.01f),
+            )
+            // Numeral 3 (right center)
+            Text(
+                text = "3",
+                style = numeralStyle,
+                modifier = Modifier.offset(x = dialDp * 0.265f, y = dialDp * 0.01f),
+            )
+
+            // Clock hands & hollow center ring pivot
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val center = Offset(cx, cy)
+                val radius = size.minDimension * 0.5f
+
+                val hourAngleRad = (((hour % 12) + minute / 60f) * 30f - 90f) * (PI / 180.0)
+                val minAngleRad = ((minute + second / 60f) * 6f - 90f) * (PI / 180.0)
+                val secAngleRad = (second * 6f - 90f) * (PI / 180.0)
+
+                val hx = cos(hourAngleRad).toFloat()
+                val hy = sin(hourAngleRad).toFloat()
+                val mx = cos(minAngleRad).toFloat()
+                val my = sin(minAngleRad).toFloat()
+                val sx = cos(secAngleRad).toFloat()
+                val sy = sin(secAngleRad).toFloat()
+
+                // Hour hand (thin stem + fat rounded white capsule)
+                drawLine(
+                    color = handColor,
+                    start = Offset(cx + hx * radius * 0.04f, cy + hy * radius * 0.04f),
+                    end = Offset(cx + hx * radius * 0.14f, cy + hy * radius * 0.14f),
+                    strokeWidth = radius * 0.032f,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = handColor,
+                    start = Offset(cx + hx * radius * 0.13f, cy + hy * radius * 0.13f),
+                    end = Offset(cx + hx * radius * 0.40f, cy + hy * radius * 0.40f),
+                    strokeWidth = radius * 0.088f,
+                    cap = StrokeCap.Round,
+                )
+
+                // Minute hand (thin stem + medium rounded white capsule)
+                drawLine(
+                    color = handColor,
+                    start = Offset(cx + mx * radius * 0.04f, cy + my * radius * 0.04f),
+                    end = Offset(cx + mx * radius * 0.14f, cy + my * radius * 0.14f),
+                    strokeWidth = radius * 0.026f,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = handColor,
+                    start = Offset(cx + mx * radius * 0.13f, cy + my * radius * 0.13f),
+                    end = Offset(cx + mx * radius * 0.62f, cy + my * radius * 0.62f),
+                    strokeWidth = radius * 0.056f,
+                    cap = StrokeCap.Round,
+                )
+
+                // Second hand (slim white needle + tail dot)
+                val tailTip = Offset(cx - sx * radius * 0.13f, cy - sy * radius * 0.13f)
+                drawLine(
+                    color = handColor,
+                    start = tailTip,
+                    end = Offset(cx + sx * radius * 0.72f, cy + sy * radius * 0.72f),
+                    strokeWidth = 2.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(
+                    color = handColor,
+                    radius = radius * 0.020f,
+                    center = tailTip,
+                )
+
+                // Hollow center pivot ring
+                drawCircle(
+                    color = handColor,
+                    radius = radius * 0.046f,
+                    center = center,
+                )
+                drawCircle(
+                    color = bgColor,
+                    radius = radius * 0.025f,
+                    center = center,
+                )
+            }
+        }
+
+        // Tiny bottom-left date + temperature tag
+        Text(
+            text = dateTag,
+            color = numeralColor.copy(alpha = 0.88f),
+            fontFamily = FredokaFamily,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 18.dp, bottom = 12.dp),
+        )
+    }
+}
+
+@Composable
 private fun RestQuickMenuDrawer(
     background: RestBackground,
     displayMode: RestDisplayMode,
+    clockStyle: RestClockStyle,
+    analogClockColor: RestAnalogClockColor,
     lyricsEnabled: Boolean,
     quickDevices: List<RestQuickDevice>,
     brightness: Float,
@@ -853,6 +1063,8 @@ private fun RestQuickMenuDrawer(
     isCharging: Boolean,
     onClose: () -> Unit,
     onSelectDisplayMode: (RestDisplayMode) -> Unit,
+    onSelectClockStyle: (RestClockStyle) -> Unit,
+    onSelectAnalogClockColor: (RestAnalogClockColor) -> Unit,
     onToggleLyrics: (Boolean) -> Unit,
     onSelectBackground: (RestBackground) -> Unit,
     onToggleDevice: (RestQuickDevice) -> Unit,
@@ -987,6 +1199,74 @@ private fun RestQuickMenuDrawer(
                         fontFamily = UrbanistFamily,
                         fontSize = 12.sp,
                     )
+                }
+            }
+
+            // Tipo de relógio (Digital / Analógico) + cores
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DrawerSectionTitle("Relógio")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuickModeButton(
+                        label = "Digital",
+                        icon = Icons.Rounded.Timer,
+                        active = clockStyle == RestClockStyle.DIGITAL,
+                        modifier = Modifier.weight(1f),
+                    ) { onSelectClockStyle(RestClockStyle.DIGITAL) }
+                    QuickModeButton(
+                        label = "Analógico",
+                        icon = Icons.Rounded.Schedule,
+                        active = clockStyle == RestClockStyle.ANALOG,
+                        modifier = Modifier.weight(1f),
+                    ) { onSelectClockStyle(RestClockStyle.ANALOG) }
+                }
+                if (clockStyle == RestClockStyle.ANALOG) {
+                    RestAnalogClockColor.entries.chunked(3).forEach { rowColors ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            rowColors.forEach { swatch ->
+                                val selected = analogClockColor == swatch
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (selected) RestGlassActiveFill else RestGlassItemFill)
+                                        .border(
+                                            1.dp,
+                                            if (selected) RestGlassActiveBorder else RestGlassItemBorder,
+                                            RoundedCornerShape(50),
+                                        )
+                                        .clickable { onSelectAnalogClockColor(swatch) }
+                                        .padding(horizontal = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(swatch.bgArgb))
+                                            .border(0.75.dp, Color.White.copy(alpha = 0.55f), CircleShape),
+                                    )
+                                    Text(
+                                        text = swatch.label,
+                                        color = RestWhite,
+                                        fontFamily = UrbanistFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            repeat(3 - rowColors.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                 }
             }
 

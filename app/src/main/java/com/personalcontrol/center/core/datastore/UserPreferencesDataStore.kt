@@ -65,6 +65,12 @@ class UserPreferencesDataStore @Inject constructor(
             restDisplayMode = prefs[Keys.REST_DISPLAY_MODE]
                 ?.let { saved -> RestDisplayMode.entries.firstOrNull { it.name == saved } }
                 ?: RestDisplayMode.BACKGROUND,
+            restClockStyle = prefs[Keys.REST_CLOCK_STYLE]
+                ?.let { saved -> RestClockStyle.entries.firstOrNull { it.name == saved } }
+                ?: RestClockStyle.DIGITAL,
+            restAnalogClockColor = prefs[Keys.REST_ANALOG_CLOCK_COLOR]
+                ?.let { saved -> RestAnalogClockColor.entries.firstOrNull { it.name == saved } }
+                ?: RestAnalogClockColor.AZUL,
             restMusicLyricsEnabled = prefs[Keys.REST_MUSIC_LYRICS_ENABLED] ?: true,
             restTimeSize = prefs[Keys.REST_TIME_SIZE]
                 ?.let { saved -> RestTimeSize.entries.firstOrNull { it.name == saved } }
@@ -139,6 +145,14 @@ class UserPreferencesDataStore @Inject constructor(
 
     suspend fun setRestDisplayMode(mode: RestDisplayMode) = context.userPrefsDataStore.edit {
         it[Keys.REST_DISPLAY_MODE] = mode.name
+    }
+
+    suspend fun setRestClockStyle(style: RestClockStyle) = context.userPrefsDataStore.edit {
+        it[Keys.REST_CLOCK_STYLE] = style.name
+    }
+
+    suspend fun setRestAnalogClockColor(color: RestAnalogClockColor) = context.userPrefsDataStore.edit {
+        it[Keys.REST_ANALOG_CLOCK_COLOR] = color.name
     }
 
     suspend fun setRestMusicLyricsEnabled(enabled: Boolean) = context.userPrefsDataStore.edit {
@@ -375,6 +389,8 @@ class UserPreferencesDataStore @Inject constructor(
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val IDLE_TIMEOUT = stringPreferencesKey("idle_timeout")
         val REST_DISPLAY_MODE = stringPreferencesKey("rest_display_mode")
+        val REST_CLOCK_STYLE = stringPreferencesKey("rest_clock_style")
+        val REST_ANALOG_CLOCK_COLOR = stringPreferencesKey("rest_analog_clock_color")
         val REST_MUSIC_LYRICS_ENABLED = booleanPreferencesKey("rest_music_lyrics_enabled")
         val REST_TIME_SIZE = stringPreferencesKey("rest_time_size")
         val REST_RANDOM_ENABLED = booleanPreferencesKey("rest_random_enabled")

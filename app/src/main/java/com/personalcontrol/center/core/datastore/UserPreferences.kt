@@ -55,6 +55,28 @@ enum class RestDisplayMode(val label: String) {
     MUSE("Muse"),
 }
 
+enum class RestClockStyle(val label: String) {
+    DIGITAL("Digital"),
+    ANALOG("Analógico"),
+}
+
+enum class RestAnalogClockColor(
+    val label: String,
+    val bgArgb: Long,
+    val numeralArgb: Long = 0xFF0B1324,
+    val handArgb: Long = 0xFFFFFFFF,
+) {
+    AZUL("Azul", 0xFF4E7BF5, 0xFF0B1324, 0xFFFFFFFF),
+    AMARELO("Amarelo", 0xFFF5CC1B, 0xFF0B1324, 0xFFFFFFFF),
+    LARANJA("Laranja", 0xFFF97316, 0xFF1A0D05, 0xFFFFFFFF),
+    VERMELHO("Vermelho", 0xFFEF4444, 0xFF1F0909, 0xFFFFFFFF),
+    AZUL_ROYAL("Azul Royal", 0xFF2563EB, 0xFF07112B, 0xFFFFFFFF),
+    AZUL_OCEANO("Azul Oceano", 0xFF0369A1, 0xFF061626, 0xFFFFFFFF),
+    AZUL_TURQUESA("Azul Turquesa", 0xFF06B6D4, 0xFF061D24, 0xFFFFFFFF),
+    VERDE_AMAZONIA("Verde Amazônia", 0xFF15803D, 0xFF051C0E, 0xFFFFFFFF),
+    PRETO("Preto", 0xFF000000, 0xFF253042, 0xFFFFFFFF),
+}
+
 enum class RestTimeSize(val label: String, val fontSizeSp: Int) {
     SMALL("Pequena", 24),
     MEDIUM("Média", 34),
@@ -152,6 +174,8 @@ data class UserPreferences(
     val restChangeInterval: RestChangeInterval = RestChangeInterval.FIVE_MINUTES,
     val restRandomBackgrounds: Set<RestBackground> = RestBackground.entries.toSet(),
     val restDisplayMode: RestDisplayMode = RestDisplayMode.BACKGROUND,
+    val restClockStyle: RestClockStyle = RestClockStyle.DIGITAL,
+    val restAnalogClockColor: RestAnalogClockColor = RestAnalogClockColor.AZUL,
     val restMusicLyricsEnabled: Boolean = true,
     val restTimeSize: RestTimeSize = RestTimeSize.LARGE,
     val idleTimeout: IdleTimeout = IdleTimeout.ONE_HOUR,

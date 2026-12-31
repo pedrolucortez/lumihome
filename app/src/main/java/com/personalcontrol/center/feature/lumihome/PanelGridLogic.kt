@@ -3,19 +3,20 @@ package com.personalcontrol.center.feature.lumihome
 import java.util.UUID
 
 /**
- * Pure 4x3 grid layout engine for iPhone-style Panel widget editing
+ * Pure 5x4 grid layout engine for iPhone-style Panel widget editing
  * (reordering, swapping/reflow, adding, removing, and resizing).
  */
 object PanelGridLogic {
-    const val COLS = 4
+    const val COLS = 5
     const val ROWS = 4
     const val TOTAL_CELLS = COLS * ROWS
-    const val HOME_COLS = 4
+    const val HOME_COLS = 5
     const val HOME_ROWS = 4
 
     private val generalSizeCycle = listOf(
         1 to 1,
         2 to 1,
+        3 to 1,
         2 to 2,
         1 to 2,
     )
@@ -33,9 +34,9 @@ object PanelGridLogic {
         return buildList {
             add(PanelGridTile("room_default", "room", col = 0, row = 0, colSpan = 2, rowSpan = 3, styleKey = "ambiente"))
             add(PanelGridTile("clock_default", "clock", col = 2, row = 0, colSpan = 1, rowSpan = 1, styleKey = "relogio"))
-            add(PanelGridTile("weather_default", "weather", col = 3, row = 0, colSpan = 1, rowSpan = 1, styleKey = "clima"))
+            add(PanelGridTile("weather_default", "weather", col = 3, row = 0, colSpan = 2, rowSpan = 1, styleKey = "clima"))
             add(PanelGridTile("camera_default", "camera", col = 2, row = 1, colSpan = 1, rowSpan = 2, styleKey = "cameras"))
-            add(PanelGridTile("music_default", "music", col = 3, row = 1, colSpan = 1, rowSpan = 2, styleKey = "musica"))
+            add(PanelGridTile("music_default", "music", col = 3, row = 1, colSpan = 2, rowSpan = 2, styleKey = "musica"))
             for (index in 0 until COLS) {
                 add(
                     PanelGridTile(
@@ -45,7 +46,7 @@ object PanelGridLogic {
                         row = 3,
                         colSpan = 1,
                         rowSpan = 1,
-                        styleKey = "widget${index + 1}",
+                        styleKey = "widget${(index % 4) + 1}",
                         widget = widgets.getOrNull(index),
                     ),
                 )
@@ -56,10 +57,10 @@ object PanelGridLogic {
     fun defaultHomeLayout(): List<PanelGridTile> = listOf(
         PanelGridTile("home_work_default", "home_work", col = 0, row = 0, colSpan = 1, rowSpan = 2),
         PanelGridTile("home_casa_default", "home_casa", col = 1, row = 0, colSpan = 1, rowSpan = 2),
-        PanelGridTile("home_agenda_default", "home_agenda", col = 2, row = 0, colSpan = 2, rowSpan = 2),
-        PanelGridTile("home_weather_default", "home_weather", col = 0, row = 2, colSpan = 2, rowSpan = 2, styleKey = "clima"),
-        PanelGridTile("home_stopwatch_default", "home_stopwatch", col = 2, row = 2, colSpan = 1, rowSpan = 2),
-        PanelGridTile("home_calculator_default", "home_calculator", col = 3, row = 2, colSpan = 1, rowSpan = 2),
+        PanelGridTile("home_agenda_default", "home_agenda", col = 2, row = 0, colSpan = 3, rowSpan = 2),
+        PanelGridTile("home_weather_default", "home_weather", col = 0, row = 2, colSpan = 3, rowSpan = 2, styleKey = "clima"),
+        PanelGridTile("home_stopwatch_default", "home_stopwatch", col = 3, row = 2, colSpan = 1, rowSpan = 2),
+        PanelGridTile("home_calculator_default", "home_calculator", col = 4, row = 2, colSpan = 1, rowSpan = 2),
     )
 
     fun usedCells(tiles: List<PanelGridTile>): Int =

@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -27,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,6 +42,7 @@ import com.personalcontrol.center.core.common.BrazilRadioCategory
 import com.personalcontrol.center.core.common.BrazilRadioState
 import com.personalcontrol.center.core.common.BrazilRadioStation
 import com.personalcontrol.center.core.design.UrbanistFamily
+import kotlinx.coroutines.delay
 
 private val radioLiveColor = Color(0xFF4ADE80)
 private val radioStarColor = Color(0xFFFBBF24)
@@ -146,18 +150,32 @@ internal fun BrazilRadioWidget(
             }
             Box(
                 Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(style.ink.copy(alpha = 0.10f))
-                    .clickable { showBrowser = true },
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(style.ink.copy(alpha = 0.12f))
+                    .border(0.75.dp, style.ink.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .clickable { showBrowser = true }
+                    .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.QueueMusic,
-                    contentDescription = "Buscar rádios brasileiras",
-                    modifier = Modifier.size(16.dp),
-                    tint = style.ink,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "Pesquisar rádios brasileiras",
+                        modifier = Modifier.size(14.dp),
+                        tint = style.ink,
+                    )
+                    Text(
+                        text = "Buscar",
+                        color = style.ink,
+                        fontFamily = UrbanistFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
@@ -262,7 +280,10 @@ internal fun BrazilRadioWidget(
             onDismiss = { showBrowser = false },
             onSelectCategory = { vm.selectBrazilRadioCategory(it) },
             onSearch = { vm.searchBrazilRadio(it) },
-            onPlay = { vm.playBrazilRadioStation(it) },
+            onPlay = {
+                vm.playBrazilRadioStation(it)
+                showBrowser = false
+            },
             onToggleFavorite = { vm.toggleBrazilRadioFavorite(it) },
             onRetry = {
                 if (state.searchQuery.isNotBlank()) vm.searchBrazilRadio(state.searchQuery)
@@ -314,6 +335,16 @@ private fun BrazilRadioBrowserDialog(
     onRetry: () -> Unit,
 ) {
     var searchInput by remember(state.searchQuery) { mutableStateOf(state.searchQuery) }
+    val quickSuggestions = remember {
+        listOf("Jovem Pan", "CBN", "BandNews", "Antena 1", "Mix FM", "Alpha FM", "Itatiaia", "Gaúcha", "Tupi", "89 FM")
+    }
+    LaunchedEffect(searchInput) {
+        val clean = searchInput.trim()
+        if (clean.length >= 2 && clean != state.searchQuery) {
+            delay(450L)
+            onSearch(clean)
+        }
+    }
     val textColor = Color(0xFFF4F6F7)
     val mutedColor = Color(0xFFBAC8C6)
     val accent = Color(0xFF80CBC4)
@@ -381,7 +412,10 @@ private fun BrazilRadioBrowserDialog(
                         value = searchInput,
                         onValueChange = { searchInput = it },
                         placeholder = { Text("Buscar emissora (ex.: Jovem Pan, CBN, Antena 1)") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSearch(searchInput) }),
                         colors = lumiFieldColors(),
                         modifier = Modifier.weight(1f),
                     )
@@ -392,6 +426,24 @@ private fun BrazilRadioBrowserDialog(
                         LumiChip("Limpar") {
                             searchInput = ""
                             onSearch("")
+                        }
+                    }
+                }
+
+                // Atalhos rápidos de busca para estações populares do Brasil
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    quickSuggestions.forEach { preset ->
+                        LumiChip(
+                            label = preset,
+                            selected = state.searchQuery.equals(preset, ignoreCase = true),
+                        ) {
+                            searchInput = preset
+                            onSearch(preset)
                         }
                     }
                 }

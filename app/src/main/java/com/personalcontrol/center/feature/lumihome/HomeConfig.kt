@@ -31,6 +31,7 @@ data class HomeConfig(
     val panelCardStyle: CardStyle = CardStyle(),
     val panelCardOverrides: Map<String, CardStyle> = emptyMap(),
     val homeTitle: String = "Minha Casa",
+    val hideTopTabs: Boolean = false,
 )
 
 internal fun HomeConfig.resolvedTabs(): List<LumiTabConfig> =

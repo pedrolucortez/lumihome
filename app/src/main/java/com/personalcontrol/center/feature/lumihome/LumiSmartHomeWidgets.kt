@@ -850,7 +850,7 @@ internal fun GateOpenerWidget(
 }
 
 @Composable
-private fun AnimatedDoorIcon(
+internal fun AnimatedDoorIcon(
     openProgress: Float,
     color: Color,
     knobColor: Color,

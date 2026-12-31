@@ -100,6 +100,7 @@ fun LumiHomeScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var showTabsDialog by remember { mutableStateOf(false) }
     var editingGroupTile by remember { mutableStateOf<PanelGridTile?>(null) }
+    var editingIconTile by remember { mutableStateOf<PanelGridTile?>(null) }
     var stylingTile by remember { mutableStateOf<PanelGridTile?>(null) }
     var layoutBeforeEdit by remember { mutableStateOf<List<PanelGridTile>?>(null) }
     var tabsBeforeEdit by remember { mutableStateOf<List<LumiTabConfig>?>(null) }
@@ -128,6 +129,7 @@ fun LumiHomeScreen(
         showAddDialog = false
         showTabsDialog = false
         editingGroupTile = null
+        editingIconTile = null
         stylingTile = null
         editing = false
         viewModel.notify("Edição cancelada.")
@@ -169,8 +171,23 @@ fun LumiHomeScreen(
         }
         TileStyleProvider(config, tile, styleKey) {
             when (tile.kind) {
-                "home_work" -> ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline, modifier, onWork, accent = true)
-                "home_casa" -> ImageTile(R.drawable.lumi_home_casa, "Dispositivos", Icons.Rounded.Home, modifier, { onModule("casa") })
+                "home_work" -> ImageTile(
+                    R.drawable.lumi_home_work,
+                    "Trabalho",
+                    Icons.Rounded.WorkOutline,
+                    modifier,
+                    onWork,
+                    accent = true,
+                    showPhoto = tile.cardStyle == null,
+                )
+                "home_casa" -> ImageTile(
+                    R.drawable.lumi_home_casa,
+                    "Dispositivos",
+                    Icons.Rounded.Home,
+                    modifier,
+                    { onModule("casa") },
+                    showPhoto = tile.cardStyle == null,
+                )
                 "home_agenda" -> LumiAgendaPreview(snapshot, modifier, viewModel::createReminder) { onModule("agenda") }
                 "home_weather", "weather" -> WeatherTile(
                     weather,
@@ -279,7 +296,10 @@ fun LumiHomeScreen(
                         onRemove = { uid ->
                             saveLayout(PanelGridLogic.removeTile(layoutTiles, uid))
                         },
-                        onEditTile = { editingGroupTile = it },
+                        onEditTile = { target ->
+                            if (target.widget?.type == "app_group") editingGroupTile = target
+                            else editingIconTile = target
+                        },
                         onStyleTile = { stylingTile = it },
                         tileContent = { tile, tileModifier -> RenderHomeTile(tile, tileModifier) },
                     )
@@ -303,7 +323,10 @@ fun LumiHomeScreen(
                                     PortraitTileEditOverlay(
                                         tile = tile,
                                         onRemove = { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
-                                        onEditGroup = { editingGroupTile = tile },
+                                        onEditGroup = {
+                                            if (tile.widget?.type == "app_group") editingGroupTile = tile
+                                            else editingIconTile = tile
+                                        },
                                         onStyle = { stylingTile = tile },
                                         onCycleResize = {
                                             val next = PanelGridLogic.cycleResizeTile(
@@ -366,6 +389,29 @@ fun LumiHomeScreen(
                     viewModel.notify("Apps do grupo atualizados.")
                 },
             )
+        }
+        editingIconTile?.let { target ->
+            val widget = target.widget
+            if (widget != null) {
+                val ent = if (widget.type == "entity") connection.entities.firstOrNull { it.id == widget.id } else null
+                WidgetIconLabelEditorDialog(
+                    isStatic = widget.type == "custom_static",
+                    domain = ent?.domain,
+                    initialIcon = widget.icon,
+                    initialLabel = widget.displayName ?: ent?.name.orEmpty(),
+                    onDismiss = { editingIconTile = null },
+                    onSave = { iconKey, label ->
+                        val next = layoutTiles.map { t ->
+                            if (t.uid == target.uid && t.widget != null) {
+                                t.copy(widget = t.widget.copy(icon = iconKey, displayName = label))
+                            } else t
+                        }
+                        saveLayout(next)
+                        editingIconTile = null
+                        viewModel.notify("Widget atualizado.")
+                    },
+                )
+            }
         }
         stylingTile?.let { target ->
             val fallbackKey = target.styleKey ?: when (target.kind) {
@@ -626,6 +672,7 @@ internal fun LumiCustomTabScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var showTabsDialog by remember { mutableStateOf(false) }
     var editingGroupTile by remember { mutableStateOf<PanelGridTile?>(null) }
+    var editingIconTile by remember { mutableStateOf<PanelGridTile?>(null) }
     var stylingTile by remember { mutableStateOf<PanelGridTile?>(null) }
     var customLayoutsBeforeEdit by remember { mutableStateOf<Map<String, List<PanelGridTile>>>(emptyMap()) }
     var tabsBeforeEdit by remember { mutableStateOf<List<LumiTabConfig>?>(null) }
@@ -651,6 +698,7 @@ internal fun LumiCustomTabScreen(
         showAddDialog = false
         showTabsDialog = false
         editingGroupTile = null
+        editingIconTile = null
         stylingTile = null
         editing = false
         vm.notify("Edição cancelada.")
@@ -694,8 +742,23 @@ internal fun LumiCustomTabScreen(
         }
         TileStyleProvider(config, tile, styleKey) {
             when (tile.kind) {
-                "home_work" -> ImageTile(R.drawable.lumi_home_work, "Trabalho", Icons.Rounded.WorkOutline, modifier, onWork, accent = true)
-                "home_casa" -> ImageTile(R.drawable.lumi_home_casa, "Dispositivos", Icons.Rounded.Home, modifier, { onModule("casa") })
+                "home_work" -> ImageTile(
+                    R.drawable.lumi_home_work,
+                    "Trabalho",
+                    Icons.Rounded.WorkOutline,
+                    modifier,
+                    onWork,
+                    accent = true,
+                    showPhoto = tile.cardStyle == null,
+                )
+                "home_casa" -> ImageTile(
+                    R.drawable.lumi_home_casa,
+                    "Dispositivos",
+                    Icons.Rounded.Home,
+                    modifier,
+                    { onModule("casa") },
+                    showPhoto = tile.cardStyle == null,
+                )
                 "home_agenda" -> LumiAgendaPreview(snapshot, modifier, vm::createReminder) { onModule("agenda") }
                 "home_weather", "weather" -> WeatherTile(
                     weather,
@@ -790,7 +853,10 @@ internal fun LumiCustomTabScreen(
                             else vm.notify("Sem espaço livre para redimensionar este widget.")
                         },
                         onRemove = { uid -> saveLayout(PanelGridLogic.removeTile(layoutTiles, uid)) },
-                        onEditTile = { editingGroupTile = it },
+                        onEditTile = { target ->
+                            if (target.widget?.type == "app_group") editingGroupTile = target
+                            else editingIconTile = target
+                        },
                         onStyleTile = { stylingTile = it },
                         tileContent = { tile, tileModifier -> RenderCustomTile(tile, tileModifier) },
                     )
@@ -807,7 +873,10 @@ internal fun LumiCustomTabScreen(
                                     PortraitTileEditOverlay(
                                         tile = tile,
                                         onRemove = { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
-                                        onEditGroup = { editingGroupTile = tile },
+                                        onEditGroup = {
+                                            if (tile.widget?.type == "app_group") editingGroupTile = tile
+                                            else editingIconTile = tile
+                                        },
                                         onStyle = { stylingTile = tile },
                                     )
                                 }
@@ -858,6 +927,29 @@ internal fun LumiCustomTabScreen(
                     vm.notify("Apps do grupo atualizados.")
                 },
             )
+        }
+        editingIconTile?.let { target ->
+            val widget = target.widget
+            if (widget != null) {
+                val ent = if (widget.type == "entity") connection.entities.firstOrNull { it.id == widget.id } else null
+                WidgetIconLabelEditorDialog(
+                    isStatic = widget.type == "custom_static",
+                    domain = ent?.domain,
+                    initialIcon = widget.icon,
+                    initialLabel = widget.displayName ?: ent?.name.orEmpty(),
+                    onDismiss = { editingIconTile = null },
+                    onSave = { iconKey, label ->
+                        val next = layoutTiles.map { t ->
+                            if (t.uid == target.uid && t.widget != null) {
+                                t.copy(widget = t.widget.copy(icon = iconKey, displayName = label))
+                            } else t
+                        }
+                        saveLayout(next)
+                        editingIconTile = null
+                        vm.notify("Widget atualizado.")
+                    },
+                )
+            }
         }
         stylingTile?.let { target ->
             val fallbackKey = target.styleKey ?: "widget1"
@@ -1291,6 +1383,29 @@ internal fun LumiMainHeader(
                     DropdownMenuItem(
                         text = {
                             Text(
+                                text = if (config.hideTopTabs) "Mostrar abas do topo" else "Ocultar abas do topo",
+                                color = Color(0xFFF4F6F7),
+                                fontFamily = UrbanistFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (config.hideTopTabs) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                null,
+                                Modifier.size(18.dp),
+                                tint = Color(0xFFF4F6F7),
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            vm.updateConfig { it.copy(hideTopTabs = !it.hideTopTabs) }
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
                                 text = "Configurações",
                                 color = Color(0xFFF4F6F7),
                                 fontFamily = UrbanistFamily,
@@ -1413,7 +1528,9 @@ internal fun LumiMainHeader(
         if (totalWidth >= 760.dp) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 LeftSection(Modifier.align(Alignment.CenterStart))
-                HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome, resolvedTabs, onSelectTab)
+                if (!config.hideTopTabs) {
+                    HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome, resolvedTabs, onSelectTab)
+                }
                 RightSection(showDate = totalWidth >= 900.dp, modifier = Modifier.align(Alignment.CenterEnd))
             }
         } else {
@@ -1426,8 +1543,10 @@ internal fun LumiMainHeader(
                     LeftSection(Modifier.weight(1f))
                     RightSection(showDate = totalWidth >= 540.dp)
                 }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome, resolvedTabs, onSelectTab)
+                if (!config.hideTopTabs) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        HomeTabs(selectedTab, onPanel, onTimer, onMusic, onHome, resolvedTabs, onSelectTab)
+                    }
                 }
             }
         }
@@ -1511,9 +1630,35 @@ internal fun WeatherPill(weather: WeatherSnapshot?, onClick: () -> Unit, modifie
 }
 
 @Composable
-private fun ImageTile(res: Int, label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit, accent: Boolean = false) {
-    // A foto cobre o card, então a cor escolhida vai no fundo do nome.
+private fun ImageTile(
+    res: Int,
+    label: String,
+    icon: ImageVector,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    accent: Boolean = false,
+    showPhoto: Boolean = true,
+) {
     val style = LocalCardStyle.current
+    if (!showPhoto) {
+        Box(
+            modifier
+                .panelCard(style.background)
+                .clickable(onClick = onClick)
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(icon, null, Modifier.size(36.dp), tint = if (accent) style.accent else style.ink)
+                LumiLabel(label, 14, style.ink, true)
+            }
+        }
+        return
+    }
+    // A foto cobre o card, então a cor escolhida vai no fundo do nome.
     Box(modifier.clip(cardShape).background(glass).border(1.dp, edge, cardShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
         Image(painterResource(res), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

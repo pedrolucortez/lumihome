@@ -1,6 +1,8 @@
 package com.personalcontrol.center.feature.lumihome
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +42,7 @@ import com.personalcontrol.center.core.design.UrbanistFamily
 import com.personalcontrol.center.domain.model.SpotifyPlayback
 import com.personalcontrol.center.integrations.weather.WeatherSnapshot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,6 +76,7 @@ fun LumiCenterPanel(
     var showAddDialog by remember { mutableStateOf(false) }
     var showTabsDialog by remember { mutableStateOf(false) }
     var editingGroupTile by remember { mutableStateOf<PanelGridTile?>(null) }
+    var editingIconTile by remember { mutableStateOf<PanelGridTile?>(null) }
     var stylingTile by remember { mutableStateOf<PanelGridTile?>(null) }
     var layoutBeforeEdit by remember { mutableStateOf<List<PanelGridTile>?>(null) }
     var tabsBeforeEdit by remember { mutableStateOf<List<LumiTabConfig>?>(null) }
@@ -244,7 +248,10 @@ fun LumiCenterPanel(
                         onRemove = { uid ->
                             saveLayout(PanelGridLogic.removeTile(layoutTiles, uid))
                         },
-                        onEditTile = { editingGroupTile = it },
+                        onEditTile = { target ->
+                            if (target.widget?.type == "app_group") editingGroupTile = target
+                            else editingIconTile = target
+                        },
                         onStyleTile = { stylingTile = it },
                         tileContent = { tile, tileModifier -> RenderTile(tile, tileModifier) },
                     )
@@ -263,7 +270,10 @@ fun LumiCenterPanel(
                                     PortraitTileEditOverlay(
                                         tile = tile,
                                         onRemove = { saveLayout(PanelGridLogic.removeTile(layoutTiles, tile.uid)) },
-                                        onEditGroup = { editingGroupTile = tile },
+                                        onEditGroup = {
+                                            if (tile.widget?.type == "app_group") editingGroupTile = tile
+                                            else editingIconTile = tile
+                                        },
                                         onStyle = { stylingTile = tile },
                                         onCycleResize = {
                                             val next = PanelGridLogic.cycleResizeTile(layoutTiles, tile.uid)
@@ -318,6 +328,29 @@ fun LumiCenterPanel(
                     vm.notify("Apps do grupo atualizados.")
                 },
             )
+        }
+        editingIconTile?.let { target ->
+            val widget = target.widget
+            if (widget != null) {
+                val ent = if (widget.type == "entity") connection.entities.firstOrNull { it.id == widget.id } else null
+                WidgetIconLabelEditorDialog(
+                    isStatic = widget.type == "custom_static",
+                    domain = ent?.domain,
+                    initialIcon = widget.icon,
+                    initialLabel = widget.displayName ?: ent?.name.orEmpty(),
+                    onDismiss = { editingIconTile = null },
+                    onSave = { iconKey, label ->
+                        val next = layoutTiles.map { t ->
+                            if (t.uid == target.uid && t.widget != null) {
+                                t.copy(widget = t.widget.copy(icon = iconKey, displayName = label))
+                            } else t
+                        }
+                        saveLayout(next)
+                        editingIconTile = null
+                        vm.notify("Widget atualizado.")
+                    },
+                )
+            }
         }
         stylingTile?.let { target ->
             val fallbackKey = target.styleKey ?: when (target.kind) {
@@ -448,35 +481,108 @@ private fun CompactDevice(device: HomeEntity, vm: LumiHomeViewModel) {
 internal fun PanelDevice(
     device: HomeEntity, vm: LumiHomeViewModel, modifier: Modifier,
     icon: ImageVector = deviceIcon(device), displayName: String = device.name,
+    iconKey: String = "automatico",
 ) {
-    val active = device.on || device.climateOn
+    val scope = rememberCoroutineScope()
+    var triggered by remember { mutableStateOf(false) }
+    val isStatelessTrigger = device.domain in setOf("scene", "script", "automation")
+    val isActive = when {
+        device.domain == "lock" -> device.state == "unlocked"
+        device.domain == "cover" -> device.state == "open" || device.state == "opening"
+        isStatelessTrigger -> triggered
+        else -> device.on || device.climateOn
+    }
     val style = LocalCardStyle.current
-    val ink = if (active) style.activeInk else style.ink
-    Box(modifier.panelCard(if (active) style.activeBackground else style.background)
-        .clickable(enabled = device.available) {
-            if (device.domain == "lock") vm.command("lock", if (device.state == "locked") "unlock" else "lock", device.id)
-            else if (device.domain == "cover" || device.domain == "media_player")
-                vm.command(device.domain, if (device.domain == "cover") {
-                    if (device.state == "open" || device.state == "opening") "close_cover" else "open_cover"
-                } else if (device.on) "turn_off" else "turn_on", device.id)
-            else if (device.domain == "automation") vm.command("automation", "trigger", device.id)
-            else vm.toggle(device)
-        }, contentAlignment = Alignment.Center) {
-        if (device.domain == "climate") Column(Modifier.padding(horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(icon, null, Modifier.size(15.dp), tint = if (active) panelAmber else ink)
-                androidx.compose.material3.Text(displayName, color = ink, fontSize = 12.sp, maxLines = 1,
-                    fontFamily = com.personalcontrol.center.core.design.UrbanistFamily,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            if (active) ClimateStepper(device, vm, ink, ink.copy(alpha = .12f))
-            else LumiLabel(if (device.available) "Desligado" else "Indisponível", 16, ink, true)
-            device.ambient?.let { LumiLabel("Ambiente ${degrees(it)}", 11, ink.copy(alpha = .8f)) }
-        } else Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Icon(icon, null, Modifier.size(23.dp), tint = if (active) panelAmber else ink)
-            LumiLabel(displayName, 13, ink, true)
+    val cardBg by animateColorAsState(
+        targetValue = if (isActive) style.activeBackground else style.background,
+        animationSpec = tween(durationMillis = 220),
+        label = "deviceCardBg",
+    )
+    val ink by animateColorAsState(
+        targetValue = if (isActive) style.activeInk else style.ink,
+        animationSpec = tween(durationMillis = 220),
+        label = "deviceCardInk",
+    )
+    val resolvedIcon = resolveSmartDeviceIconKey(iconKey, device.domain)
 
+    BoxWithConstraints(
+        modifier
+            .panelCard(cardBg)
+            .clickable(enabled = device.available) {
+                when (device.domain) {
+                    "lock" -> vm.command("lock", if (device.state == "locked") "unlock" else "lock", device.id)
+                    "cover" -> vm.command(
+                        "cover",
+                        if (device.state == "open" || device.state == "opening") "close_cover" else "open_cover",
+                        device.id,
+                    )
+                    "media_player" -> vm.command("media_player", if (device.on) "turn_off" else "turn_on", device.id)
+                    "automation" -> {
+                        vm.command("automation", "trigger", device.id)
+                        scope.launch { triggered = true; kotlinx.coroutines.delay(1_400L); triggered = false }
+                    }
+                    "scene", "script" -> {
+                        vm.command(device.domain, "turn_on", device.id)
+                        scope.launch { triggered = true; kotlinx.coroutines.delay(1_400L); triggered = false }
+                    }
+                    else -> vm.toggle(device)
+                }
+            }
+            .padding(10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val showClimateStepper = device.domain == "climate" && isActive && maxWidth >= 145.dp && maxHeight >= 100.dp
+        if (showClimateStepper) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    SmartDeviceAnimatedIcon(
+                        iconKey = resolvedIcon,
+                        active = isActive,
+                        color = ink,
+                        backgroundColor = cardBg,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = displayName,
+                        color = ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        fontFamily = UrbanistFamily,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                ClimateStepper(device, vm, ink, ink.copy(alpha = .12f))
+                device.ambient?.let { LumiLabel("Ambiente ${degrees(it)}", 11, ink.copy(alpha = .8f)) }
+            }
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SmartDeviceAnimatedIcon(
+                    iconKey = resolvedIcon,
+                    active = isActive,
+                    color = ink,
+                    backgroundColor = cardBg,
+                    modifier = Modifier.size(38.dp),
+                )
+                Text(
+                    text = displayName,
+                    color = ink,
+                    fontFamily = UrbanistFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
