@@ -238,8 +238,9 @@ class UserPreferencesDataStore @Inject constructor(
         it[Keys.ALLOW_MOBILE_DATA] = enabled
     }
 
-    suspend fun setSelectedCalendarIds(ids: Set<String>) = context.userPrefsDataStore.edit {
-        it[Keys.SELECTED_CALENDAR_IDS] = ids
+    suspend fun toggleSelectedCalendarId(id: String) = context.userPrefsDataStore.edit {
+        val selected = it[Keys.SELECTED_CALENDAR_IDS].orEmpty()
+        it[Keys.SELECTED_CALENDAR_IDS] = if (id in selected) selected - id else selected + id
     }
 
     suspend fun setSelectedTodoListId(listId: String?) = context.userPrefsDataStore.edit {

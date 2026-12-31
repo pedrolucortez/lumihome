@@ -59,10 +59,15 @@ class SyncCoordinator @Inject constructor(
     suspend fun runIsolated(
         service: ServiceType,
         authStateOverride: String? = null,
+        waitForRunning: Boolean = false,
         block: suspend () -> Result<Unit>,
     ) {
         val mutex = serviceMutexes.getOrPut(service) { Mutex() }
-        if (!mutex.tryLock()) return
+        if (waitForRunning) {
+            mutex.lock()
+        } else if (!mutex.tryLock()) {
+            return
+        }
         val resolvedAuth = authStateOverride ?: if (service.isLocalOnly) "LOCAL" else "CONNECTED"
         try {
             val start = System.currentTimeMillis()

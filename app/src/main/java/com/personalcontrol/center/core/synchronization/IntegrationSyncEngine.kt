@@ -92,7 +92,9 @@ class IntegrationSyncEngine @Inject constructor(
         }
         lastAttemptMs[service] = System.currentTimeMillis()
         var outcome: Result<Unit> = Result.success(Unit)
-        syncCoordinator.runIsolated(service, authStateOverride = "CONNECTED") {
+        syncCoordinator.runIsolated(
+            service, authStateOverride = "CONNECTED", waitForRunning = service == ServiceType.CALENDAR,
+        ) {
             outcome = when (service) {
                 ServiceType.CODEX -> codexClient.syncUsage()
                 ServiceType.SPOTIFY -> if (spotifyClient.isConfigured()) {
@@ -103,17 +105,21 @@ class IntegrationSyncEngine @Inject constructor(
                 }
                 ServiceType.MUSE -> museClient.syncAlerts()
                 ServiceType.DOT -> dotClient.syncRecords()
-                ServiceType.CALENDAR -> if (localCalendarProvider.hasPermission()) {
-                    localCalendarProvider.syncUpcomingEvents()
-                } else {
-                    calendarClient.syncUpcomingEvents()
-                }
+                ServiceType.CALENDAR -> syncCalendar()
                 ServiceType.REDMINE -> redmineClient.syncOpenIssues()
                 ServiceType.REMINDERS -> microsoftTodoClient.syncTasks()
             }
             outcome
         }
         outcome
+    }
+
+    private suspend fun syncCalendar(): Result<Unit> {
+        if (!localCalendarProvider.hasPermission()) return calendarClient.syncUpcomingEvents()
+        val native = localCalendarProvider.syncUpcomingEvents()
+        if (native.isSuccess) return native
+        if (!calendarClient.isConfigured()) return native
+        return calendarClient.syncUpcomingEvents()
     }
 
     suspend fun syncAllConnected() = withContext(Dispatchers.IO) {

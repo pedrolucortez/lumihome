@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import com.personalcontrol.center.R
+import com.personalcontrol.center.core.common.ServiceType
+import com.personalcontrol.center.core.synchronization.SyncState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -59,6 +62,7 @@ internal fun MesaDashboardContent(
     onEndOfDay: () -> Unit,
     highlightEndOfDay: Boolean,
 ) {
+    val compactPhone = LocalConfiguration.current.smallestScreenWidthDp in 1..599
     val navigate = LocalMesaNavigate.current
     val indicators = rememberMesaChangeIndicators(state.snapshot)
     MesaFrame(destination, onSpotlight = onSpotlight, onEndOfDay = onEndOfDay,
@@ -81,7 +85,7 @@ internal fun MesaDashboardContent(
                 onOpenSpotifyApp = vm::openSpotifyApp, onOpenSpotlight = onSpotlight, showPageSwitcher = false,
             )
             MesaDestination.SPOTLIGHT -> Unit
-            MesaDestination.AGENDA -> MesaAgenda(state, now, vm, onCalendar, onReminders)
+            MesaDestination.AGENDA -> MesaAgenda(state, vm, onCalendar, onReminders)
             else -> {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
@@ -107,17 +111,21 @@ internal fun MesaDashboardContent(
                 Spacer(Modifier.weight(1f))
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val open = state.snapshot.redmineIssues.count { !it.statusName.contains("fech", true) }
-                    val next = state.snapshot.calendarEvents.filter { it.endTimeMs > now }.minByOrNull { it.startTimeMs }
+                    val next = nextMesaEvent(state.snapshot.calendarEvents, now)
                     val password = findPasswordReminder(state.snapshot.reminders)
                     val calendarDate = next?.let {
                         Instant.ofEpochMilli(it.startTimeMs).atZone(if (it.isAllDay) ZoneOffset.UTC else ZoneId.systemDefault()).toLocalDate()
                     } ?: LocalDate.now()
                     val pending = state.snapshot.reminders.withoutPasswordList().filterNot { it.isCompleted }
-                    val spacious = maxWidth >= 600.dp
-                    val rowGap = if (spacious) 12.dp else 10.dp
-                    val shortcutHeight = if (spacious) 88.dp else 68.dp
-                    val playerHeight = if (maxWidth >= 470.dp) shortcutHeight * 2 + rowGap else 140.dp
-                    if (maxWidth >= 470.dp) {
+                    val calendarSubtitle = next?.let {
+                        if (it.isAllDay) "Dia todo" else formatMesa(it.startTimeMs, "dd/MM · HH:mm")
+                    } ?: "Sem eventos"
+                    val spacious = !compactPhone && maxWidth >= 600.dp
+                    val rowGap = if (compactPhone) 8.dp else if (spacious) 12.dp else 10.dp
+                    val shortcutHeight = if (compactPhone) 56.dp else if (spacious) 88.dp else 68.dp
+                    val sideBySide = maxWidth >= 470.dp
+                    val playerHeight = if (sideBySide) shortcutHeight * 2 + rowGap else if (compactPhone) 108.dp else 140.dp
+                    if (sideBySide) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(rowGap)) {
                             MesaHomePlayer(state.snapshot.spotify, now, vm::onSpotifyControlRequested, vm::openSpotifyApp,
                                 { navigate(MesaDestination.PLAYER) }, Modifier.weight(1.4f).height(playerHeight), spacious = spacious)
@@ -127,7 +135,7 @@ internal fun MesaDashboardContent(
                                         Icons.Rounded.Assignment, Modifier.weight(1f), height = shortcutHeight, redmineLogo = true, hasUpdates = indicators.hasChanges(MesaIndicator.REDMINE)) {
                                         indicators.markViewed(MesaIndicator.REDMINE); onRedmine(null)
                                     }
-                                    MesaShortcut(next?.title ?: "Agenda", next?.let { if (it.isAllDay) "Dia todo" else formatMesa(it.startTimeMs, "dd/MM · HH:mm") } ?: "Sem eventos",
+                                    MesaShortcut(next?.title ?: "Agenda", calendarSubtitle,
                                         Icons.Rounded.CalendarMonth, Modifier.weight(1f), height = shortcutHeight, dateBadge = calendarDate, hasUpdates = indicators.hasChanges(MesaIndicator.CALENDAR)) {
                                         indicators.markViewed(MesaIndicator.CALENDAR)
                                         indicators.markViewed(MesaIndicator.REMINDERS)
@@ -155,7 +163,7 @@ internal fun MesaDashboardContent(
                                 MesaShortcut("Redmine", "$open abertas", Icons.Rounded.Assignment, Modifier.weight(1f), height = shortcutHeight, redmineLogo = true, hasUpdates = indicators.hasChanges(MesaIndicator.REDMINE)) {
                                         indicators.markViewed(MesaIndicator.REDMINE); onRedmine(null)
                                     }
-                                MesaShortcut(next?.title ?: "Agenda", "Hoje", Icons.Rounded.CalendarMonth, Modifier.weight(1f), height = shortcutHeight, dateBadge = calendarDate, hasUpdates = indicators.hasChanges(MesaIndicator.CALENDAR)) {
+                                MesaShortcut(next?.title ?: "Agenda", calendarSubtitle, Icons.Rounded.CalendarMonth, Modifier.weight(1f), height = shortcutHeight, dateBadge = calendarDate, hasUpdates = indicators.hasChanges(MesaIndicator.CALENDAR)) {
                                         indicators.markViewed(MesaIndicator.CALENDAR)
                                         indicators.markViewed(MesaIndicator.REMINDERS)
                                         navigate(MesaDestination.AGENDA)
@@ -350,8 +358,20 @@ internal fun MesaPlayer(playback: SpotifyPlayback?, now: Long, control: (String)
 }
 
 @Composable
-private fun MesaAgenda(state: DashboardUiState, now: Long, vm: DashboardViewModel, onCalendar: () -> Unit, onReminders: () -> Unit) {
-    MesaText("Agenda & Lembretes", 19, bold = true)
+private fun MesaAgenda(state: DashboardUiState, vm: DashboardViewModel, onCalendar: () -> Unit, onReminders: () -> Unit) {
+    LaunchedEffect(Unit) { vm.refreshCalendar() }
+    val status = state.snapshot.syncStatuses[ServiceType.CALENDAR]?.state
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MesaText("Agenda & Lembretes", 19, bold = true, modifier = Modifier.weight(1f))
+        when (status) {
+            SyncState.SYNCING -> MesaText("Sincronizando…", 11, MesaColors.Muted)
+            SyncState.ERROR -> MesaText(state.snapshot.syncStatuses[ServiceType.CALENDAR]?.lastError
+                ?: "Falha na sincronização", 11, MesaColors.Amber, modifier = Modifier.weight(1f))
+            SyncState.DISCONNECTED -> MesaText("Agenda desconectada", 11, MesaColors.Muted)
+            else -> Unit
+        }
+        if (status != SyncState.SYNCING) MesaPill("Sincronizar", onClick = vm::refreshCalendar)
+    }
     LumiCalendar(
         events = state.snapshot.calendarEvents,
         reminders = state.snapshot.reminders,
@@ -363,7 +383,17 @@ private fun MesaAgenda(state: DashboardUiState, now: Long, vm: DashboardViewMode
         onAddReminder = vm::openQuickAddReminder,
         onOpenCalendar = onCalendar,
         onOpenReminders = onReminders,
+        showUpcoming = true,
     )
+}
+
+internal fun nextMesaEvent(events: List<CalendarEvent>, now: Long, zone: ZoneId = ZoneId.systemDefault()): CalendarEvent? {
+    val appointment = events.filter { !it.isAllDay && it.endTimeMs > now }.minByOrNull { it.startTimeMs }
+    if (appointment != null) return appointment
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return events.filter {
+        it.isAllDay && Instant.ofEpochMilli(it.endTimeMs).atZone(ZoneOffset.UTC).toLocalDate().isAfter(today)
+    }.minByOrNull { it.startTimeMs }
 }
 
 private fun formatMesa(ms: Long, pattern: String): String =

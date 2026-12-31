@@ -94,14 +94,20 @@ interface DotDao {
 
 @Dao
 interface CalendarDao {
-    @Query("SELECT * FROM calendar_events WHERE endTimeMs >= :fromMs ORDER BY startTimeMs ASC LIMIT :limit")
-    fun observeUpcoming(fromMs: Long, limit: Int = 20): Flow<List<CalendarEventEntity>>
+    @Query("SELECT * FROM calendar_events WHERE endTimeMs >= :fromMs ORDER BY startTimeMs ASC")
+    fun observeUpcoming(fromMs: Long): Flow<List<CalendarEventEntity>>
 
     @Upsert
     suspend fun upsertEvents(items: List<CalendarEventEntity>)
 
-    @Query("DELETE FROM calendar_events WHERE endTimeMs < :olderThanMs")
-    suspend fun pruneExpired(olderThanMs: Long)
+    @Query("DELETE FROM calendar_events")
+    suspend fun clearEventCache()
+
+    @Transaction
+    suspend fun replaceEventCache(items: List<CalendarEventEntity>) {
+        clearEventCache()
+        upsertEvents(items)
+    }
 }
 
 @Dao

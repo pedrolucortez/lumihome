@@ -10,10 +10,12 @@ import com.personalcontrol.center.core.security.PkceHelper
 import com.personalcontrol.center.core.security.SecureCredentialStore
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -25,7 +27,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,7 +44,7 @@ private data class CalendarListResponse(val items: List<CalendarListEntryDto> = 
 private data class CalendarListEntryDto(val id: String, val summary: String, val primary: Boolean = false)
 
 @Serializable
-private data class EventsResponse(val items: List<GoogleEventDto> = emptyList())
+private data class EventsResponse(val items: List<GoogleEventDto> = emptyList(), val nextPageToken: String? = null)
 
 @Serializable
 private data class GoogleEventDate(val dateTime: String? = null, val date: String? = null)
@@ -137,16 +139,7 @@ class GoogleCalendarApiClient @Inject constructor(
     }
 
     suspend fun fetchCalendarList(): Result<List<Pair<String, String>>> = runCatching {
-        val token = validToken()
-        var response = httpClient.get("https://www.googleapis.com/calendar/v3/users/me/calendarList") {
-            header(HttpHeaders.Authorization, "Bearer $token")
-        }
-        if (response.status == HttpStatusCode.Unauthorized && refreshAccessToken()) {
-            response = httpClient.get("https://www.googleapis.com/calendar/v3/users/me/calendarList") {
-                header(HttpHeaders.Authorization, "Bearer ${validToken()}")
-            }
-        }
-        if (!response.status.isSuccess()) error("Google Calendar HTTP ${response.status.value}")
+        val response = calendarGet("https://www.googleapis.com/calendar/v3/users/me/calendarList")
         response.body<CalendarListResponse>().items.map { it.id to it.summary }
     }
 
@@ -156,50 +149,65 @@ class GoogleCalendarApiClient @Inject constructor(
 
     suspend fun syncUpcomingEvents(): Result<Unit> = runCatching {
         val selected = preferencesDataStore.preferences.first().selectedCalendarIds
-        val targetCalendars = if (selected.isEmpty()) listOf("primary") else selected.toList()
-        val timeMin = Instant.now().minusSeconds(3_600L).toString()
-        val timeMax = Instant.now().plusSeconds(7 * 86_400L).toString()
-        val now = System.currentTimeMillis()
-        val token = validToken()
-
+            .filterNot { it.startsWith("local_") }
+        val targetCalendars = selected.ifEmpty { listOf("primary") }
+        val now = Instant.now()
+        val timeMin = now.minusSeconds(3 * 86_400L).toString()
+        val timeMax = now.plusSeconds(30 * 86_400L).toString()
         val collected = mutableListOf<CalendarEventEntity>()
+
         for (calId in targetCalendars) {
             val encodedId = calId.encodeURLQueryComponent()
-            val response = httpClient.get("https://www.googleapis.com/calendar/v3/calendars/$encodedId/events") {
-                header(HttpHeaders.Authorization, "Bearer $token")
-                parameter("singleEvents", "true")
-                parameter("orderBy", "startTime")
-                parameter("timeMin", timeMin)
-                parameter("timeMax", timeMax)
-                parameter("maxResults", 25)
-            }
-            if (!response.status.isSuccess()) continue
-            val items = response.body<EventsResponse>().items
-            items.forEach { ev ->
-                val isAllDay = ev.start?.date != null && ev.start.dateTime == null
-                val startMs = parseGoogleDate(ev.start) ?: return@forEach
-                val endMs = parseGoogleDate(ev.end) ?: (startMs + 3_600_000L)
-                collected.add(
-                    CalendarEventEntity(
-                        id = "${calId}_${ev.id}",
-                        calendarId = calId,
-                        calendarName = if (calId == "primary") "Principal" else calId.substringBefore("@"),
-                        title = ev.summary ?: "Sem título",
-                        description = ev.description,
-                        location = ev.location,
-                        meetingLink = ev.hangoutLink,
-                        attendeesCount = ev.attendees.size,
-                        startTimeMs = startMs,
-                        endTimeMs = endMs,
-                        isAllDay = isAllDay,
-                        isImportant = ev.attendees.size >= 4 || !ev.hangoutLink.isNullOrBlank(),
-                        updatedAt = now,
-                    ),
-                )
-            }
+            var pageToken: String? = null
+            do {
+                val response = calendarGet("https://www.googleapis.com/calendar/v3/calendars/$encodedId/events") {
+                    parameter("singleEvents", "true")
+                    parameter("orderBy", "startTime")
+                    parameter("timeMin", timeMin)
+                    parameter("timeMax", timeMax)
+                    parameter("maxResults", 100)
+                    pageToken?.let { parameter("pageToken", it) }
+                }
+                val page = response.body<EventsResponse>()
+                pageToken = page.nextPageToken
+                for (event in page.items) {
+                    val startMs = parseGoogleDate(event.start) ?: continue
+                    val endMs = parseGoogleDate(event.end) ?: (startMs + 3_600_000L)
+                    collected.add(
+                        CalendarEventEntity(
+                            id = "${calId}_${event.id}",
+                            calendarId = calId,
+                            calendarName = if (calId == "primary") "Principal" else calId.substringBefore("@"),
+                            title = event.summary ?: "Sem título",
+                            description = event.description,
+                            location = event.location,
+                            meetingLink = event.hangoutLink,
+                            attendeesCount = event.attendees.size,
+                            startTimeMs = startMs,
+                            endTimeMs = endMs,
+                            isAllDay = event.start?.date != null && event.start.dateTime == null,
+                            isImportant = event.attendees.size >= 4 || !event.hangoutLink.isNullOrBlank(),
+                            updatedAt = now.toEpochMilli(),
+                        ),
+                    )
+                }
+            } while (!pageToken.isNullOrBlank())
         }
-        calendarDao.upsertEvents(collected)
-        calendarDao.pruneExpired(now - 86_400_000L)
+        calendarDao.replaceEventCache(collected)
+    }
+
+    private suspend fun calendarGet(url: String, configure: HttpRequestBuilder.() -> Unit = {}): HttpResponse {
+        suspend fun request(token: String) = httpClient.get(url) {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            configure()
+        }
+        var response = request(validToken())
+        if (response.status == HttpStatusCode.Unauthorized) {
+            check(refreshAccessToken()) { "Sessão do Google Agenda expirada. Conecte sua conta novamente." }
+            response = request(validToken())
+        }
+        check(response.status.isSuccess()) { "Google Calendar HTTP ${response.status.value}" }
+        return response
     }
 
     private suspend fun validToken(): String =
@@ -213,7 +221,7 @@ class GoogleCalendarApiClient @Inject constructor(
         }
         date.date?.let { d ->
             return runCatching {
-                LocalDate.parse(d).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                LocalDate.parse(d).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
             }.getOrNull()
         }
         return null

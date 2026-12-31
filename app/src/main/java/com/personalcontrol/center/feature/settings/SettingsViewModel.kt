@@ -330,7 +330,8 @@ class SettingsViewModel @Inject constructor(
             viewModelScope.launch {
                 localCalendarProvider.fetchLocalCalendars().onSuccess { _calendars.value = it }
                 syncEngine.syncService(ServiceType.CALENDAR)
-                _feedback.value = "Agenda nativa ativada e sincronizada (100% grátis)!"
+                    .onSuccess { _feedback.value = "Agenda sincronizada." }
+                    .onFailure { _feedback.value = it.message ?: "Erro ao sincronizar agenda." }
             }
         } else {
             _feedback.value = "Permissão de Agenda negada"
@@ -348,9 +349,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun toggleCalendarId(id: String) = viewModelScope.launch {
-        val next = uiState.value.preferences.selectedCalendarIds.toMutableSet()
-        if (!next.add(id)) next.remove(id)
-        preferencesDataStore.setSelectedCalendarIds(next)
+        preferencesDataStore.toggleSelectedCalendarId(id)
+        syncEngine.syncService(ServiceType.CALENDAR)
+            .onFailure { _feedback.value = it.message ?: "Erro ao sincronizar agenda." }
     }
 
     fun saveRedmineAndTest() = viewModelScope.launch {

@@ -63,7 +63,7 @@ class DashboardRepository @Inject constructor(
         val productivityFlow = combine(
             dotDao.observeRecords(limit = 5),
             dotDao.observeUnreadCount(),
-            calendarDao.observeUpcoming(fromMs = startOfTodayMs - 3L * 86_400_000L, limit = 120),
+            calendarDao.observeUpcoming(fromMs = startOfTodayMs - 3L * 86_400_000L),
             redmineDao.observeIssues(),
             reminderDao.observeAll(),
         ) { dotRecords, dotUnread, events, issues, reminders ->

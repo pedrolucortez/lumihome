@@ -478,6 +478,10 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    fun refreshCalendar() {
+        viewModelScope.launch { syncEngine.syncService(ServiceType.CALENDAR) }
+    }
+
     fun refreshAll() {
         viewModelScope.launch(Dispatchers.IO) {
             syncEngine.syncAllConnected()

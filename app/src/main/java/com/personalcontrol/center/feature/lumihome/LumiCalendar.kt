@@ -57,6 +57,7 @@ internal fun lumiAgendaPalette() = AgendaPalette(
 private val calendarLocaleBr = Locale.forLanguageTag("pt-BR")
 private val calendarMonthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", calendarLocaleBr)
 private val calendarSelectedDayFormatter = DateTimeFormatter.ofPattern("EEE, d 'de' MMM", calendarLocaleBr)
+private val upcomingEventFormatter = DateTimeFormatter.ofPattern("dd/MM · HH:mm", calendarLocaleBr)
 private val calendarTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", calendarLocaleBr)
 private val calendarColors = listOf(Color(0xFF8AB4F8), Color(0xFF81C995), Color(0xFFFDD663), Color(0xFFCCA8E8))
 
@@ -69,6 +70,7 @@ internal fun LumiCalendar(
     onAddReminder: (() -> Unit)? = null,
     onOpenCalendar: (() -> Unit)? = null,
     onOpenReminders: (() -> Unit)? = null,
+    showUpcoming: Boolean = false,
 ) {
     val zone = remember { ZoneId.systemDefault() }
     val today = remember(zone) { LocalDate.now(zone) }
@@ -104,6 +106,16 @@ internal fun LumiCalendar(
             }
         }
         map.mapValues { (_, list) -> list.sortedBy { it.startTimeMs } }
+    }
+    val upcoming = remember(events, zone, today, showUpcoming) {
+        if (showUpcoming) {
+            val tomorrow = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            events.asSequence()
+                .filter { !it.isAllDay && it.startTimeMs >= tomorrow }
+                .sortedBy { it.startTimeMs }
+                .take(5)
+                .toList()
+        } else emptyList()
     }
     fun eventsOn(day: LocalDate): List<CalendarEvent> = eventsByDay[day].orEmpty()
     fun eventColor(event: CalendarEvent) = calendarColors[(event.calendarName.hashCode() and Int.MAX_VALUE) % calendarColors.size]
@@ -177,6 +189,20 @@ internal fun LumiCalendar(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(eventColor(event)))
                         AgendaLabel("$time · ${event.title}", 13, palette.text, true)
+                    }
+                }
+                if (selected == today && upcoming.isNotEmpty()) {
+                    AgendaLabel("Próximos compromissos", 12, palette.muted)
+                    upcoming.forEach { event ->
+                        val start = Instant.ofEpochMilli(event.startTimeMs).atZone(zone)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { selectedIso = start.toLocalDate().toString() }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(eventColor(event)))
+                            AgendaLabel("${start.format(upcomingEventFormatter)} · ${event.title}", 13, palette.text, true)
+                        }
                     }
                 }
             }

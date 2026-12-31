@@ -57,13 +57,14 @@ class LocalCalendarProvider @Inject constructor(
                 CalendarContract.Calendars.VISIBLE,
             )
             val result = mutableListOf<Pair<String, String>>()
-            context.contentResolver.query(
+            val cursor = context.contentResolver.query(
                 CalendarContract.Calendars.CONTENT_URI,
                 projection,
                 "${CalendarContract.Calendars.VISIBLE} = 1",
                 null,
                 "${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} ASC",
-            )?.use { cursor ->
+            )
+            checkNotNull(cursor) { "O Android não retornou dados da Agenda." }.use {
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
                     val displayName = cursor.getString(1) ?: "Agenda"
@@ -87,11 +88,10 @@ class LocalCalendarProvider @Inject constructor(
             val windowStart = now - 3L * 86_400_000L
             val windowEnd = now + 30L * 86_400_000L
 
-            val selectedLocalIds = preferencesDataStore.preferences.first()
-                .selectedCalendarIds
-                .filter { it.startsWith("local_") }
-                .mapNotNull { it.removePrefix("local_").toLongOrNull() }
-                .toSet()
+            val visibleIds = fetchLocalCalendars().getOrThrow().map { it.first }.toSet()
+            check(visibleIds.isNotEmpty()) { "Nenhum calendário visível na Agenda do Android." }
+            val selectedIds = preferencesDataStore.preferences.first().selectedCalendarIds
+            val targetIds = selectVisibleCalendars(selectedIds, visibleIds)
 
             val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
             ContentUris.appendId(builder, windowStart)
@@ -110,17 +110,18 @@ class LocalCalendarProvider @Inject constructor(
             )
 
             val entities = mutableListOf<CalendarEventEntity>()
-            context.contentResolver.query(
+            val cursor = context.contentResolver.query(
                 builder.build(),
                 projection,
                 null,
                 null,
                 "${CalendarContract.Instances.BEGIN} ASC",
-            )?.use { cursor ->
+            )
+            checkNotNull(cursor) { "O Android não retornou dados da Agenda." }.use {
                 while (cursor.moveToNext()) {
                     val eventId = cursor.getLong(0)
                     val calendarId = cursor.getLong(1)
-                    if (selectedLocalIds.isNotEmpty() && calendarId !in selectedLocalIds) continue
+                    if ("local_$calendarId" !in targetIds) continue
 
                     val calendarName = cursor.getString(2) ?: "Agenda"
                     val title = cursor.getString(3)?.takeIf(String::isNotBlank) ?: "Sem título"
@@ -148,11 +149,12 @@ class LocalCalendarProvider @Inject constructor(
                             updatedAt = now,
                         ),
                     )
-                    if (entities.size >= 120) break
                 }
             }
-            calendarDao.upsertEvents(entities)
-            calendarDao.pruneExpired(now - 3L * 86_400_000L)
+            calendarDao.replaceEventCache(entities)
         }
     }
 }
+
+internal fun selectVisibleCalendars(selected: Set<String>, visible: Set<String>): Set<String> =
+    selected.intersect(visible).ifEmpty { visible }
