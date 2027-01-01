@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.personalcontrol.center.core.design.UrbanistFamily
 import kotlinx.serialization.Serializable
 
@@ -125,8 +128,10 @@ internal val LumiGood: Color
 /** Aplica a aparência geral a uma tela do Lumi Home. O painel de trabalho não usa. */
 @Composable
 internal fun LumiStyledScreen(vm: LumiHomeViewModel, content: @Composable () -> Unit) {
-    val config by vm.config.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalCardStyle provides config.panelCardStyle, content = content)
+    val cardStyle by remember(vm) {
+        vm.config.map { it.panelCardStyle }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = vm.config.value.panelCardStyle)
+    CompositionLocalProvider(LocalCardStyle provides cardStyle, content = content)
 }
 
 @Composable

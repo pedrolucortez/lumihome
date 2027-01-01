@@ -306,7 +306,7 @@ internal fun PanelEditableGrid(
     val haptic = LocalHapticFeedback.current
     val reducedMotion = LocalReducedMotion.current
 
-    val jiggleAngle = if (editing && !reducedMotion) {
+    val jiggleAngleState: State<Float>? = if (editing && !reducedMotion) {
         val transition = rememberInfiniteTransition(label = "panel_jiggle")
         transition.animateFloat(
             initialValue = -1.0f,
@@ -316,8 +316,8 @@ internal fun PanelEditableGrid(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "jiggle_angle",
-        ).value
-    } else 0f
+        )
+    } else null
 
     var draggingUid by remember { mutableStateOf<String?>(null) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
@@ -411,27 +411,32 @@ internal fun PanelEditableGrid(
                 val targetW = cellW * tile.colSpan + gap * (tile.colSpan - 1)
                 val targetH = cellH * tile.rowSpan + gap * (tile.rowSpan - 1)
 
-                val animX by animateDpAsState(targetX, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_x")
-                val animY by animateDpAsState(targetY, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_y")
-                val animW by animateDpAsState(targetW, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_w")
-                val animH by animateDpAsState(targetH, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_h")
-
                 val currentTile by rememberUpdatedState(tile)
-                val tileModifier = Modifier
-                    .zIndex(if (isDragging || isResizing) 20f else 1f)
-                    .offset(x = if (isDragging) targetX else animX, y = if (isDragging) targetY else animY)
-                    .offset {
-                        if (isDragging) IntOffset(dragDelta.x.roundToInt(), dragDelta.y.roundToInt())
-                        else IntOffset.Zero
-                    }
-                    .size(width = animW, height = animH)
-                    .graphicsLayer {
-                        val shouldJiggle = editing && !isDragging && !isResizing
-                        rotationZ = if (shouldJiggle) (if (idx % 2 == 0) jiggleAngle else -jiggleAngle) else 0f
-                        val scale = if (isDragging) 1.04f else 1f
-                        scaleX = scale
-                        scaleY = scale
-                    }
+                val tileModifier = if (editing) {
+                    val animX by animateDpAsState(targetX, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_x")
+                    val animY by animateDpAsState(targetY, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_y")
+                    val animW by animateDpAsState(targetW, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_w")
+                    val animH by animateDpAsState(targetH, spring(stiffness = 450f, dampingRatio = 0.85f), label = "tile_h")
+                    Modifier
+                        .zIndex(if (isDragging || isResizing) 20f else 1f)
+                        .offset(x = if (isDragging) targetX else animX, y = if (isDragging) targetY else animY)
+                        .offset {
+                            if (isDragging) IntOffset(dragDelta.x.roundToInt(), dragDelta.y.roundToInt())
+                            else IntOffset.Zero
+                        }
+                        .size(width = animW, height = animH)
+                        .graphicsLayer {
+                            val angle = jiggleAngleState?.value ?: 0f
+                            rotationZ = if (!isDragging && !isResizing) (if (idx % 2 == 0) angle else -angle) else 0f
+                            val scale = if (isDragging) 1.04f else 1f
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                } else {
+                    Modifier
+                        .offset(x = targetX, y = targetY)
+                        .size(width = targetW, height = targetH)
+                }
 
                 Box(modifier = tileModifier) {
                     tileContent(tile, Modifier.fillMaxSize())

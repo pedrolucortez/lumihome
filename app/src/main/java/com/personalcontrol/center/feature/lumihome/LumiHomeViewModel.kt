@@ -122,13 +122,24 @@ class LumiHomeViewModel @Inject constructor(
     val appUpdateState = appUpdater.state
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("lumi_home_ui", Context.MODE_PRIVATE)
-    private val photoFrameDir = File(appContext.filesDir, "photo_frame").apply { mkdirs() }
-    private val _localFramePhotos = MutableStateFlow(loadLocalFramePhotos())
+    private val photoFrameDir = File(appContext.filesDir, "photo_frame")
+    private val _localFramePhotos = MutableStateFlow<List<String>>(emptyList())
     val localFramePhotos = _localFramePhotos.asStateFlow()
     private val _profile = MutableStateFlow(prefs.getString("profile", "Pedro") ?: "Pedro")
     val profile = _profile.asStateFlow()
-    private val _profilePhoto = MutableStateFlow(loadProfilePhoto())
+    private val _profilePhoto = MutableStateFlow<ImageBitmap?>(null)
     val profilePhoto = _profilePhoto.asStateFlow()
+    private val _tapoCameras = MutableStateFlow<List<TapoCamera>>(emptyList())
+    val tapoCamerasState = _tapoCameras.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            photoFrameDir.mkdirs()
+            _profilePhoto.value = loadProfilePhoto()
+            _localFramePhotos.value = loadLocalFramePhotos()
+            _tapoCameras.value = loadTapoCamerasFromStorage()
+        }
+    }
     private fun todayKey() = "habits_" + java.time.LocalDate.now()
     private val _habits = MutableStateFlow(prefs.getStringSet(todayKey(), emptySet()).orEmpty().toSet())
     val habits = _habits.asStateFlow()
@@ -207,11 +218,14 @@ class LumiHomeViewModel @Inject constructor(
 
     fun reloadUiPrefsFromStorage() {
         _profile.value = prefs.getString("profile", "Pedro") ?: "Pedro"
-        _profilePhoto.value = loadProfilePhoto()
-        _localFramePhotos.value = loadLocalFramePhotos()
         _habits.value = prefs.getStringSet(todayKey(), emptySet()).orEmpty().toSet()
         _routines.value = listOf("Pedro", "Paulo").associateWith { loadRoutines(it) }
         _routineDone.value = loadRoutineDone()
+        viewModelScope.launch(Dispatchers.IO) {
+            _profilePhoto.value = loadProfilePhoto()
+            _localFramePhotos.value = loadLocalFramePhotos()
+            _tapoCameras.value = loadTapoCamerasFromStorage()
+        }
     }
 
     private fun loadProfilePhoto(): ImageBitmap? {
@@ -681,14 +695,19 @@ class LumiHomeViewModel @Inject constructor(
     }
     suspend fun cameraStream(id: String) = home.cameraStream(id)
 
-    fun tapoCameras(): List<TapoCamera> = (0..1).mapNotNull { index ->
+    private fun loadTapoCamerasFromStorage(): List<TapoCamera> = (0..1).mapNotNull { index ->
         prefs.getString("tapo_$index", null)?.let(crypto::decrypt)?.let { TapoCamera.decode(it) }
     }
 
+    fun tapoCameras(): List<TapoCamera> = _tapoCameras.value
+
     fun saveTapo(index: Int, camera: TapoCamera?) {
         if (index !in 0..1) return
-        if (camera == null) prefs.edit().remove("tapo_$index").apply()
-        else prefs.edit().putString("tapo_$index", crypto.encrypt(camera.encode())).apply()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (camera == null) prefs.edit().remove("tapo_$index").apply()
+            else prefs.edit().putString("tapo_$index", crypto.encrypt(camera.encode())).apply()
+            _tapoCameras.value = loadTapoCamerasFromStorage()
+        }
     }
 
     fun tapoCamera(index: Int): TapoCamera? =

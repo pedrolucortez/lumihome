@@ -122,20 +122,6 @@ internal fun BrazilRadioWidget(
         label = "radioPlayBorder",
     )
 
-    val liveHaloPulse = if (state.playing && !state.buffering) {
-        val transition = rememberInfiniteTransition(label = "radioLivePulse")
-        val p by transition.animateFloat(
-            initialValue = 0.92f,
-            targetValue = 1.12f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1_100, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "radioPulseScale",
-        )
-        p
-    } else 1f
-
     Column(
         modifier
             .panelCard(style.background)
@@ -153,16 +139,7 @@ internal fun BrazilRadioWidget(
                 contentAlignment = Alignment.Center,
             ) {
                 if (state.playing && !state.buffering) {
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .graphicsLayer {
-                                scaleX = liveHaloPulse
-                                scaleY = liveHaloPulse
-                            }
-                            .clip(RoundedCornerShape(11.dp))
-                            .border(1.5.dp, radioLiveColor.copy(alpha = 0.55f), RoundedCornerShape(11.dp)),
-                    )
+                    RadioLiveHalo(color = radioLiveColor)
                 }
                 StationBadge(
                     favicon = currentStation?.favicon.orEmpty(),
@@ -411,6 +388,31 @@ internal fun BrazilRadioWidget(
 
 private fun LumiHomeViewModel.selectCategoryOrReload(category: BrazilRadioCategory) {
     selectBrazilRadioCategory(category, force = true)
+}
+
+@Composable
+private fun RadioLiveHalo(color: Color) {
+    val transition = rememberInfiniteTransition(label = "radioLivePulse")
+    val pulseState = transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_100, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "radioPulseScale",
+    )
+    Box(
+        Modifier
+            .size(36.dp)
+            .graphicsLayer {
+                val p = pulseState.value
+                scaleX = p
+                scaleY = p
+            }
+            .clip(RoundedCornerShape(11.dp))
+            .border(1.5.dp, color.copy(alpha = 0.55f), RoundedCornerShape(11.dp)),
+    )
 }
 
 @Composable

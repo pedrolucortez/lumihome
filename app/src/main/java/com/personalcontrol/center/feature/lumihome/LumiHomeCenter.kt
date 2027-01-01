@@ -90,6 +90,47 @@ private val headerDateFormatter = DateTimeFormatter.ofPattern("EEE, d 'de' MMM",
 private val cardShape = RoundedCornerShape(18.dp)
 private val pill = RoundedCornerShape(50)
 
+internal val LocalPagerPageActive = compositionLocalOf { true }
+
+@Composable
+internal fun PanelToastBanner(vm: LumiHomeViewModel, modifier: Modifier = Modifier) {
+    val message by vm.message.collectAsStateWithLifecycle()
+    message?.let {
+        LumiToast(it, modifier) { vm.clearMessage() }
+    }
+}
+
+@Composable
+internal fun AgendaTileHost(
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    onOpenAgenda: () -> Unit,
+) {
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    LumiAgendaPreview(snapshot, modifier, vm::createReminder, onOpenAgenda)
+}
+
+@Composable
+internal fun MusicTileHost(
+    vm: LumiHomeViewModel,
+    modifier: Modifier,
+    onOpenMusic: () -> Unit,
+) {
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    PanelMusic(snapshot.spotify, vm, modifier, onOpenMusic)
+}
+
+@Composable
+internal fun WeatherTileHost(
+    vm: LumiHomeViewModel,
+    showPhoto: Boolean,
+    modifier: Modifier,
+    onOpenWeather: () -> Unit,
+) {
+    val weather by vm.weather.collectAsStateWithLifecycle()
+    WeatherTile(weather, showPhoto, modifier, onOpenWeather)
+}
+
 @Composable
 fun LumiHomeScreen(
     viewModel: LumiHomeViewModel,
@@ -98,14 +139,12 @@ fun LumiHomeScreen(
     tabId: String = "inicio",
     onSelectTab: ((String) -> Unit)? = null,
     onEditingChanged: (Boolean) -> Unit = {},
+    manageLive: Boolean = true,
 ) {
-    LiveHome(viewModel)
+    if (manageLive) LiveHome(viewModel)
     val config by viewModel.config.collectAsStateWithLifecycle()
     val connection by viewModel.connection.collectAsStateWithLifecycle()
-    val routines by viewModel.routines.collectAsStateWithLifecycle()
-    val weather by viewModel.weather.collectAsStateWithLifecycle()
-    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
-    val message by viewModel.message.collectAsStateWithLifecycle()
+    val tapoCameras by viewModel.tapoCamerasState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -161,10 +200,10 @@ fun LumiHomeScreen(
     val layoutTiles = remember(config.homeLayout) {
         config.homeLayout ?: PanelGridLogic.defaultHomeLayout()
     }
-    val cameras = remember(connection.entities, viewModel) {
+    val cameras = remember(connection.entities, tapoCameras) {
         val homeCameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
             .map { PanelCameraSource(it.id, it.name, entity = it) }
-        val tapo = viewModel.tapoCameras().map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
+        val tapo = tapoCameras.map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
         homeCameras + tapo
     }
 
@@ -200,9 +239,9 @@ fun LumiHomeScreen(
                     { onModule("casa") },
                     showPhoto = !tile.useLiquidGlass && tile.cardStyle == null,
                 )
-                "home_agenda" -> LumiAgendaPreview(snapshot, modifier, viewModel::createReminder) { onModule("agenda") }
-                "home_weather", "weather" -> WeatherTile(
-                    weather,
+                "home_agenda" -> AgendaTileHost(viewModel, modifier) { onModule("agenda") }
+                "home_weather", "weather" -> WeatherTileHost(
+                    viewModel,
                     !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
                     modifier,
                 ) { onModule("clima") }
@@ -210,7 +249,7 @@ fun LumiHomeScreen(
                 "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
                 "clock" -> ClockCard(modifier)
                 "camera" -> PanelCameraCarousel(cameras, viewModel, modifier, tile.uid) { onModule("cameras") }
-                "music" -> PanelMusic(snapshot.spotify, viewModel, modifier) { onModule("musica") }
+                "music" -> MusicTileHost(viewModel, modifier) { onModule("musica") }
                 else -> PanelWidgetSlot(
                     widget = tile.widget,
                     entities = connection.entities,
@@ -360,6 +399,7 @@ fun LumiHomeScreen(
             }
         }
         if (showAddDialog) {
+            val routines by viewModel.routines.collectAsStateWithLifecycle()
             PanelAddWidgetDialog(
                 entities = connection.entities,
                 config = config,
@@ -478,9 +518,7 @@ fun LumiHomeScreen(
                 },
             )
         }
-        message?.let {
-            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { viewModel.clearMessage() }
-        }
+        PanelToastBanner(viewModel, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -688,14 +726,12 @@ internal fun LumiCustomTabScreen(
     onWork: () -> Unit,
     onSelectTab: ((String) -> Unit)? = null,
     onEditingChanged: (Boolean) -> Unit = {},
+    manageLive: Boolean = true,
 ) {
-    LiveHome(vm)
+    if (manageLive) LiveHome(vm)
     val config by vm.config.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
-    val routines by vm.routines.collectAsStateWithLifecycle()
-    val weather by vm.weather.collectAsStateWithLifecycle()
-    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
-    val message by vm.message.collectAsStateWithLifecycle()
+    val tapoCameras by vm.tapoCamerasState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
     var editing by rememberSaveable(tab.id) { mutableStateOf(false) }
@@ -748,10 +784,10 @@ internal fun LumiCustomTabScreen(
     val layoutTiles = remember(config.customTabLayouts, tab.id) {
         config.customTabLayouts[tab.id].orEmpty()
     }
-    val cameras = remember(connection.entities, vm) {
+    val cameras = remember(connection.entities, tapoCameras) {
         val homeCameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
             .map { PanelCameraSource(it.id, it.name, entity = it) }
-        val tapo = vm.tapoCameras().map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
+        val tapo = tapoCameras.map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
         homeCameras + tapo
     }
 
@@ -789,9 +825,9 @@ internal fun LumiCustomTabScreen(
                     { onModule("casa") },
                     showPhoto = !tile.useLiquidGlass && tile.cardStyle == null,
                 )
-                "home_agenda" -> LumiAgendaPreview(snapshot, modifier, vm::createReminder) { onModule("agenda") }
-                "home_weather", "weather" -> WeatherTile(
-                    weather,
+                "home_agenda" -> AgendaTileHost(vm, modifier) { onModule("agenda") }
+                "home_weather", "weather" -> WeatherTileHost(
+                    vm,
                     !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
                     modifier,
                 ) { onModule("clima") }
@@ -799,7 +835,7 @@ internal fun LumiCustomTabScreen(
                 "home_calculator" -> CalculatorTile(modifier) { onModule("calculadora") }
                 "clock" -> ClockCard(modifier)
                 "camera" -> PanelCameraCarousel(cameras, vm, modifier, tile.uid) { onModule("cameras") }
-                "music" -> PanelMusic(snapshot.spotify, vm, modifier) { onModule("musica") }
+                "music" -> MusicTileHost(vm, modifier) { onModule("musica") }
                 else -> PanelWidgetSlot(
                     widget = tile.widget,
                     entities = connection.entities,
@@ -918,6 +954,7 @@ internal fun LumiCustomTabScreen(
             }
         }
         if (showAddDialog) {
+            val routines by vm.routines.collectAsStateWithLifecycle()
             PanelAddWidgetDialog(
                 entities = connection.entities,
                 config = config,
@@ -1028,9 +1065,7 @@ internal fun LumiCustomTabScreen(
                 },
             )
         }
-        message?.let {
-            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { vm.clearMessage() }
-        }
+        PanelToastBanner(vm, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -1047,6 +1082,7 @@ internal fun LumiPrimaryPagerScreen(
     onModule: (String) -> Unit,
     onWork: () -> Unit,
 ) {
+    LiveHome(vm)
     val config by vm.config.collectAsStateWithLifecycle()
     val tabs = remember(config.tabs) { config.resolvedTabs() }
     val pagerState = rememberPagerState(
@@ -1055,8 +1091,11 @@ internal fun LumiPrimaryPagerScreen(
     )
     val scope = rememberCoroutineScope()
     var editingTabId by remember { mutableStateOf<String?>(null) }
-    val currentTabId = tabs.getOrNull(pagerState.currentPage)?.id
-    val editingActive = editingTabId != null && editingTabId == currentTabId
+    val editingActive by remember(tabs) {
+        derivedStateOf {
+            editingTabId != null && editingTabId == tabs.getOrNull(pagerState.currentPage)?.id
+        }
+    }
 
     LaunchedEffect(tabs.size) {
         if (pagerState.currentPage >= tabs.size && tabs.isNotEmpty()) {
@@ -1126,62 +1165,70 @@ internal fun LumiPrimaryPagerScreen(
         modifier = Modifier.fillMaxSize(),
     ) { page ->
         val tab = tabs.getOrNull(page) ?: return@HorizontalPager
-        val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val scale = 1f - pageOffset * 0.025f
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = 1f - pageOffset * 0.16f
-                },
-        ) {
-            when (tab.kind) {
-                "painel" -> LumiCenterPanel(
-                    vm = vm,
-                    onModule = ::handleModule,
-                    onHome = ::goHomeTab,
-                    tabId = tab.id,
-                    onSelectTab = ::selectTabById,
-                    onEditingChanged = { isEd ->
-                        editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
+        val isPageActive by remember(page) {
+            derivedStateOf { !pagerState.isScrollInProgress && pagerState.settledPage == page }
+        }
+        CompositionLocalProvider(LocalPagerPageActive provides isPageActive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                        val scale = 1f - pageOffset * 0.025f
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = 1f - pageOffset * 0.16f
                     },
-                )
-                "inicio" -> LumiHomeScreen(
-                    viewModel = vm,
-                    onModule = ::handleModule,
-                    onWork = onWork,
-                    tabId = tab.id,
-                    onSelectTab = ::selectTabById,
-                    onEditingChanged = { isEd ->
-                        editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
-                    },
-                )
-                "timer" -> LumiTimerScreen(
-                    vm = vm,
-                    onHome = ::goHomeTab,
-                    onModule = ::handleModule,
-                    tabId = tab.id,
-                    onSelectTab = ::selectTabById,
-                )
-                "musica" -> LumiMusicScreen(
-                    vm = vm,
-                    onHome = ::goHomeTab,
-                    onModule = ::handleModule,
-                    tabId = tab.id,
-                    onSelectTab = ::selectTabById,
-                )
-                else -> LumiCustomTabScreen(
-                    tab = tab,
-                    vm = vm,
-                    onModule = ::handleModule,
-                    onWork = onWork,
-                    onSelectTab = ::selectTabById,
-                    onEditingChanged = { isEd ->
-                        editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
-                    },
-                )
+            ) {
+                when (tab.kind) {
+                    "painel" -> LumiCenterPanel(
+                        vm = vm,
+                        onModule = ::handleModule,
+                        onHome = ::goHomeTab,
+                        tabId = tab.id,
+                        onSelectTab = ::selectTabById,
+                        onEditingChanged = { isEd ->
+                            editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
+                        },
+                        manageLive = false,
+                    )
+                    "inicio" -> LumiHomeScreen(
+                        viewModel = vm,
+                        onModule = ::handleModule,
+                        onWork = onWork,
+                        tabId = tab.id,
+                        onSelectTab = ::selectTabById,
+                        onEditingChanged = { isEd ->
+                            editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
+                        },
+                        manageLive = false,
+                    )
+                    "timer" -> LumiTimerScreen(
+                        vm = vm,
+                        onHome = ::goHomeTab,
+                        onModule = ::handleModule,
+                        tabId = tab.id,
+                        onSelectTab = ::selectTabById,
+                    )
+                    "musica" -> LumiMusicScreen(
+                        vm = vm,
+                        onHome = ::goHomeTab,
+                        onModule = ::handleModule,
+                        tabId = tab.id,
+                        onSelectTab = ::selectTabById,
+                    )
+                    else -> LumiCustomTabScreen(
+                        tab = tab,
+                        vm = vm,
+                        onModule = ::handleModule,
+                        onWork = onWork,
+                        onSelectTab = ::selectTabById,
+                        onEditingChanged = { isEd ->
+                            editingTabId = if (isEd) tab.id else editingTabId?.takeIf { it != tab.id }
+                        },
+                        manageLive = false,
+                    )
+                }
             }
         }
     }

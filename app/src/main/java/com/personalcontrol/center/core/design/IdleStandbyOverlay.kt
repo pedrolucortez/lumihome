@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -406,7 +407,6 @@ fun IdleStandbyOverlay(
                 pageSpacing = 12.dp,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
                 val targetMode = allDisplayModes[page]
                 val targetClockMode = targetMode == RestDisplayMode.CLOCK
                 val targetMusicMode = targetMode == RestDisplayMode.MUSIC
@@ -414,18 +414,13 @@ fun IdleStandbyOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(
-                            if (pageOffset > 0.001f) {
-                                Modifier.graphicsLayer {
-                                    val scale = 1f - pageOffset * 0.025f
-                                    scaleX = scale
-                                    scaleY = scale
-                                    alpha = 1f - pageOffset * 0.16f
-                                }
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .graphicsLayer {
+                            val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                            val scale = 1f - pageOffset * 0.025f
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = 1f - pageOffset * 0.16f
+                        },
                 ) {
                     if (targetMuseMode) {
                         RestMuseBackdrop(
@@ -897,51 +892,16 @@ fun IdleStandbyOverlay(
                 Icon(Icons.Rounded.Menu, "Abrir menu rápido", Modifier.size(20.dp), tint = menuInk)
             }
 
-            // Indicador transitório de troca de modo (acompanha o HorizontalPager)
-            val indicatorIdx = (if (pagerState.isScrollInProgress) pagerState.targetPage else pagerState.currentPage)
-                .coerceIn(allDisplayModes.indices)
-            val indicatorMode = allDisplayModes[indicatorIdx]
-            AnimatedVisibility(
-                visible = (showModeIndicator || pagerState.isScrollInProgress) && !drawerOpen,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(300)),
+            // Indicador transitório de troca de modo (isolado para não recompor todo o overlay durante o swipe)
+            RestModeIndicatorPill(
+                pagerState = pagerState,
+                allDisplayModes = allDisplayModes,
+                showModeIndicator = showModeIndicator,
+                drawerOpen = drawerOpen,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 20.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(RestGlassFill)
-                        .border(1.dp, RestGlassBorder, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        allDisplayModes.forEach { mode ->
-                            val isActive = mode == indicatorMode
-                            Box(
-                                modifier = Modifier
-                                    .width(if (isActive) 16.dp else 6.dp)
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (isActive) RestWhite else Color.White.copy(alpha = 0.35f)),
-                            )
-                        }
-                    }
-                    Text(
-                        text = indicatorMode.label,
-                        color = RestWhite,
-                        fontFamily = UrbanistFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            )
 
             // Scrim ao abrir o Menu rápido
             AnimatedVisibility(
@@ -1022,6 +982,63 @@ fun IdleStandbyOverlay(
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RestModeIndicatorPill(
+    pagerState: PagerState,
+    allDisplayModes: List<RestDisplayMode>,
+    showModeIndicator: Boolean,
+    drawerOpen: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isScrolling by remember { derivedStateOf { pagerState.isScrollInProgress } }
+    val indicatorIdx by remember(allDisplayModes.size) {
+        derivedStateOf {
+            (if (pagerState.isScrollInProgress) pagerState.targetPage else pagerState.currentPage)
+                .coerceIn(allDisplayModes.indices)
+        }
+    }
+    val indicatorMode = allDisplayModes[indicatorIdx]
+    AnimatedVisibility(
+        visible = (showModeIndicator || isScrolling) && !drawerOpen,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(300)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(RestGlassFill)
+                .border(1.dp, RestGlassBorder, RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                allDisplayModes.forEach { mode ->
+                    val isActive = mode == indicatorMode
+                    Box(
+                        modifier = Modifier
+                            .width(if (isActive) 16.dp else 6.dp)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isActive) RestWhite else Color.White.copy(alpha = 0.35f)),
+                    )
+                }
+            }
+            Text(
+                text = indicatorMode.label,
+                color = RestWhite,
+                fontFamily = UrbanistFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }

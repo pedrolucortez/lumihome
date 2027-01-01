@@ -62,14 +62,12 @@ fun LumiCenterPanel(
     tabId: String = "painel",
     onSelectTab: ((String) -> Unit)? = null,
     onEditingChanged: (Boolean) -> Unit = {},
+    manageLive: Boolean = true,
 ) {
-    LiveHome(vm)
+    if (manageLive) LiveHome(vm)
     val connection by vm.connection.collectAsStateWithLifecycle()
     val config by vm.config.collectAsStateWithLifecycle()
-    val weather by vm.weather.collectAsStateWithLifecycle()
-    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
-    val routines by vm.routines.collectAsStateWithLifecycle()
-    val message by vm.message.collectAsStateWithLifecycle()
+    val tapoCameras by vm.tapoCamerasState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -136,10 +134,10 @@ fun LumiCenterPanel(
     val layoutTiles = remember(config.panelLayout, config.panelWidgets, connection.entities) {
         config.panelLayout ?: PanelGridLogic.defaultLayout(config, connection.entities)
     }
-    val cameras = remember(connection.entities, vm) {
+    val cameras = remember(connection.entities, tapoCameras) {
         val homeCameras = connection.entities.filter { it.domain == "camera" }.sortedBy { it.name }
             .map { PanelCameraSource(it.id, it.name, entity = it) }
-        val tapo = vm.tapoCameras().map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
+        val tapo = tapoCameras.map { PanelCameraSource("tapo:" + it.host, it.name, tapo = it) }
         homeCameras + tapo
     }
 
@@ -152,27 +150,33 @@ fun LumiCenterPanel(
         val styleKey = tile.resolvedStyleKey()
         TileStyleProvider(config, tile, styleKey) {
             when (tile.kind) {
-                "room" -> RoomOverview(
-                    room = room,
-                    page = roomIndex,
-                    pages = orderedRooms.size,
-                    temperature = sensor?.state,
-                    outsideTemperature = weather?.tempC,
-                    devices = roomDevices,
-                    vm = vm,
-                    modifier = modifier,
-                    previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
-                    next = { roomIndex = (roomIndex + 1) % orderedRooms.size },
-                    open = { onModule("casa") },
-                )
+                "room" -> {
+                    val weather by vm.weather.collectAsStateWithLifecycle()
+                    RoomOverview(
+                        room = room,
+                        page = roomIndex,
+                        pages = orderedRooms.size,
+                        temperature = sensor?.state,
+                        outsideTemperature = weather?.tempC,
+                        devices = roomDevices,
+                        vm = vm,
+                        modifier = modifier,
+                        previous = { roomIndex = (roomIndex + orderedRooms.size - 1) % orderedRooms.size },
+                        next = { roomIndex = (roomIndex + 1) % orderedRooms.size },
+                        open = { onModule("casa") },
+                    )
+                }
                 "clock" -> ClockCard(modifier)
-                "weather" -> PanelWeather(
-                    weather,
-                    !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
-                    modifier,
-                ) { onModule("clima") }
+                "weather" -> {
+                    val weather by vm.weather.collectAsStateWithLifecycle()
+                    PanelWeather(
+                        weather,
+                        !tile.useLiquidGlass && tile.cardStyle == null && "clima" !in config.panelCardOverrides,
+                        modifier,
+                    ) { onModule("clima") }
+                }
                 "camera" -> PanelCameraCarousel(cameras, vm, modifier, tile.uid) { onModule("cameras") }
-                "music" -> PanelMusic(snapshot.spotify, vm, modifier) { onModule("musica") }
+                "music" -> MusicTileHost(vm, modifier) { onModule("musica") }
                 else -> PanelWidgetSlot(
                     widget = tile.widget,
                     entities = connection.entities,
@@ -290,6 +294,7 @@ fun LumiCenterPanel(
             }
         }
         if (showAddDialog) {
+            val routines by vm.routines.collectAsStateWithLifecycle()
             PanelAddWidgetDialog(
                 entities = connection.entities,
                 config = config,
@@ -406,9 +411,7 @@ fun LumiCenterPanel(
                 },
             )
         }
-        message?.let {
-            LumiToast(it, Modifier.align(Alignment.BottomCenter)) { vm.clearMessage() }
-        }
+        PanelToastBanner(vm, Modifier.align(Alignment.BottomCenter))
     }
 }
 

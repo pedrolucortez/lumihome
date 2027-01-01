@@ -12,6 +12,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,9 +59,11 @@ internal fun panelWallpaperFor(id: String): PanelWallpaper =
 /** Fundo compartilhado pelas telas do Lumi Home. */
 @Composable
 internal fun LumiWallpaper(vm: LumiHomeViewModel) {
-    val config by vm.config.collectAsStateWithLifecycle()
-    val image = if (config.panelWallpaper == "rest") LocalRestWallpaper.current.drawableRes
-        else panelWallpaperFor(config.panelWallpaper).image
+    val wallpaperId by remember(vm) {
+        vm.config.map { it.panelWallpaper }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = vm.config.value.panelWallpaper)
+    val image = if (wallpaperId == "rest") LocalRestWallpaper.current.drawableRes
+        else panelWallpaperFor(wallpaperId).image
     Image(painterResource(image), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 }
 

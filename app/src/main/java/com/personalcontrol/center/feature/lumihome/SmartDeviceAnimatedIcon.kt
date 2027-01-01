@@ -143,7 +143,7 @@ internal fun SmartDeviceAnimatedIcon(
         return
     }
 
-    val stateProgress by animateFloatAsState(
+    val stateProgressState = animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = tween(durationMillis = 380),
         label = "smartIconProgress",
@@ -160,9 +160,9 @@ internal fun SmartDeviceAnimatedIcon(
         }
     }
 
-    val continuousFanTurns = if (active && resolvedKey == "ventilador") {
+    val continuousFanTurnsState: androidx.compose.runtime.State<Float>? = if (active && resolvedKey == "ventilador") {
         val transition = rememberInfiniteTransition(label = "fanSpinLoop")
-        val t by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -171,12 +171,11 @@ internal fun SmartDeviceAnimatedIcon(
             ),
             label = "fanSpinTurns",
         )
-        t
-    } else 0f
+    } else null
 
-    val continuousAcTurns = if (active && resolvedKey == "ar") {
+    val continuousAcTurnsState: androidx.compose.runtime.State<Float>? = if (active && resolvedKey == "ar") {
         val transition = rememberInfiniteTransition(label = "acSpinLoop")
-        val t by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -185,15 +184,14 @@ internal fun SmartDeviceAnimatedIcon(
             ),
             label = "acSpinTurns",
         )
-        t
-    } else 0f
+    } else null
 
-    val phase = if (
+    val phaseState: androidx.compose.runtime.State<Float>? = if (
         (active && resolvedKey == "ar") ||
         (animateMotion && resolvedKey !in setOf("ventilador", "ar", "led"))
     ) {
         val transition = rememberInfiniteTransition(label = "smartIconLoop")
-        val p by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -202,10 +200,13 @@ internal fun SmartDeviceAnimatedIcon(
             ),
             label = "smartIconPhase",
         )
-        p
-    } else 0f
+    } else null
 
     Canvas(modifier = modifier) {
+        val stateProgress = stateProgressState.value
+        val continuousFanTurns = continuousFanTurnsState?.value ?: 0f
+        val continuousAcTurns = continuousAcTurnsState?.value ?: 0f
+        val phase = phaseState?.value ?: 0f
         val stroke = 2.4.dp.toPx()
         when (resolvedKey) {
             "luz" -> drawBulbIcon(stateProgress, phase, animateMotion, color, stroke)

@@ -122,12 +122,23 @@ internal fun PanelCameraCarousel(
             cfg.copy(cameraTileSelections = cfg.cameraTileSelections + (tileUid to nextId))
         }
     }
+    val isPageActive = LocalPagerPageActive.current
     val owner = LocalLifecycleOwner.current
     val lifecycleState by owner.lifecycle.currentStateAsState()
     var shot by remember(camera?.id) { mutableStateOf<ImageBitmap?>(camera?.id?.let { vm.cameraShots[it] }) }
     var videoFailed by remember(camera?.id) { mutableStateOf(false) }
     var attempt by remember(camera?.id) { mutableIntStateOf(0) }
-    LaunchedEffect(owner, camera?.id, camera?.entity?.available) {
+    var liveStreamAllowed by remember(camera?.id) { mutableStateOf(false) }
+    LaunchedEffect(isPageActive, camera?.id) {
+        if (!isPageActive) {
+            liveStreamAllowed = false
+        } else {
+            delay(180L)
+            liveStreamAllowed = true
+        }
+    }
+    LaunchedEffect(owner, camera?.id, camera?.entity?.available, isPageActive) {
+        if (!isPageActive) return@LaunchedEffect
         val entity = camera?.entity ?: return@LaunchedEffect
         if (!entity.available) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -156,7 +167,7 @@ internal fun PanelCameraCarousel(
         if (shot != null) Image(shot!!, camera?.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else if (camera?.tapo == null) Icon(Icons.Rounded.VideocamOff, null, Modifier.size(25.dp), tint = Color.White.copy(alpha = .7f))
         val tapo = camera?.tapo
-        if (tapo != null && lifecycleState.isAtLeast(Lifecycle.State.STARTED) && !videoFailed) {
+        if (tapo != null && liveStreamAllowed && lifecycleState.isAtLeast(Lifecycle.State.STARTED) && !videoFailed) {
             LivePlayer(key = tapo to attempt, source = { tapoSource(tapo, "stream2") },
                 modifier = Modifier.fillMaxSize(), muted = true, startTimeoutMs = 15_000, local = true,
                 onError = { videoFailed = true })

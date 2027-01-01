@@ -96,6 +96,7 @@ class LumiHomeRepository @Inject constructor(
     val config = mutableConfig.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val configWriteDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     init {
         syncLayoutSnapshotFile()
@@ -126,7 +127,9 @@ class LumiHomeRepository @Inject constructor(
 
     fun updateConfig(change: (HomeConfig) -> HomeConfig) {
         val updated = mutableConfig.updateAndGet(change)
-        prefs.edit().putString("home_config", json.encodeToString(updated)).apply()
+        scope.launch(configWriteDispatcher) {
+            prefs.edit().putString("home_config", json.encodeToString(updated)).apply()
+        }
         syncLayoutSnapshotFile()
     }
 

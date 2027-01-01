@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.navigation.NavBackStackEntry
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.personalcontrol.center.core.design.LocalReducedMotion
 import androidx.compose.runtime.CompositionLocalProvider
@@ -183,7 +183,7 @@ fun AppNavHost(
             }
     ) {
     Box(Modifier.fillMaxSize()) {
-    Box(Modifier.fillMaxSize().alpha(wallpaperAlpha).clip(RoundedCornerShape(22.dp))) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = wallpaperAlpha }.clip(RoundedCornerShape(22.dp))) {
         LumiWallpaper(lumi)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .17f)))
     }
