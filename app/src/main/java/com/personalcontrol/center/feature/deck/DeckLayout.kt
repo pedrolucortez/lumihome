@@ -22,11 +22,21 @@ data class DeckButton(
     /** Identificador do aplicativo ou nome do atalho. */
     val value: String? = null,
     val confirm: Boolean = false,
+    val color: Int = 0xFFFFFF,
+    val opacity: Float = 0.09f,
+    val appIcon: String? = null,
 )
 
 /** Páginas de 8 posições fixas (4 × 2); null é uma posição vazia. */
 @Serializable
-data class DeckLayout(val pages: List<List<DeckButton?>>) {
+data class DeckLayout(
+    val pages: List<List<DeckButton?>>,
+    val columns: Int = COLUMNS,
+    val rows: Int = ROWS,
+) {
+
+    val slots: Int get() = columns * rows
+    val deckPages: Int get() = maxOf(4, pages.size)
 
     fun button(page: Int, slot: Int): DeckButton? = pages.getOrNull(page)?.getOrNull(slot)
 
@@ -34,7 +44,10 @@ data class DeckLayout(val pages: List<List<DeckButton?>>) {
     val visiblePages: Int
         get() = if (pages.last().any { it != null } && pages.size < MAX_PAGES) pages.size + 1 else pages.size
 
-    fun with(page: Int, slot: Int, button: DeckButton?): DeckLayout = edit(page) { it[slot] = button }
+    fun with(page: Int, slot: Int, button: DeckButton?): DeckLayout {
+        if (slot !in 0 until slots) return this
+        return edit(page) { it[slot] = button }
+    }
 
     /** Troca as duas posições, inclusive quando o destino está vazio. */
     fun swap(page: Int, from: Int, to: Int): DeckLayout = edit(page) {
@@ -46,16 +59,55 @@ data class DeckLayout(val pages: List<List<DeckButton?>>) {
     private fun edit(page: Int, change: (MutableList<DeckButton?>) -> Unit): DeckLayout {
         if (page !in 0 until MAX_PAGES) return this
         val next = pages.toMutableList()
-        while (next.size <= page) next += EMPTY_PAGE
+        while (next.size <= page) next += List(slots) { null }
         next[page] = next[page].toMutableList().also(change)
-        return DeckLayout(next).normalized()
+        return copy(pages = next).normalized()
+    }
+
+    fun moveToPage(page: Int, slot: Int, targetPage: Int, targetSlot: Int): DeckLayout {
+        val button = button(page, slot) ?: return this
+        if (targetPage !in 0 until deckPages) return this
+        if (targetSlot !in 0 until slots) return this
+        if (page == targetPage) {
+            if (slot == targetSlot) return this
+        }
+        val displaced = button(targetPage, targetSlot)
+        return with(page, slot, displaced).with(targetPage, targetSlot, button)
+    }
+
+    /** Redimensiona sem perder botões. Os excedentes ocupam posições livres nas páginas. */
+    fun resize(columns: Int, rows: Int): DeckLayout? {
+        if (columns !in 1..5) return null
+        if (rows !in 1..4) return null
+        val capacity = columns * rows
+        val next = List(deckPages) { MutableList<DeckButton?>(capacity) { null } }
+        val overflow = mutableListOf<DeckButton>()
+        pages.forEachIndexed { page, buttons ->
+            buttons.forEachIndexed { slot, button ->
+                if (button != null) {
+                    if (slot < capacity) next[page][slot] = button else overflow += button
+                }
+            }
+        }
+        val free = next.flatMapIndexed { page, buttons ->
+            buttons.indices.filter { buttons[it] == null }.map { page to it }
+        }
+        if (overflow.size > free.size) return null
+        overflow.forEachIndexed { index, button ->
+            val (page, slot) = free[index]
+            next[page][slot] = button
+        }
+        return copy(pages = next, columns = columns, rows = rows).normalized()
     }
 
     /** Completa páginas curtas e descarta as vazias do fim. */
     fun normalized(): DeckLayout {
-        val full = pages.take(MAX_PAGES).map { page -> List(SLOTS) { page.getOrNull(it) } }
+        val safeColumns = columns.coerceIn(1, 5)
+        val safeRows = rows.coerceIn(1, 4)
+        val full = pages.take(MAX_PAGES).map { page -> List(safeColumns * safeRows) { page.getOrNull(it) } }
             .dropLastWhile { page -> page.all { it == null } }
-        return DeckLayout(full.ifEmpty { listOf(EMPTY_PAGE) })
+        return copy(pages = full.ifEmpty { listOf(List(safeColumns * safeRows) { null }) },
+            columns = safeColumns, rows = safeRows)
     }
 
     companion object {
@@ -79,11 +131,13 @@ data class DeckLayout(val pages: List<List<DeckButton?>>) {
         ))
 
         /** Posição sob o centro do botão arrastado, ou null fora da grade. */
-        fun dropSlot(from: Int, dx: Float, dy: Float, cellWidth: Float, cellHeight: Float): Int? {
-            if (cellWidth <= 0f || cellHeight <= 0f) return null
-            val column = kotlin.math.floor(from % COLUMNS + 0.5f + dx / cellWidth).toInt()
-            val row = kotlin.math.floor(from / COLUMNS + 0.5f + dy / cellHeight).toInt()
-            return if (column in 0 until COLUMNS && row in 0 until ROWS) row * COLUMNS + column else null
+        fun dropSlot(from: Int, dx: Float, dy: Float, cellWidth: Float, cellHeight: Float,
+                     columns: Int = COLUMNS, rows: Int = ROWS): Int? {
+            if (cellWidth <= 0f) return null
+            if (cellHeight <= 0f) return null
+            val column = kotlin.math.floor(from % columns + 0.5f + dx / cellWidth).toInt()
+            val row = kotlin.math.floor(from / columns + 0.5f + dy / cellHeight).toInt()
+            return if (column in 0 until columns && row in 0 until rows) row * columns + column else null
         }
     }
 }

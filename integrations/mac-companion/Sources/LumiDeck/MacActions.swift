@@ -136,6 +136,24 @@ final class MacActions {
 
     // MARK: Aplicativos
 
+    func applicationIcon(bundleId: String, completion: @escaping ([DeckListItem]) -> Void) {
+        guard bundleId.count <= 255 else { return completion([]) }
+        guard bundleId.allSatisfy({ $0.isLetter || $0.isNumber || ".-_".contains($0) }) else { return completion([]) }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else { return completion([]) }
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 48, pixelsHigh: 48,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0) else { return completion([]) }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        icon.draw(in: NSRect(x: 0, y: 0, width: 48, height: 48))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return completion([]) }
+        var item = DeckListItem(id: bundleId, name: "")
+        item.icon = png.base64EncodedString()
+        completion([item])
+    }
+
     func installedApps(completion: @escaping ([DeckListItem]) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let files = FileManager.default

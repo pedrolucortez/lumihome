@@ -147,6 +147,10 @@ final class CompanionModel: ObservableObject, DeckHost {
     }
 
     func list(_ what: String, completion: @escaping ([DeckListItem]) -> Void) {
+        if what.hasPrefix("icon:") {
+            actions.applicationIcon(bundleId: String(what.dropFirst(5)), completion: completion)
+            return
+        }
         switch what {
         case "apps": actions.installedApps(completion: completion)
         case "shortcuts" where shortcutsAllowed: actions.shortcuts(completion: completion)

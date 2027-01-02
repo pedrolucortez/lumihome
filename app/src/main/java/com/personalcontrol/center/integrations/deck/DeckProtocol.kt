@@ -50,7 +50,7 @@ data class DeckMacState(
 )
 
 @Serializable
-data class DeckListItem(val id: String, val name: String)
+data class DeckListItem(val id: String, val name: String, val icon: String? = null)
 
 @Serializable
 private data class ServerHello(

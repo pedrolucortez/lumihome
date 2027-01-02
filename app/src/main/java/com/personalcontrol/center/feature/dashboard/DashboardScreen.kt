@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import com.personalcontrol.center.feature.deck.DeckWorkspace
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -389,7 +390,19 @@ fun DashboardScreen(
     }
 
     if (LocalAppThemeStyle.current == AppThemeStyle.MESA) {
-        MesaDashboardContent(
+        val workspace = mesaDestination == com.personalcontrol.center.core.design.MesaDestination.HOME ||
+            mesaDestination == com.personalcontrol.center.core.design.MesaDestination.DECK
+        if (workspace) {
+            DeckWorkspace(initialDeck = mesaDestination == com.personalcontrol.center.core.design.MesaDestination.DECK) {
+                    MesaDashboardContent(
+                        destination = com.personalcontrol.center.core.design.MesaDestination.HOME,
+                        state = state, now = nowMs, battery = batteryPctShared, online = isOnline, vm = viewModel,
+                        onCalendar = { openCalendarApp(context) }, onRedmine = onOpenRedmine,
+                        onReminders = onOpenReminders, onSpotlight = { showSpotlight = true },
+                        onEndOfDay = { showEndOfDay = true }, highlightEndOfDay = highlightEndOfDay,
+                    )
+            }
+        } else MesaDashboardContent(
             destination = mesaDestination,
             state = state,
             now = nowMs,
@@ -403,7 +416,9 @@ fun DashboardScreen(
             onEndOfDay = { showEndOfDay = true },
             highlightEndOfDay = highlightEndOfDay,
         )
-    } else AnimatedContent(
+    } else {
+    val classicContent: @Composable () -> Unit = {
+    AnimatedContent(
         targetState = activePage,
         transitionSpec = {
             val forward = targetState.ordinal >= initialState.ordinal
@@ -686,6 +701,13 @@ fun DashboardScreen(
     }
         }
     }
+    }
+    }
+    if (activePage == StandByPage.DASHBOARD) {
+        DeckWorkspace(initialDeck = mesaDestination == com.personalcontrol.center.core.design.MesaDestination.DECK) {
+            classicContent()
+        }
+    } else classicContent()
     }
 
     if (state.showQuickAddReminder) {

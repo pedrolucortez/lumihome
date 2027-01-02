@@ -37,6 +37,32 @@ class StreamDeckViewModel @Inject constructor(
 
     fun save(page: Int, slot: Int, button: DeckButton?) = store.update { it.with(page, slot, button) }
     fun move(page: Int, from: Int, to: Int) = store.update { it.swap(page, from, to) }
+    fun moveToPage(page: Int, slot: Int, targetPage: Int, targetSlot: Int) =
+        store.update { it.moveToPage(page, slot, targetPage, targetSlot) }
+
+    fun resize(columns: Int, rows: Int): Boolean {
+        val resized = layout.value.resize(columns, rows) ?: return false
+        store.update { resized }
+        return true
+    }
+
+    suspend fun loadIcons() {
+        val ids = layout.value.pages.flatten().filterNotNull()
+            .filter { it.action == com.personalcontrol.center.integrations.deck.DeckActionType.OPEN_APP }
+            .filter { it.appIcon == null }.mapNotNull { it.value }.distinct()
+        for (id in ids) {
+            val icon = client.list("icon:$id")?.firstOrNull()?.icon ?: continue
+            store.update { current ->
+                current.copy(pages = current.pages.map { page ->
+                    page.map { button ->
+                        if (button?.action == com.personalcontrol.center.integrations.deck.DeckActionType.OPEN_APP) {
+                            if (button.value == id) button.copy(appIcon = icon) else button
+                        } else button
+                    }
+                })
+            }
+        }
+    }
 
     suspend fun options(what: String): List<DeckListItem>? = client.list(what)
 

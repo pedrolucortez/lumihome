@@ -22,6 +22,7 @@ public enum DeckActionType: String, Codable, CaseIterable {
 public struct DeckListItem: Codable, Equatable {
     public var id: String
     public var name: String
+    public var icon: String?
     public init(id: String, name: String) {
         self.id = id
         self.name = name

@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,6 +125,9 @@ internal fun DeckEditorDialog(
     var action by remember { mutableStateOf(initial?.action ?: DeckActionType.OPEN_APP) }
     var value by remember { mutableStateOf(initial?.value.orEmpty()) }
     var confirm by remember { mutableStateOf(initial?.confirm ?: false) }
+    var color by remember { mutableIntStateOf(initial?.color ?: 0xFFFFFF) }
+    var opacity by remember { mutableFloatStateOf(initial?.opacity ?: .09f) }
+    var hex by remember { mutableStateOf("%06X".format(color)) }
     // Nome e ícone acompanham a ação até a pessoa escolher os seus.
     var ownLabel by remember { mutableStateOf(initial != null) }
     var ownIcon by remember { mutableStateOf(initial != null) }
@@ -132,14 +136,15 @@ internal fun DeckEditorDialog(
         DeckActionType.RUN_SHORTCUT -> "shortcuts"
         else -> null
     }
-    val valid = label.isNotBlank() && (source == null || value.isNotBlank())
+    val valid = label.isNotBlank() && (source == null || value.isNotBlank()) && hex.length == 6 && hex.toIntOrNull(16) != null
 
     DeckDialog(820.dp, onDismiss, actions = {
         if (initial != null) DialogButton("Remover", color = MesaColors.Danger, onClick = onRemove)
         Spacer(Modifier.weight(1f))
         DialogButton("Cancelar", onClick = onDismiss)
         DialogButton("Salvar", primary = true, enabled = valid) {
-            onSave(DeckButton(label.trim(), icon, action, value.trim().takeIf { source != null }, confirm))
+            onSave(DeckButton(label.trim(), icon, action, value.trim().takeIf { source != null }, confirm,
+                color, opacity, initial?.takeIf { it.value == value && it.action == action }?.appIcon))
         }
     }) {
         if (!WindowInsets.isImeVisible) MesaText(if (initial == null) "Novo botão" else "Editar botão", 18, bold = true)
@@ -161,6 +166,7 @@ internal fun DeckEditorDialog(
                     if (!ownLabel) label = item.name
                 }
                 DeckField(label, { label = it.take(24); ownLabel = it.isNotEmpty() }, "Nome")
+                if (action == DeckActionType.OPEN_APP) MesaText("O ícone do Mac é usado automaticamente.", 12, MesaColors.Muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DeckIcons.forEach { (key, image) ->
                         Box(Modifier.size(44.dp).clip(ItemShape)
@@ -171,6 +177,21 @@ internal fun DeckEditorDialog(
                         }
                     }
                 }
+                MesaText("Fundo do botão", 14, bold = true)
+                DeckField(hex, { text ->
+                    hex = text.removePrefix("#").uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                    hex.toIntOrNull(16)?.takeIf { hex.length == 6 }?.let { color = it }
+                }, "Cor hexadecimal (RRGGBB)")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0xFFFFFF, 0x38BDF8, 0x22C55E, 0xF59E0B, 0xEF4444, 0xA855F7, 0x111827).forEach { preset ->
+                        Box(Modifier.size(26.dp).clip(ItemShape)
+                            .background(Color(0xFF000000 or preset.toLong()))
+                            .border(1.dp, Color.White.copy(alpha = .4f), ItemShape)
+                            .clickable { color = preset; hex = "%06X".format(preset) })
+                    }
+                }
+                MesaText("Opacidade do fundo: ${(opacity * 100).toInt()}%", 13, MesaColors.Muted)
+                Slider(opacity, { opacity = it }, valueRange = 0f..1f)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     MesaText("Pedir confirmação antes de executar", 14, modifier = Modifier.weight(1f), lines = 2)
                     Switch(confirm, { confirm = it }, colors = SwitchDefaults.colors(
@@ -293,5 +314,83 @@ internal fun DeckConnectionDialog(connection: DeckConnection, onRetry: () -> Uni
             DeckStatus.OFFLINE -> "Verifique se o Mac está ligado, na mesma rede e com o Lumi Deck aberto."
             else -> "Conectando ao Mac…"
         }, 13, MesaColors.Muted, lines = 3)
+    }
+}
+
+@Composable
+internal fun DeckButtonMenu(label: String, onEdit: () -> Unit, onMove: () -> Unit,
+                            onDelete: () -> Unit, onDismiss: () -> Unit) {
+    DeckDialog(400.dp, onDismiss, actions = {
+        Spacer(Modifier.weight(1f))
+        DialogButton("Fechar", onClick = onDismiss)
+    }) {
+        MesaText(label, 18, bold = true)
+        ChoiceRow("Editar botão", false, onClick = onEdit)
+        ChoiceRow("Mover para outra posição ou página", false, onClick = onMove)
+        ChoiceRow("Excluir atalho", false, onClick = onDelete)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DeckMoveDialog(layout: DeckLayout, page: Int, slot: Int,
+                            onMove: (Int, Int) -> Unit, onDismiss: () -> Unit) {
+    var targetPage by remember { mutableIntStateOf(page) }
+    var targetSlot by remember { mutableIntStateOf(slot) }
+    DeckDialog(480.dp, onDismiss, actions = {
+        Spacer(Modifier.weight(1f))
+        DialogButton("Cancelar", onClick = onDismiss)
+        DialogButton("Mover", primary = true) { onMove(targetPage, targetSlot) }
+    }) {
+        MesaText("Mover botão", 18, bold = true)
+        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MesaText("Página", 13, MesaColors.Muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(layout.deckPages) { index ->
+                    DialogButton("${index + 2}", primary = targetPage == index) {
+                        targetPage = index
+                        targetSlot = 0
+                    }
+                }
+            }
+            MesaText("Posição de destino", 13, MesaColors.Muted)
+            repeat(layout.slots) { index ->
+                val label = layout.button(targetPage, index)?.label ?: "Vazia"
+                ChoiceRow("${index + 1} · $label", targetSlot == index) { targetSlot = index }
+            }
+            if (layout.button(targetPage, targetSlot) != null) {
+                MesaText("Se a posição estiver ocupada, os botões trocam de lugar.", 12, MesaColors.Muted, lines = 2)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DeckSettingsDialog(layout: DeckLayout, onResize: (Int, Int) -> Boolean,
+                                onConnection: () -> Unit, onDismiss: () -> Unit) {
+    var columns by remember { mutableIntStateOf(layout.columns) }
+    var rows by remember { mutableIntStateOf(layout.rows) }
+    var error by remember { mutableStateOf(false) }
+    DeckDialog(440.dp, onDismiss, actions = {
+        Spacer(Modifier.weight(1f))
+        DialogButton("Cancelar", onClick = onDismiss)
+        DialogButton("Salvar", primary = true) {
+            if (onResize(columns, rows)) onDismiss() else error = true
+        }
+    }) {
+        MesaText("Configurar Deck", 18, bold = true)
+        MesaText("Colunas", 13, MesaColors.Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (1..5).forEach { value -> DialogButton("$value", primary = columns == value) { columns = value; error = false } }
+        }
+        MesaText("Linhas", 13, MesaColors.Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (1..4).forEach { value -> DialogButton("$value", primary = rows == value) { rows = value; error = false } }
+        }
+        if (error) MesaText("Não há espaço para todos os botões nessa grade.", 13, MesaColors.Danger, lines = 2)
+        MesaText("Toque em uma posição vazia para criar. Segure um botão para editar, mover ou excluir.", 13,
+            MesaColors.Muted, lines = 3)
+        ChoiceRow("Conexão com o Mac", false, onClick = onConnection)
     }
 }

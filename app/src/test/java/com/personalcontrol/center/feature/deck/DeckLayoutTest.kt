@@ -49,6 +49,37 @@ class DeckLayoutTest {
     }
 
     @Test
+    fun `grade pode crescer e reduzir sem perder botoes`() {
+        val expanded = DeckLayout.Default.resize(5, 4)!!
+        assertEquals(20, expanded.slots)
+        val compact = expanded.resize(2, 2)!!
+        assertEquals(8, compact.pages.flatten().filterNotNull().size)
+        assertEquals(2, compact.pages.size)
+        assertNull(DeckLayout.Default.resize(1, 1))
+        assertNull(DeckLayout.Default.resize(6, 4))
+        val lastSlot = expanded.with(3, 19, button)
+        assertEquals(button, lastSlot.button(3, 19))
+        assertEquals(20, lastSlot.pages[3].size)
+    }
+
+    @Test
+    fun `mover entre paginas preserva o botao deslocado`() {
+        val layout = DeckLayout.Default.with(1, 0, button)
+        val moved = layout.moveToPage(0, 0, 1, 0)
+        assertEquals(button, moved.button(0, 0))
+        assertEquals("Safari", moved.button(1, 0)?.label)
+    }
+
+    @Test
+    fun `layout antigo usa grade padrao e mantem os botoes`() {
+        val json = """{"pages":[[{"label":"Safari","icon":"web","action":"open_app","value":"com.apple.Safari"}]]}"""
+        val layout = Json.decodeFromString(DeckLayout.serializer(), json).normalized()
+        assertEquals(8, layout.slots)
+        assertEquals(4, layout.deckPages)
+        assertEquals("Safari", layout.button(0, 0)?.label)
+    }
+
+    @Test
     fun `soltar cai na celula sob o centro do botao`() {
         assertEquals(0, DeckLayout.dropSlot(0, 40f, 0f, 100f, 100f))
         assertEquals(1, DeckLayout.dropSlot(0, 60f, 0f, 100f, 100f))

@@ -166,7 +166,7 @@ fun AppNavHost(
                 com.personalcontrol.center.core.design.MesaDestination.HOME -> AppDestination.Dashboard
                 com.personalcontrol.center.core.design.MesaDestination.REDMINE -> AppDestination.Redmine(null)
                 com.personalcontrol.center.core.design.MesaDestination.SETTINGS -> AppDestination.Settings
-                com.personalcontrol.center.core.design.MesaDestination.DECK -> AppDestination.StreamDeck
+                com.personalcontrol.center.core.design.MesaDestination.DECK -> AppDestination.MesaPage("DECK")
                 else -> AppDestination.MesaPage(destination.name)
             }
             if (destination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT) {
@@ -265,7 +265,11 @@ fun AppNavHost(
             )
         }
         composable<AppDestination.StreamDeck> {
-            StreamDeckScreen(onBack = { navController.popBackStack() })
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                navController.navigate(AppDestination.MesaPage("DECK")) {
+                    popUpTo<AppDestination.StreamDeck> { inclusive = true }
+                }
+            }
         }
         composable<AppDestination.Widgets> {
             com.personalcontrol.center.core.design.MesaAuxiliaryFrame {
