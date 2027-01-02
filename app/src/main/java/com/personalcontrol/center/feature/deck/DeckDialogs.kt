@@ -12,6 +12,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -43,6 +45,7 @@ import com.personalcontrol.center.integrations.deck.DeckListItem
 import com.personalcontrol.center.integrations.deck.DeckProtocol
 import com.personalcontrol.center.integrations.deck.DeckStatus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.net.URI
@@ -52,6 +55,7 @@ private data class ActionInfo(val type: DeckActionType, val label: String, val i
 private val Actions = listOf(
     ActionInfo(DeckActionType.OPEN_APP, "Abrir aplicativo", "app"),
     ActionInfo(DeckActionType.OPEN_CHROME_TAB, "Abrir guia no Chrome", "chrome"),
+    ActionInfo(DeckActionType.OPEN_CHROME_BOOKMARK, "Favorito do Chrome", "chrome"),
     ActionInfo(DeckActionType.LOCATE_DEVICE, "Localizar dispositivo", "location"),
     ActionInfo(DeckActionType.INFO, "Informações (sem ação)", "devices"),
     ActionInfo(DeckActionType.RUN_SHORTCUT, "Executar Atalho", "bolt"),
@@ -69,9 +73,10 @@ private val DialogShape = RoundedCornerShape(24.dp)
 private val ItemShape = RoundedCornerShape(12.dp)
 
 @Serializable
-internal data class DeckChromeTab(val url: String = "", val profile: String = "") {
+internal data class DeckChromeTab(val url: String = "", val profile: String = "", val bookmarkId: String? = null) {
     fun valid(): Boolean {
         if (profile.isBlank()) return false
+        if (!bookmarkId.isNullOrBlank()) return true
         val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
         if (uri.scheme?.lowercase() !in listOf("http", "https")) return false
         if (uri.host.isNullOrBlank()) return false
@@ -83,6 +88,46 @@ internal data class DeckChromeTab(val url: String = "", val profile: String = ""
         fun read(value: String?): DeckChromeTab =
             runCatching { Json.decodeFromString<DeckChromeTab>(value.orEmpty()) }.getOrDefault(DeckChromeTab())
     }
+}
+
+@Serializable
+private data class ChromeBookmarkQuery(val profile: String, val query: String, val offset: Int)
+
+@Composable
+private fun ChromeBookmarkPicker(profile: String, selected: String?,
+                                 load: suspend (String) -> List<DeckListItem>?, onSelect: (DeckListItem) -> Unit) {
+    var query by remember(profile) { mutableStateOf("") }
+    var pages by remember(profile, query) { mutableIntStateOf(1) }
+    var items by remember(profile, query) { mutableStateOf<List<DeckListItem>>(emptyList()) }
+    var loading by remember(profile, query) { mutableStateOf(false) }
+    var hasMore by remember(profile, query) { mutableStateOf(false) }
+    LaunchedEffect(profile, query, pages) {
+        loading = true
+        delay(250)
+        val result = mutableListOf<DeckListItem>()
+        for (page in 0 until pages) {
+            val request = ChromeBookmarkQuery(profile, query.trim(), page * 80)
+            val batch = load("chrome_bookmarks:" + Json.encodeToString(ChromeBookmarkQuery.serializer(), request)).orEmpty()
+            result.addAll(batch)
+            if (batch.size < 80) break
+        }
+        items = result.distinctBy { it.id }
+        hasMore = result.size == pages * 80
+        loading = false
+    }
+    MesaText("Favorito", 14, bold = true)
+    DeckField(query, { query = it }, "Buscar favorito ou pasta")
+    if (loading) MesaText("Consultando favoritos…", 13, MesaColors.Muted)
+    if (!loading) {
+        if (items.isEmpty()) MesaText("Nenhum favorito encontrado.", 13, MesaColors.Muted)
+    }
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(ItemShape)
+        .background(Color.Black.copy(alpha = .25f))) {
+        items(items, key = { it.id }) { item ->
+            ChoiceRow(item.name, selected == item.id) { onSelect(item) }
+        }
+    }
+    if (hasMore) DialogButton("Mostrar mais", enabled = !loading) { pages += 1 }
 }
 
 /** Em paisagem o teclado deixa pouco mais de 100 dp: nesse momento só o conteúdo rolável fica na tela. */
@@ -133,7 +178,8 @@ private fun ChoiceRow(label: String, selected: Boolean, icon: String? = null, on
         .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) DeckIcon(icon, Modifier.size(20.dp), MesaColors.Text)
-        MesaText(label, 14, bold = selected)
+        MesaText(label, 14, bold = selected, modifier = Modifier.weight(1f))
+        if (selected) Icon(Icons.Rounded.CheckCircle, "Selecionado", Modifier.size(18.dp), tint = MesaColors.Green)
     }
 }
 
@@ -154,6 +200,8 @@ internal fun DeckEditorDialog(
     val initialTab = remember(initial) { DeckChromeTab.read(initial?.value) }
     var chromeUrl by remember { mutableStateOf(initialTab.url) }
     var profile by remember { mutableStateOf(initialTab.profile) }
+    var bookmarkId by remember { mutableStateOf(initialTab.bookmarkId) }
+    var bookmarkName by remember { mutableStateOf(initial?.label.orEmpty()) }
     var infoSource by remember { mutableStateOf(if (initial?.value == "tablet") "tablet" else "mac") }
     var search by remember { mutableStateOf("") }
     // Nome e ícone acompanham a ação até a pessoa escolher os seus.
@@ -163,26 +211,32 @@ internal fun DeckEditorDialog(
         DeckActionType.OPEN_APP -> "apps"
         DeckActionType.RUN_SHORTCUT -> "shortcuts"
         DeckActionType.OPEN_CHROME_TAB -> "chrome_profiles"
+        DeckActionType.OPEN_CHROME_BOOKMARK -> "chrome_profiles"
         DeckActionType.LOCATE_DEVICE -> "find_devices"
         else -> null
     }
     var options by remember(source) { mutableStateOf<List<DeckListItem>?>(null) }
     var loading by remember(source) { mutableStateOf(false) }
-    LaunchedEffect(source, connected) {
+    var reload by remember(source) { mutableIntStateOf(0) }
+    LaunchedEffect(source, connected, reload) {
+        loading = false
         if (source == null) return@LaunchedEffect
         if (!connected) return@LaunchedEffect
         loading = true
         options = loadOptions(source)
         loading = false
     }
-    val chromeTab = DeckChromeTab(chromeUrl.trim(), profile)
+    val chromeTab = if (action == DeckActionType.OPEN_CHROME_BOOKMARK) {
+        DeckChromeTab(profile = profile, bookmarkId = bookmarkId)
+    } else DeckChromeTab(chromeUrl.trim(), profile)
     val actionValue = when (action) {
-        DeckActionType.OPEN_CHROME_TAB -> Json.encodeToString(DeckChromeTab.serializer(), chromeTab)
+        DeckActionType.OPEN_CHROME_TAB, DeckActionType.OPEN_CHROME_BOOKMARK -> Json.encodeToString(DeckChromeTab.serializer(), chromeTab)
         DeckActionType.INFO -> infoSource
         else -> value.trim().takeIf { source != null }
     }
     val hasTarget = when (action) {
         DeckActionType.OPEN_CHROME_TAB -> chromeTab.valid()
+        DeckActionType.OPEN_CHROME_BOOKMARK -> !profile.isBlank() && !bookmarkId.isNullOrBlank()
         else -> source == null || value.isNotBlank()
     }
     val valid = label.isNotBlank() && hasTarget && hex.length == 6 && hex.toIntOrNull(16) != null
@@ -207,6 +261,8 @@ internal fun DeckEditorDialog(
                             if (info.type != action) {
                                 value = ""
                                 profile = ""
+                                bookmarkId = null
+                                bookmarkName = ""
                             }
                             action = info.type
                             if (!ownIcon) icon = info.icon
@@ -216,7 +272,7 @@ internal fun DeckEditorDialog(
                             }
                         }
                     }
-                    if (source != null) {
+                    if (source != null && source != "chrome_profiles") {
                         item {
                             MesaText(when (source) {
                                 "chrome_profiles" -> "Perfis do Chrome"
@@ -252,7 +308,38 @@ internal fun DeckEditorDialog(
                 if (action == DeckActionType.OPEN_CHROME_TAB) {
                     DeckField(chromeUrl, { chromeUrl = it }, "URL da guia (https://…)",
                         keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                    MesaText("Perfil: ${options?.find { it.id == profile }?.name ?: "Selecione à esquerda"}", 13, MesaColors.Muted)
+                }
+                if (source == "chrome_profiles") {
+                    MesaText("Perfil do Chrome", 14, bold = true)
+                    if (loading) MesaText("Consultando perfis…", 13, MesaColors.Muted)
+                    if (!loading) {
+                        if (options.isNullOrEmpty()) {
+                            MesaText("Nenhum perfil disponível. Verifique a conexão com o Mac.", 13, MesaColors.Muted, lines = 3)
+                            DialogButton("Tentar novamente") { reload += 1 }
+                        }
+                    }
+                    options.orEmpty().forEach { item ->
+                        ChoiceRow(item.name, profile == item.id) {
+                            if (profile != item.id) {
+                                bookmarkId = null
+                                bookmarkName = ""
+                            }
+                            profile = item.id
+                        }
+                    }
+                    if (profile.isNotBlank()) {
+                        MesaText("Perfil selecionado: ${options?.find { it.id == profile }?.name ?: profile}", 13, MesaColors.Green)
+                    }
+                }
+                if (action == DeckActionType.OPEN_CHROME_BOOKMARK) {
+                    if (profile.isNotBlank()) {
+                        ChromeBookmarkPicker(profile, bookmarkId, loadOptions) { item ->
+                            bookmarkId = item.id
+                            bookmarkName = item.name
+                            if (!ownLabel) label = item.name.substringAfterLast(" / ").take(24)
+                        }
+                        if (bookmarkId != null) MesaText("Selecionado: $bookmarkName", 12, MesaColors.Muted, lines = 3)
+                    }
                 }
                 if (action == DeckActionType.LOCATE_DEVICE) {
                     MesaText("Dispositivo: ${value.ifBlank { "Selecione à esquerda" }}", 13, MesaColors.Muted)

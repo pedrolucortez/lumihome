@@ -147,6 +147,14 @@ final class CompanionModel: ObservableObject, DeckHost {
     }
 
     func list(_ what: String, completion: @escaping ([DeckListItem]) -> Void) {
+        if what.hasPrefix("chrome_bookmarks:") {
+            let query = String(what.dropFirst("chrome_bookmarks:".count))
+            DispatchQueue.global(qos: .userInitiated).async {
+                let bookmarks = ChromeTabs.bookmarks(query)
+                DispatchQueue.main.async { completion(bookmarks) }
+            }
+            return
+        }
         if what.hasPrefix("icon:") {
             actions.applicationIcon(bundleId: String(what.dropFirst(5)), completion: completion)
             return

@@ -25,6 +25,14 @@ class DeckChromeTabTest {
     }
 
     @Test
+    fun `favorito preserva identificador e perfil`() {
+        val bookmark = DeckChromeTab(profile = "Profile 2", bookmarkId = "42")
+        assertTrue(bookmark.valid())
+        assertFalse(bookmark.copy(profile = "").valid())
+        assertEquals(bookmark, DeckChromeTab.read(Json.encodeToString(DeckChromeTab.serializer(), bookmark)))
+    }
+
+    @Test
     fun `atalho antigo de localizar pede selecao do dispositivo`() {
         val button = DeckButton("Localizar iPhone", "location", DeckActionType.RUN_SHORTCUT, "Localizar iPhone")
         assertTrue(button.needsDeviceSelection())

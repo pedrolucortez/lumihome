@@ -31,6 +31,7 @@ O código vale por 2 minutos, para um único tablet, e é cancelado após 5 tent
 | Localizar dispositivo | Acessibilidade para selecionar o dispositivo e reproduzir o som no Buscar |
 
 Para abrir uma guia, crie um botão **Abrir guia no Chrome**, escolha o perfil e informe uma URL HTTP ou HTTPS. Os nomes dos perfis vêm do Chrome instalado no Mac.
+Para abrir um favorito, escolha **Favorito do Chrome**, selecione o perfil e busque pelo nome, pasta ou endereço. O botão guarda o identificador do favorito e abre seu endereço atual. A lista inclui endereços HTTP, HTTPS, chrome e arquivos locais.
 
 Para localizar um iPhone, crie um botão **Localizar dispositivo** e selecione o nome na lista do Buscar. O Lumi Deck abre o Buscar e usa seus controles de Acessibilidade. A lista depende do idioma português ou inglês e da interface disponível na versão do macOS.
 Ao tocar em um botão antigo que executa o Atalho **Localizar iPhone**, o editor abre para escolher e salvar o dispositivo.

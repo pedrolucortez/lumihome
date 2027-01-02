@@ -15,11 +15,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,7 +93,9 @@ private val TileShape = RoundedCornerShape(18.dp)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDeckViewModel = hiltViewModel()) {
+fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDeckViewModel = hiltViewModel(),
+                     dragSlot: Int? = null, dragging: Boolean = false, manageSlot: Int? = null,
+                     onManageHandled: () -> Unit = {}, onTileBounds: (Int, Rect?) -> Unit = { _, _ -> }) {
     val layout by viewModel.layout.collectAsStateWithLifecycle()
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -99,6 +108,12 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
     var settings by remember { mutableStateOf(false) }
     var connectionDialog by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    LaunchedEffect(manageSlot) {
+        if (manageSlot != null) {
+            managing = manageSlot
+            onManageHandled()
+        }
+    }
     val missingIcons = layout.pages.flatten().filterNotNull()
         .filter { it.action == DeckActionType.OPEN_APP && it.appIcon == null }.mapNotNull { it.value }.distinct()
     LaunchedEffect(active, connection.status, missingIcons) {
@@ -113,7 +128,13 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
                     repeat(layout.columns) { column ->
                         val slot = row * layout.columns + column
                         val button = layout.button(page, slot)
-                        DeckTile(button, connection, Modifier.weight(1f).fillMaxHeight(),
+                        DisposableEffect(page, slot) {
+                            onDispose { onTileBounds(slot, null) }
+                        }
+                        DeckTile(button, connection, Modifier.weight(1f).fillMaxHeight()
+                            .onGloballyPositioned { onTileBounds(slot, it.boundsInRoot()) }
+                            .graphicsLayer { alpha = if (dragSlot == slot) .35f else 1f },
+                            enabled = !dragging,
                             onClick = {
                                 if (button == null) {
                                     editing = slot
@@ -200,7 +221,7 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun DeckTile(button: DeckButton?, connection: DeckConnection, modifier: Modifier,
-                     onClick: () -> Unit, onManage: () -> Unit) {
+                     enabled: Boolean, onClick: () -> Unit, onManage: () -> Unit) {
     val mac = if (connection.status == DeckStatus.CONNECTED) connection.mac else DeckMacState()
     val active = button?.isActive(mac) == true
     val fill = when {
@@ -210,7 +231,10 @@ private fun DeckTile(button: DeckButton?, connection: DeckConnection, modifier: 
     }
     Box(modifier.clip(TileShape)
         .border(1.dp, Color.White.copy(alpha = if (button == null) .12f else .28f), TileShape)
-        .deckClickable(button != null, onClick, onManage),
+        .deckClickable(button != null, enabled, onClick, onManage)
+        .semantics {
+            if (button != null) customActions = listOf(CustomAccessibilityAction("Gerenciar botão") { onManage(); true })
+        },
         contentAlignment = Alignment.Center) {
         if (button != null) MesaGlassBackdrop(Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(fill))
@@ -245,7 +269,7 @@ private fun DeckTile(button: DeckButton?, connection: DeckConnection, modifier: 
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun Modifier.deckClickable(hasButton: Boolean, onClick: () -> Unit, onManage: () -> Unit): Modifier =
-    this.combinedClickable(role = Role.Button, onClick = onClick,
-        onLongClickLabel = if (hasButton) "Gerenciar botão" else "Configurar Deck",
-        onLongClick = onManage)
+private fun Modifier.deckClickable(hasButton: Boolean, enabled: Boolean, onClick: () -> Unit, onManage: () -> Unit): Modifier =
+    this.combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick,
+        onLongClickLabel = if (hasButton) null else "Configurar Deck",
+        onLongClick = if (hasButton) null else onManage)

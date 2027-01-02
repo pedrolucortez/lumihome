@@ -167,6 +167,11 @@ private fun SectionContent(
                 SettingsSection.BACKUP -> BackupSettingsPanel(vm)
                 SettingsSection.UPDATES -> AppUpdateSettingsPanel(vm)
                 SettingsSection.APP -> LumiPanel {
+                    val config by vm.config.collectAsStateWithLifecycle()
+                    LumiLabel("Tela ao iniciar e sair do descanso", 15, bold = true)
+                    ChoiceRow(LumiStartupDestination.entries, config.startupDestination, { it.label }) { destination ->
+                        vm.updateConfig { it.copy(startupDestination = destination) }
+                    }
                     LumiLabel("As opções do painel de trabalho ficam em uma tela separada.", 13, LumiMuted)
                     LumiChip("Abrir configurações do aplicativo", true, Icons.Rounded.Settings, onAppSettings)
                 }

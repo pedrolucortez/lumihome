@@ -17,6 +17,12 @@ internal val defaultLumiTabs: List<LumiTabConfig> = listOf(
     LumiTabConfig("musica", "Música", "musica"),
 )
 
+@Serializable
+enum class LumiStartupDestination(val label: String) {
+    LUMI_HOME("LumiHome"),
+    WORK("Painel de trabalho"),
+}
+
 /** Preferências da integração. Ambiente ausente do mapa usa a associação automática por nome. */
 @Serializable
 data class HomeConfig(
@@ -33,6 +39,7 @@ data class HomeConfig(
     val panelCardOverrides: Map<String, CardStyle> = emptyMap(),
     val homeTitle: String = "Minha Casa",
     val hideTopTabs: Boolean = false,
+    val startupDestination: LumiStartupDestination = LumiStartupDestination.LUMI_HOME,
 )
 
 internal fun HomeConfig.resolvedTabs(): List<LumiTabConfig> =

@@ -44,6 +44,7 @@ final class MacActions {
                               missing: "Ainda não há um aplicativo anterior.", completion: completion)
         case .runShortcut: run(shortcut: value ?? "", completion: completion)
         case .openChromeTab: completion(ChromeTabs.open(value))
+        case .openChromeBookmark: completion(ChromeTabs.open(value))
         case .locateDevice: FindMyControl.locate(name: value ?? "", completion: completion)
         }
     }

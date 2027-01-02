@@ -18,6 +18,7 @@ public enum DeckActionType: String, Codable, CaseIterable {
     case switchApp = "switch_app"
     case runShortcut = "run_shortcut"
     case openChromeTab = "open_chrome_tab"
+    case openChromeBookmark = "open_chrome_bookmark"
     case locateDevice = "locate_device"
 }
 

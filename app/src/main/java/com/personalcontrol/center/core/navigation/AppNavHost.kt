@@ -41,6 +41,7 @@ import com.personalcontrol.center.feature.lumihome.LumiStyledScreen
 import com.personalcontrol.center.feature.lumihome.LumiModuleScreen
 import com.personalcontrol.center.feature.lumihome.MuseScreenCardOverlay
 import com.personalcontrol.center.feature.lumihome.resolvedTabs
+import com.personalcontrol.center.feature.lumihome.LumiStartupDestination
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -105,8 +106,25 @@ fun AppNavHost(
     }
     fun goHome() = goPrimaryTab(tabIndexFor("inicio") ?: tabIndexFor("painel") ?: 0)
     fun goPanel() = goPrimaryTab(tabIndexFor("painel") ?: 0)
+    fun goStartupDestination() {
+        when (lumi.config.value.startupDestination) {
+            LumiStartupDestination.LUMI_HOME -> goPanel()
+            LumiStartupDestination.WORK -> {
+                navController.navigate(AppDestination.Dashboard) {
+                    popUpTo<AppDestination.LumiPanel> { inclusive = false }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+    var startupHandled by rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(homeIntentNonce) {
-        if (homeIntentNonce > 0) goPanel()
+        if (!startupHandled) {
+            startupHandled = true
+            goStartupDestination()
+        } else if (homeIntentNonce > 0) {
+            goStartupDestination()
+        }
     }
     fun goModule(module: String) {
         if (module.startsWith("tab:")) {

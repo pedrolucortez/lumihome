@@ -474,6 +474,7 @@ class MainActivity : ComponentActivity() {
                         onOpenSpotifyApp = { spotifyLocalBridge.openSpotifyApp() },
                         onWake = {
                             if (idleModeController.wakeUp()) {
+                                homeIntentNonce.intValue += 1
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     syncEngine.syncAllConnected()
                                 }

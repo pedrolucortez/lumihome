@@ -40,6 +40,7 @@ enum class DeckActionType {
     @SerialName("switch_app") SWITCH_APP,
     @SerialName("run_shortcut") RUN_SHORTCUT,
     @SerialName("open_chrome_tab") OPEN_CHROME_TAB,
+    @SerialName("open_chrome_bookmark") OPEN_CHROME_BOOKMARK,
     @SerialName("locate_device") LOCATE_DEVICE,
     @SerialName("info") INFO,
 }
