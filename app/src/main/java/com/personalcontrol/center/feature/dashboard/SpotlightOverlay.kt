@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material.icons.rounded.Add
@@ -177,6 +178,7 @@ internal enum class SpotlightAction(
     DOT("Dot", "Conversas e notas do ChatGPT", listOf("chatgpt", "openai", "voz", "transcricoes")),
     AGENDA("Agenda", "Calendário do aparelho", listOf("calendario", "eventos", "reunioes", "compromissos")),
     REDMINE("Redmine", "Tarefas e sprints", listOf("tarefas", "issues", "sprint", "projetos")),
+    STREAM_DECK("Stream Deck", "Botões para controlar o Mac", listOf("mac", "atalhos", "deck", "botoes", "volume")),
     REMINDERS("Lembretes", "Tarefas sincronizadas e locais", listOf("todos", "tarefas", "lembrete")),
     WIDGETS("Widgets", "Visibilidade dos widgets", listOf("painel", "visiveis", "mostrar", "ocultar")),
     SETTINGS("Ajustes", "Integrações e sistema", listOf("config", "configuracoes", "settings", "sincronizacao")),
@@ -861,6 +863,7 @@ private fun SpotlightActionIcon(
             tint,
             modifier,
         )
+        SpotlightAction.STREAM_DECK -> SpotlightVectorIcon(Icons.Rounded.Apps, "Stream Deck", tint, modifier)
         SpotlightAction.REMINDERS -> SpotlightVectorIcon(Icons.Rounded.TaskAlt, "Lembretes", tint, modifier)
         SpotlightAction.WIDGETS -> SpotlightVectorIcon(Icons.Rounded.Tune, "Widgets", tint, modifier)
         SpotlightAction.SETTINGS -> SpotlightVectorIcon(Icons.Rounded.Settings, "Ajustes", tint, modifier)

@@ -215,6 +215,6 @@ class AppBackupManager @Inject constructor(
     }
 
     companion object {
-        private val SHARED_PREF_NAMES = listOf("lumi_home_ui", "weather", "lumi_tools", "mesa_indicators")
+        private val SHARED_PREF_NAMES = listOf("lumi_home_ui", "weather", "lumi_tools", "mesa_indicators", "lumi_deck")
     }
 }

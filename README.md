@@ -42,6 +42,10 @@ Em **Câmeras**, configure cada uma das duas câmeras com IP ou nome de rede (h�
 
 Prefira HTTPS para conexões remotas. Tokens de conexão protegidos pelo armazenamento seguro do app usam o Android Keystore.
 
+### Stream Deck
+
+No tema Mesa, a aba **Stream Deck** da barra lateral controla um Mac pela rede local: abrir aplicativos, mídia, volume, bloqueio e Atalhos. Nos outros temas, abra pelo Spotlight. Toque executa, segurar e soltar edita, segurar e arrastar reorganiza. O Mac precisa do [Lumi Deck](integrations/mac-companion/README.md).
+
 ### Redmine no painel Trabalho
 
 - **Consultar** pesquisa tarefas no servidor, inclusive fechadas, e abre o Kanban por status. Use **Subtarefas** para explorar agrupamentos.
@@ -80,3 +84,4 @@ A opção `-r` preserva os dados quando a assinatura instalada é compatível.
 
 - [Lumi Home](docs/lumi-home.md)
 - [Sincronização Apple Saúde](integrations/apple-health/README.md)
+- [Lumi Deck para macOS](integrations/mac-companion/README.md)

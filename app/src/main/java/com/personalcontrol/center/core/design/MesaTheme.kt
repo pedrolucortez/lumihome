@@ -19,7 +19,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.personalcontrol.center.R
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.layout.onSizeChanged
@@ -54,7 +59,7 @@ object MesaColors {
     val Danger = Color(0xFFFFB3AD)
 }
 
-enum class MesaDestination { HOME, SPOTLIGHT, PLAYER, AGENDA, REDMINE, SETTINGS, AUXILIARY }
+enum class MesaDestination { HOME, SPOTLIGHT, PLAYER, AGENDA, REDMINE, DECK, SETTINGS, AUXILIARY }
 val LocalOpenLumiHome = staticCompositionLocalOf<() -> Unit> { {} }
 val LocalMesaNavigate = staticCompositionLocalOf<(MesaDestination) -> Unit> { {} }
 
@@ -72,26 +77,23 @@ fun MesaFrame(
     val openLumiHome = LocalOpenLumiHome.current
     val wallpaper = LocalMesaWallpaper.current
     var frameSize by remember { mutableStateOf(IntSize.Zero) }
-    val glassImage = if (selected == MesaDestination.HOME) ImageBitmap.imageResource(wallpaper.glassResource) else null
+    val showsWallpaper = selected == MesaDestination.HOME || selected == MesaDestination.DECK
+    val glassImage = if (showsWallpaper) ImageBitmap.imageResource(wallpaper.glassResource) else null
     val density = LocalDensity.current
     val railInset = with(density) { IntOffset(10.dp.roundToPx(), 7.dp.roundToPx()) }
-    val homeBackground = if (selected == MesaDestination.HOME) {
+    val homeBackground = if (showsWallpaper) {
         Modifier.paint(painterResource(wallpaper.imageResource), sizeToIntrinsics = false, contentScale = ContentScale.Crop)
     } else Modifier
-    Row(modifier.fillMaxSize().onSizeChanged { frameSize = it }.background(MesaColors.Background).then(homeBackground).padding(horizontal = 10.dp, vertical = 7.dp),
+    var frameOrigin by remember { mutableStateOf(Offset.Zero) }
+    val glass = remember(glassImage, frameSize, frameOrigin) {
+        glassImage?.takeIf { frameSize.width > 0 && frameSize.height > 0 }?.let { MesaGlass(it, frameSize, frameOrigin) }
+    }
+    CompositionLocalProvider(LocalMesaGlass provides glass) {
+    Row(modifier.fillMaxSize().onSizeChanged { frameSize = it }.onGloballyPositioned { frameOrigin = it.positionInRoot() }.background(MesaColors.Background).then(homeBackground).padding(horizontal = 10.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.width(56.dp).fillMaxHeight().clip(RoundedCornerShape(15.dp))
             .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(15.dp))) {
-            if (glassImage != null && frameSize.width > 0 && frameSize.height > 0) {
-                Canvas(Modifier.matchParentSize()) {
-                    val scale = maxOf(frameSize.width.toFloat() / glassImage.width, frameSize.height.toFloat() / glassImage.height)
-                    val width = (glassImage.width * scale).toInt()
-                    val height = (glassImage.height * scale).toInt()
-                    drawImage(glassImage,
-                        dstOffset = IntOffset((frameSize.width - width) / 2 - railInset.x, (frameSize.height - height) / 2 - railInset.y),
-                        dstSize = IntSize(width, height))
-                }
-            }
+            if (glass != null) Canvas(Modifier.matchParentSize()) { drawGlass(glass, railInset) }
             Column(Modifier.fillMaxSize().background(MesaColors.Panel.copy(alpha = if (glassImage != null) 0.60f else 0.9f))
                 .padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val links = listOf(
@@ -99,6 +101,7 @@ fun MesaFrame(
                 Triple(MesaDestination.SPOTLIGHT, Icons.Rounded.Search, "Spotlight"),
                 Triple(MesaDestination.AGENDA, Icons.Rounded.CalendarMonth, "Agenda e lembretes"),
                 Triple(MesaDestination.REDMINE, Icons.Rounded.ShowChart, "Redmine"),
+                Triple(MesaDestination.DECK, Icons.Rounded.Apps, "Stream Deck"),
             )
             links.forEach { (destination, icon, label) ->
                 MesaRailItem(destination == selected, icon, label,
@@ -120,8 +123,35 @@ fun MesaFrame(
         }
         }
         Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp))
-            .background(if (selected == MesaDestination.HOME) Color.Transparent else MesaColors.Screen)
+            .background(if (showsWallpaper) Color.Transparent else MesaColors.Screen)
             .padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp), content = content)
+    }
+    }
+}
+
+/** Papel de parede já desfocado e onde ele está na tela, para desenhar vidro em qualquer posição. */
+class MesaGlass(val image: ImageBitmap, val frame: IntSize, val origin: Offset)
+
+/** Null nas telas sem papel de parede e nos outros temas. */
+val LocalMesaGlass = staticCompositionLocalOf<MesaGlass?> { null }
+
+/** [inset] é a distância entre o canto do quadro e o canto de quem desenha. */
+private fun DrawScope.drawGlass(glass: MesaGlass, inset: IntOffset) {
+    val scale = maxOf(glass.frame.width.toFloat() / glass.image.width, glass.frame.height.toFloat() / glass.image.height)
+    val width = (glass.image.width * scale).toInt()
+    val height = (glass.image.height * scale).toInt()
+    drawImage(glass.image,
+        dstOffset = IntOffset((glass.frame.width - width) / 2 - inset.x, (glass.frame.height - height) / 2 - inset.y),
+        dstSize = IntSize(width, height))
+}
+
+/** Fundo de vidro: o papel de parede desfocado exatamente atrás deste elemento. */
+@Composable
+fun MesaGlassBackdrop(modifier: Modifier = Modifier) {
+    val glass = LocalMesaGlass.current ?: return
+    var position by remember { mutableStateOf<Offset?>(null) }
+    Canvas(modifier.onGloballyPositioned { position = it.positionInRoot() }) {
+        position?.let { drawGlass(glass, (it - glass.origin).round()) }
     }
 }
 

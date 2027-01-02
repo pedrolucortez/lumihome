@@ -327,6 +327,7 @@ fun DashboardScreen(
     val context = LocalContext.current
     var activePage by rememberSaveable { mutableStateOf(StandByPage.DASHBOARD) }
     var mesaDestination by rememberSaveable { mutableStateOf(if (initialMesaDestination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT) com.personalcontrol.center.core.design.MesaDestination.HOME else initialMesaDestination) }
+    val mesaNavigate = com.personalcontrol.center.core.design.LocalMesaNavigate.current
     var showScratchpad by remember { mutableStateOf(false) }
     var showEndOfDay by remember { mutableStateOf(false) }
     var quickActionsRedmineIssue by remember { mutableStateOf<RedmineIssue?>(null) }
@@ -809,6 +810,7 @@ fun DashboardScreen(
                     SpotlightAction.DOT -> onOpenDot()
                     SpotlightAction.AGENDA -> openCalendarApp(context)
                     SpotlightAction.REDMINE -> onOpenRedmine(null)
+                    SpotlightAction.STREAM_DECK -> mesaNavigate(com.personalcontrol.center.core.design.MesaDestination.DECK)
                     SpotlightAction.REMINDERS -> onOpenReminders()
                     SpotlightAction.WIDGETS -> onOpenWidgets()
                     SpotlightAction.SETTINGS -> onOpenSettings()

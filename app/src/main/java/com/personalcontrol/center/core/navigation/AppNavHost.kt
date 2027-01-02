@@ -50,6 +50,7 @@ import androidx.navigation.toRoute
 import com.personalcontrol.center.core.common.ServiceType
 import com.personalcontrol.center.feature.codex.CodexDetailScreen
 import com.personalcontrol.center.feature.dashboard.DashboardScreen
+import com.personalcontrol.center.feature.deck.StreamDeckScreen
 import com.personalcontrol.center.feature.dot.DotRecordsScreen
 import com.personalcontrol.center.feature.muse.MuseAlertsScreen
 import com.personalcontrol.center.feature.redmine.RedmineDetailScreen
@@ -165,6 +166,7 @@ fun AppNavHost(
                 com.personalcontrol.center.core.design.MesaDestination.HOME -> AppDestination.Dashboard
                 com.personalcontrol.center.core.design.MesaDestination.REDMINE -> AppDestination.Redmine(null)
                 com.personalcontrol.center.core.design.MesaDestination.SETTINGS -> AppDestination.Settings
+                com.personalcontrol.center.core.design.MesaDestination.DECK -> AppDestination.StreamDeck
                 else -> AppDestination.MesaPage(destination.name)
             }
             if (destination == com.personalcontrol.center.core.design.MesaDestination.SPOTLIGHT) {
@@ -261,6 +263,9 @@ fun AppNavHost(
                 onOpenWidgets = { navController.navigate(AppDestination.Widgets) { launchSingleTop = true } },
                 onOpenSettings = { navController.navigate(AppDestination.Settings) { launchSingleTop = true } },
             )
+        }
+        composable<AppDestination.StreamDeck> {
+            StreamDeckScreen(onBack = { navController.popBackStack() })
         }
         composable<AppDestination.Widgets> {
             com.personalcontrol.center.core.design.MesaAuxiliaryFrame {

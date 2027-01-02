@@ -50,6 +50,8 @@ object CredentialKeys {
 
     val SMARTTHINGS_OAUTH_CONFIG = stringPreferencesKey("lumi_smartthings_oauth_config")
     val SMARTTHINGS_OAUTH_TOKENS = stringPreferencesKey("lumi_smartthings_oauth_tokens")
+
+    val DECK_PAIRING = stringPreferencesKey("lumi_deck_pairing")
 }
 
 @Singleton
