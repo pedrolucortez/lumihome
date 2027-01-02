@@ -53,6 +53,7 @@ private val Actions = listOf(
     ActionInfo(DeckActionType.OPEN_APP, "Abrir aplicativo", "app"),
     ActionInfo(DeckActionType.OPEN_CHROME_TAB, "Abrir guia no Chrome", "chrome"),
     ActionInfo(DeckActionType.LOCATE_DEVICE, "Localizar dispositivo", "location"),
+    ActionInfo(DeckActionType.INFO, "Informações (sem ação)", "devices"),
     ActionInfo(DeckActionType.RUN_SHORTCUT, "Executar Atalho", "bolt"),
     ActionInfo(DeckActionType.PLAY_PAUSE, "Play/Pause", "play"),
     ActionInfo(DeckActionType.PREVIOUS, "Anterior", "previous"),
@@ -140,7 +141,7 @@ private fun ChoiceRow(label: String, selected: Boolean, icon: String? = null, on
 @Composable
 internal fun DeckEditorDialog(
     initial: DeckButton?, connected: Boolean, loadOptions: suspend (String) -> List<DeckListItem>?,
-    onSave: (DeckButton) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit,
+    onSave: (DeckButton) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit, onSettings: () -> Unit,
 ) {
     var label by remember { mutableStateOf(initial?.label.orEmpty()) }
     var icon by remember { mutableStateOf(initial?.icon ?: "app") }
@@ -153,6 +154,7 @@ internal fun DeckEditorDialog(
     val initialTab = remember(initial) { DeckChromeTab.read(initial?.value) }
     var chromeUrl by remember { mutableStateOf(initialTab.url) }
     var profile by remember { mutableStateOf(initialTab.profile) }
+    var infoSource by remember { mutableStateOf(if (initial?.value == "tablet") "tablet" else "mac") }
     var search by remember { mutableStateOf("") }
     // Nome e ícone acompanham a ação até a pessoa escolher os seus.
     var ownLabel by remember { mutableStateOf(initial != null) }
@@ -174,8 +176,11 @@ internal fun DeckEditorDialog(
         loading = false
     }
     val chromeTab = DeckChromeTab(chromeUrl.trim(), profile)
-    val actionValue = if (action == DeckActionType.OPEN_CHROME_TAB) Json.encodeToString(DeckChromeTab.serializer(), chromeTab)
-        else value.trim().takeIf { source != null }
+    val actionValue = when (action) {
+        DeckActionType.OPEN_CHROME_TAB -> Json.encodeToString(DeckChromeTab.serializer(), chromeTab)
+        DeckActionType.INFO -> infoSource
+        else -> value.trim().takeIf { source != null }
+    }
     val hasTarget = when (action) {
         DeckActionType.OPEN_CHROME_TAB -> chromeTab.valid()
         else -> source == null || value.isNotBlank()
@@ -253,6 +258,12 @@ internal fun DeckEditorDialog(
                     MesaText("Dispositivo: ${value.ifBlank { "Selecione à esquerda" }}", 13, MesaColors.Muted)
                     MesaText("O Mac usará Acessibilidade para reproduzir o som no Buscar.", 12, MesaColors.Muted, lines = 3)
                 }
+                if (action == DeckActionType.INFO) {
+                    MesaText("Exibir informações de", 14, bold = true)
+                    ChoiceRow("Mac", infoSource == "mac", "computer") { infoSource = "mac" }
+                    ChoiceRow("Tablet", infoSource == "tablet", "devices") { infoSource = "tablet" }
+                    MesaText("Mostra conexão, hora e bateria. Tocar não executa nenhuma ação.", 12, MesaColors.Muted, lines = 3)
+                }
                 if (source == "apps" || source == "shortcuts") {
                     if (options.isNullOrEmpty()) {
                         DeckField(value, { value = it }, if (source == "apps") "Identificador do aplicativo" else "Nome do Atalho")
@@ -285,11 +296,14 @@ internal fun DeckEditorDialog(
                 }
                 MesaText("Opacidade do fundo: ${(opacity * 100).toInt()}%", 13, MesaColors.Muted)
                 Slider(opacity, { opacity = it }, valueRange = 0f..1f)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    MesaText("Pedir confirmação antes de executar", 14, modifier = Modifier.weight(1f), lines = 2)
-                    Switch(confirm, { confirm = it }, colors = SwitchDefaults.colors(
-                        checkedTrackColor = MesaColors.Green, checkedThumbColor = MesaColors.OnGreen))
+                if (action != DeckActionType.INFO) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        MesaText("Pedir confirmação antes de executar", 14, modifier = Modifier.weight(1f), lines = 2)
+                        Switch(confirm, { confirm = it }, colors = SwitchDefaults.colors(
+                            checkedTrackColor = MesaColors.Green, checkedThumbColor = MesaColors.OnGreen))
+                    }
                 }
+                DialogButton("Configurar grade e conexão", onClick = onSettings)
             }
         }
     }
@@ -446,7 +460,7 @@ internal fun DeckSettingsDialog(layout: DeckLayout, onResize: (Int, Int) -> Bool
             (1..4).forEach { value -> DialogButton("$value", primary = rows == value) { rows = value; error = false } }
         }
         if (error) MesaText("Não há espaço para todos os botões nessa grade.", 13, MesaColors.Danger, lines = 2)
-        MesaText("Toque em uma posição vazia para criar. Segure um botão para editar, mover ou excluir.", 13,
+        MesaText("Toque em uma posição vazia para criar. Segure uma posição vazia para configurar o Deck.", 13,
             MesaColors.Muted, lines = 3)
         ChoiceRow("Conexão com o Mac", false, onClick = onConnection)
     }

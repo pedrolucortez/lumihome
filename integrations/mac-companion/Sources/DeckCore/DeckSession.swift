@@ -36,11 +36,16 @@ public struct DeckState: Codable, Equatable {
     public var muted: Bool?
     public var front: String?
     public var running: [String]
-    public init(volume: Int? = nil, muted: Bool? = nil, front: String? = nil, running: [String] = []) {
+    public var time: String?
+    public var battery: Int?
+    public init(volume: Int? = nil, muted: Bool? = nil, front: String? = nil, running: [String] = [],
+                time: String? = nil, battery: Int? = nil) {
         self.volume = volume
         self.muted = muted
         self.front = front
         self.running = running
+        self.time = time
+        self.battery = battery
     }
 }
 

@@ -24,7 +24,8 @@ final class MacActions {
             muted: AudioControl.muted,
             front: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
             running: Set(NSWorkspace.shared.runningApplications
-                .filter { $0.activationPolicy == .regular }.compactMap(\.bundleIdentifier)).sorted())
+            .filter { $0.activationPolicy == .regular }.compactMap(\.bundleIdentifier)).sorted(),
+            time: DeviceInfo.time(), battery: DeviceInfo.battery())
     }
 
     func perform(_ action: DeckActionType, value: String?, completion: @escaping (String?) -> Void) {

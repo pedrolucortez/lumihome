@@ -2,10 +2,8 @@ package com.personalcontrol.center.feature.deck
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.*
@@ -22,8 +20,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -111,7 +107,7 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
     }
 
     Box(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Column(Modifier.fillMaxSize().padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             repeat(layout.rows) { row ->
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     repeat(layout.columns) { column ->
@@ -121,6 +117,8 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
                             onClick = {
                                 if (button == null) {
                                     editing = slot
+                                } else if (button.action == DeckActionType.INFO) {
+                                    Unit
                                 } else {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (connection.status == DeckStatus.UNPAIRED) viewModel.openPairing()
@@ -129,17 +127,12 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
                                     else viewModel.press(button)
                                 }
                             },
-                            onManage = { managing = slot })
+                            onManage = {
+                                if (button == null) settings = true else managing = slot
+                            })
                     }
                 }
             }
-        }
-        Box(Modifier.align(Alignment.TopEnd).size(32.dp)
-            .clickable(role = Role.Button) { settings = true }
-            .semantics { contentDescription = if (connection.status == DeckStatus.CONNECTED) "Mac conectado. Configurar Deck" else "Mac desconectado. Configurar Deck" },
-            contentAlignment = Alignment.Center) {
-            Box(Modifier.size(10.dp).background(
-                if (connection.status == DeckStatus.CONNECTED) MesaColors.Success else MesaColors.Danger, CircleShape))
         }
         if (message != null) MesaText(message.orEmpty(), 12, MesaColors.Amber,
             modifier = Modifier.align(Alignment.TopStart))
@@ -157,6 +150,7 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
             onSave = { viewModel.save(page, slot, it); editing = null },
             onRemove = { deleting = slot; editing = null },
             onDismiss = { editing = null },
+            onSettings = { editing = null; settings = true },
         )
     }
     managing?.let { slot ->
@@ -222,6 +216,8 @@ private fun DeckTile(button: DeckButton?, connection: DeckConnection, modifier: 
         Box(Modifier.matchParentSize().background(fill))
         if (button == null) {
             Icon(Icons.Rounded.Add, "Criar botão", Modifier.size(24.dp), tint = Color.White.copy(alpha = .35f))
+        } else if (button.action == DeckActionType.INFO) {
+            DeckInfoContent(button, connection)
         } else {
             BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp), contentAlignment = Alignment.Center) {
                 val iconSize = minOf(maxWidth * .42f, maxHeight * .48f, 64.dp)
@@ -244,8 +240,6 @@ private fun DeckTile(button: DeckButton?, connection: DeckConnection, modifier: 
                     MesaText(button.label, labelSize, Color.White, bold = true, lines = 1)
                 }
             }
-            if (button.isRunning(mac)) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(7.dp)
-                .background(MesaColors.Success, CircleShape))
         }
     }
 }
@@ -253,4 +247,5 @@ private fun DeckTile(button: DeckButton?, connection: DeckConnection, modifier: 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun Modifier.deckClickable(hasButton: Boolean, onClick: () -> Unit, onManage: () -> Unit): Modifier =
     this.combinedClickable(role = Role.Button, onClick = onClick,
-        onLongClick = if (hasButton) onManage else null)
+        onLongClickLabel = if (hasButton) "Gerenciar botão" else "Configurar Deck",
+        onLongClick = onManage)

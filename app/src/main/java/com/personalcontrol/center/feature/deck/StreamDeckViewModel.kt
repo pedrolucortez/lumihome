@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalcontrol.center.integrations.deck.DeckClient
 import com.personalcontrol.center.integrations.deck.DeckListItem
+import com.personalcontrol.center.integrations.deck.DeckActionType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -32,6 +33,7 @@ class StreamDeckViewModel @Inject constructor(
     val pairing = _pairing.asStateFlow()
 
     fun press(button: DeckButton) {
+        if (button.action == DeckActionType.INFO) return
         viewModelScope.launch { client.perform(button.action, button.value)?.let(::show) }
     }
 

@@ -41,6 +41,7 @@ enum class DeckActionType {
     @SerialName("run_shortcut") RUN_SHORTCUT,
     @SerialName("open_chrome_tab") OPEN_CHROME_TAB,
     @SerialName("locate_device") LOCATE_DEVICE,
+    @SerialName("info") INFO,
 }
 
 @Serializable
@@ -49,6 +50,8 @@ data class DeckMacState(
     val muted: Boolean? = null,
     val front: String? = null,
     val running: List<String> = emptyList(),
+    val time: String? = null,
+    val battery: Int? = null,
 )
 
 @Serializable
