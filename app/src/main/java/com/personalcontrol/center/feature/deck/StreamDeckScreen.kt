@@ -61,6 +61,29 @@ internal val DeckIcons: Map<String, ImageVector> = linkedMapOf(
     "focus" to Icons.Rounded.DoNotDisturbOn,
     "light" to Icons.Rounded.Lightbulb,
     "star" to Icons.Rounded.Star,
+    "home" to Icons.Rounded.Home,
+    "work" to Icons.Rounded.Work,
+    "computer" to Icons.Rounded.Computer,
+    "phone" to Icons.Rounded.Smartphone,
+    "devices" to Icons.Rounded.Devices,
+    "wifi" to Icons.Rounded.Wifi,
+    "cloud" to Icons.Rounded.Cloud,
+    "storage" to Icons.Rounded.Storage,
+    "document" to Icons.Rounded.Description,
+    "search" to Icons.Rounded.Search,
+    "settings" to Icons.Rounded.Settings,
+    "notification" to Icons.Rounded.Notifications,
+    "favorite" to Icons.Rounded.Favorite,
+    "shield" to Icons.Rounded.Security,
+    "link" to Icons.Rounded.Link,
+    "dashboard" to Icons.Rounded.Dashboard,
+    "build" to Icons.Rounded.Build,
+    "widgets" to Icons.Rounded.Widgets,
+    "headphones" to Icons.Rounded.Headphones,
+    "mic" to Icons.Rounded.Mic,
+    "camera" to Icons.Rounded.CameraAlt,
+    "chart" to Icons.Rounded.BarChart,
+    "location" to Icons.Rounded.MyLocation,
 )
 
 private val TileShape = RoundedCornerShape(18.dp)
@@ -101,6 +124,7 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
                                 } else {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (connection.status == DeckStatus.UNPAIRED) viewModel.openPairing()
+                                    else if (button.needsDeviceSelection()) editing = slot
                                     else if (button.confirm) confirming = button
                                     else viewModel.press(button)
                                 }
@@ -124,7 +148,10 @@ fun StreamDeckScreen(page: Int = 0, active: Boolean = true, viewModel: StreamDec
     if (active) {
     editing?.let { slot ->
         DeckEditorDialog(
-            initial = layout.button(page, slot),
+            initial = layout.button(page, slot)?.let { button ->
+                if (button.needsDeviceSelection()) button.copy(action = DeckActionType.LOCATE_DEVICE,
+                    value = null, icon = "location", appIcon = null) else button
+            },
             connected = connection.status == DeckStatus.CONNECTED,
             loadOptions = viewModel::options,
             onSave = { viewModel.save(page, slot, it); editing = null },
@@ -212,7 +239,7 @@ private fun DeckTile(button: DeckButton?, connection: DeckConnection, modifier: 
                     if (bitmap != null) {
                         androidx.compose.foundation.Image(bitmap, null, Modifier.size(iconSize))
                     } else {
-                        Icon(DeckIcons[button.icon] ?: Icons.Rounded.Apps, null, Modifier.size(iconSize), tint = Color.White)
+                        DeckIcon(button.icon, Modifier.size(iconSize), Color.White)
                     }
                     MesaText(button.label, labelSize, Color.White, bold = true, lines = 1)
                 }

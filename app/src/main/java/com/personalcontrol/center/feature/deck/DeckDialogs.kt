@@ -43,11 +43,16 @@ import com.personalcontrol.center.integrations.deck.DeckListItem
 import com.personalcontrol.center.integrations.deck.DeckProtocol
 import com.personalcontrol.center.integrations.deck.DeckStatus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.net.URI
 
 private data class ActionInfo(val type: DeckActionType, val label: String, val icon: String)
 
 private val Actions = listOf(
     ActionInfo(DeckActionType.OPEN_APP, "Abrir aplicativo", "app"),
+    ActionInfo(DeckActionType.OPEN_CHROME_TAB, "Abrir guia no Chrome", "chrome"),
+    ActionInfo(DeckActionType.LOCATE_DEVICE, "Localizar dispositivo", "location"),
     ActionInfo(DeckActionType.RUN_SHORTCUT, "Executar Atalho", "bolt"),
     ActionInfo(DeckActionType.PLAY_PAUSE, "Play/Pause", "play"),
     ActionInfo(DeckActionType.PREVIOUS, "Anterior", "previous"),
@@ -61,6 +66,23 @@ private val Actions = listOf(
 
 private val DialogShape = RoundedCornerShape(24.dp)
 private val ItemShape = RoundedCornerShape(12.dp)
+
+@Serializable
+internal data class DeckChromeTab(val url: String = "", val profile: String = "") {
+    fun valid(): Boolean {
+        if (profile.isBlank()) return false
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
+        if (uri.scheme?.lowercase() !in listOf("http", "https")) return false
+        if (uri.host.isNullOrBlank()) return false
+        if (uri.userInfo != null) return false
+        return true
+    }
+
+    companion object {
+        fun read(value: String?): DeckChromeTab =
+            runCatching { Json.decodeFromString<DeckChromeTab>(value.orEmpty()) }.getOrDefault(DeckChromeTab())
+    }
+}
 
 /** Em paisagem o teclado deixa pouco mais de 100 dp: nesse momento só o conteúdo rolável fica na tela. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -109,7 +131,7 @@ private fun ChoiceRow(label: String, selected: Boolean, icon: String? = null, on
         .background(if (selected) MesaColors.Green.copy(alpha = .28f) else Color.Transparent)
         .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        icon?.let { DeckIcons[it] }?.let { Icon(it, null, Modifier.size(20.dp), tint = MesaColors.Text) }
+        if (icon != null) DeckIcon(icon, Modifier.size(20.dp), MesaColors.Text)
         MesaText(label, 14, bold = selected)
     }
 }
@@ -128,52 +150,123 @@ internal fun DeckEditorDialog(
     var color by remember { mutableIntStateOf(initial?.color ?: 0xFFFFFF) }
     var opacity by remember { mutableFloatStateOf(initial?.opacity ?: .09f) }
     var hex by remember { mutableStateOf("%06X".format(color)) }
+    val initialTab = remember(initial) { DeckChromeTab.read(initial?.value) }
+    var chromeUrl by remember { mutableStateOf(initialTab.url) }
+    var profile by remember { mutableStateOf(initialTab.profile) }
+    var search by remember { mutableStateOf("") }
     // Nome e ícone acompanham a ação até a pessoa escolher os seus.
     var ownLabel by remember { mutableStateOf(initial != null) }
     var ownIcon by remember { mutableStateOf(initial != null) }
     val source = when (action) {
         DeckActionType.OPEN_APP -> "apps"
         DeckActionType.RUN_SHORTCUT -> "shortcuts"
+        DeckActionType.OPEN_CHROME_TAB -> "chrome_profiles"
+        DeckActionType.LOCATE_DEVICE -> "find_devices"
         else -> null
     }
-    val valid = label.isNotBlank() && (source == null || value.isNotBlank()) && hex.length == 6 && hex.toIntOrNull(16) != null
+    var options by remember(source) { mutableStateOf<List<DeckListItem>?>(null) }
+    var loading by remember(source) { mutableStateOf(false) }
+    LaunchedEffect(source, connected) {
+        if (source == null) return@LaunchedEffect
+        if (!connected) return@LaunchedEffect
+        loading = true
+        options = loadOptions(source)
+        loading = false
+    }
+    val chromeTab = DeckChromeTab(chromeUrl.trim(), profile)
+    val actionValue = if (action == DeckActionType.OPEN_CHROME_TAB) Json.encodeToString(DeckChromeTab.serializer(), chromeTab)
+        else value.trim().takeIf { source != null }
+    val hasTarget = when (action) {
+        DeckActionType.OPEN_CHROME_TAB -> chromeTab.valid()
+        else -> source == null || value.isNotBlank()
+    }
+    val valid = label.isNotBlank() && hasTarget && hex.length == 6 && hex.toIntOrNull(16) != null
 
     DeckDialog(820.dp, onDismiss, actions = {
         if (initial != null) DialogButton("Remover", color = MesaColors.Danger, onClick = onRemove)
         Spacer(Modifier.weight(1f))
         DialogButton("Cancelar", onClick = onDismiss)
         DialogButton("Salvar", primary = true, enabled = valid) {
-            onSave(DeckButton(label.trim(), icon, action, value.trim().takeIf { source != null }, confirm,
+            onSave(DeckButton(label.trim(), icon, action, actionValue, confirm,
                 color, opacity, initial?.takeIf { it.value == value && it.action == action }?.appIcon))
         }
     }) {
         if (!WindowInsets.isImeVisible) MesaText(if (initial == null) "Novo botão" else "Editar botão", 18, bold = true)
         Row(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 420.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Column(Modifier.weight(.8f).verticalScroll(rememberScrollState())) {
-                Actions.forEach { info ->
-                    ChoiceRow(info.label, info.type == action, info.icon) {
-                        if (info.type != action) value = ""
-                        action = info.type
-                        if (!ownIcon) icon = info.icon
-                        if (!ownLabel) label = if (info.type == DeckActionType.OPEN_APP || info.type == DeckActionType.RUN_SHORTCUT) "" else info.label
+            Column(Modifier.weight(.9f)) {
+                DeckField(search, { search = it }, "Pesquisar")
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(Actions.filter { it.label.contains(search.trim(), ignoreCase = true) }) { info ->
+                        ChoiceRow(info.label, info.type == action, info.icon) {
+                            if (info.type != action) {
+                                value = ""
+                                profile = ""
+                            }
+                            action = info.type
+                            if (!ownIcon) icon = info.icon
+                            if (!ownLabel) label = when (info.type) {
+                                DeckActionType.OPEN_APP, DeckActionType.RUN_SHORTCUT, DeckActionType.LOCATE_DEVICE -> ""
+                                else -> info.label
+                            }
+                        }
+                    }
+                    if (source != null) {
+                        item {
+                            MesaText(when (source) {
+                                "chrome_profiles" -> "Perfis do Chrome"
+                                "find_devices" -> "Dispositivos do Buscar"
+                                "apps" -> "Aplicativos do Mac"
+                                else -> "Atalhos do Mac"
+                            }, 13, MesaColors.Muted, modifier = Modifier.padding(8.dp))
+                        }
+                        if (loading) item { MesaText("Consultando o Mac…", 13, MesaColors.Muted) }
+                        items(options.orEmpty().filter { it.name.contains(search.trim(), ignoreCase = true) }, key = { "option:" + it.id }) { item ->
+                            val selected = if (action == DeckActionType.OPEN_CHROME_TAB) profile == item.id else value == item.id
+                            ChoiceRow(item.name, selected) {
+                                if (action == DeckActionType.OPEN_CHROME_TAB) profile = item.id else value = item.id
+                                if (!ownLabel) {
+                                    when (action) {
+                                        DeckActionType.OPEN_APP, DeckActionType.RUN_SHORTCUT -> label = item.name.take(24)
+                                        DeckActionType.LOCATE_DEVICE -> label = "Localizar ${item.name}".take(24)
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                        }
+                        if (!loading) {
+                            if (options.isNullOrEmpty()) item {
+                                MesaText("Conecte o Mac e verifique a disponibilidade da lista.", 12, MesaColors.Muted,
+                                    modifier = Modifier.padding(8.dp), lines = 3)
+                            }
+                        }
                     }
                 }
             }
             Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (source != null) OptionPicker(source, value, connected, loadOptions) { item ->
-                    value = item.id
-                    if (!ownLabel) label = item.name
+                if (action == DeckActionType.OPEN_CHROME_TAB) {
+                    DeckField(chromeUrl, { chromeUrl = it }, "URL da guia (https://…)",
+                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    MesaText("Perfil: ${options?.find { it.id == profile }?.name ?: "Selecione à esquerda"}", 13, MesaColors.Muted)
+                }
+                if (action == DeckActionType.LOCATE_DEVICE) {
+                    MesaText("Dispositivo: ${value.ifBlank { "Selecione à esquerda" }}", 13, MesaColors.Muted)
+                    MesaText("O Mac usará Acessibilidade para reproduzir o som no Buscar.", 12, MesaColors.Muted, lines = 3)
+                }
+                if (source == "apps" || source == "shortcuts") {
+                    if (options.isNullOrEmpty()) {
+                        DeckField(value, { value = it }, if (source == "apps") "Identificador do aplicativo" else "Nome do Atalho")
+                    }
                 }
                 DeckField(label, { label = it.take(24); ownLabel = it.isNotEmpty() }, "Nome")
                 if (action == DeckActionType.OPEN_APP) MesaText("O ícone do Mac é usado automaticamente.", 12, MesaColors.Muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DeckIcons.forEach { (key, image) ->
+                    (DeckBrandIcons.keys + DeckIcons.keys).forEach { key ->
                         Box(Modifier.size(44.dp).clip(ItemShape)
                             .background(if (icon == key) MesaColors.Green else MesaColors.Track.copy(alpha = .5f))
                             .clickable(role = Role.RadioButton) { icon = key; ownIcon = true }
                             .semantics { contentDescription = "Ícone $key" }, contentAlignment = Alignment.Center) {
-                            Icon(image, null, Modifier.size(22.dp), tint = if (icon == key) MesaColors.OnGreen else MesaColors.Text)
+                            DeckIcon(key, Modifier.size(22.dp), if (icon == key) MesaColors.OnGreen else MesaColors.Text)
                         }
                     }
                 }
@@ -197,42 +290,6 @@ internal fun DeckEditorDialog(
                     Switch(confirm, { confirm = it }, colors = SwitchDefaults.colors(
                         checkedTrackColor = MesaColors.Green, checkedThumbColor = MesaColors.OnGreen))
                 }
-            }
-        }
-    }
-}
-
-/** Lista vinda do Mac. Sem conexão, ainda dá para digitar. */
-@Composable
-private fun OptionPicker(source: String, value: String, connected: Boolean,
-                         load: suspend (String) -> List<DeckListItem>?, onPick: (DeckListItem) -> Unit) {
-    var options by remember(source) { mutableStateOf<List<DeckListItem>?>(null) }
-    var loading by remember(source) { mutableStateOf(connected) }
-    var filter by remember(source) { mutableStateOf("") }
-    LaunchedEffect(source, connected) {
-        if (!connected) { loading = false; return@LaunchedEffect }
-        loading = true
-        options = load(source) ?: options
-        loading = false
-    }
-    val apps = source == "apps"
-    val list = options
-    when {
-        loading -> MesaText("Consultando o Mac…", 13, MesaColors.Muted)
-        list.isNullOrEmpty() -> {
-            DeckField(value, { onPick(DeckListItem(it, if (apps) "" else it.take(24))) },
-                if (apps) "Identificador (ex.: com.apple.Safari)" else "Nome do Atalho")
-            MesaText(when {
-                !connected -> "Conecte o Mac para escolher em uma lista."
-                apps -> "O Mac não enviou a lista de aplicativos."
-                else -> "Nenhum Atalho disponível no Mac."
-            }, 12, MesaColors.Muted, lines = 2)
-        }
-        else -> {
-            if (list.size > 8) DeckField(filter, { filter = it }, if (apps) "Buscar aplicativo" else "Buscar Atalho")
-            val shown = list.filter { it.name.contains(filter.trim(), ignoreCase = true) }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 180.dp).clip(ItemShape).background(Color.Black.copy(alpha = .25f))) {
-                items(shown, key = { it.id }) { ChoiceRow(it.name, it.id == value) { onPick(it) } }
             }
         }
     }

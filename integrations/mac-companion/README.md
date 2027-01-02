@@ -28,6 +28,12 @@ O código vale por 2 minutos, para um único tablet, e é cancelado após 5 tent
 | Abrir e alternar aplicativos, volume, mudo | Nenhuma |
 | Play/Pause, próxima, anterior, bloquear | Acessibilidade |
 | Executar Atalhos | Opção **Permitir executar Atalhos**; cada Atalho pode pedir as suas |
+| Localizar dispositivo | Acessibilidade para selecionar o dispositivo e reproduzir o som no Buscar |
+
+Para abrir uma guia, crie um botão **Abrir guia no Chrome**, escolha o perfil e informe uma URL HTTP ou HTTPS. Os nomes dos perfis vêm do Chrome instalado no Mac.
+
+Para localizar um iPhone, crie um botão **Localizar dispositivo** e selecione o nome na lista do Buscar. O Lumi Deck abre o Buscar e usa seus controles de Acessibilidade. A lista depende do idioma português ou inglês e da interface disponível na versão do macOS.
+Ao tocar em um botão antigo que executa o Atalho **Localizar iPhone**, o editor abre para escolher e salvar o dispositivo.
 
 O firewall do macOS precisa aceitar conexões para o Lumi Deck (porta TCP 47800).
 

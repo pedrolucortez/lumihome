@@ -42,6 +42,8 @@ final class MacActions {
         case .switchApp: open(bundleId: previousApp.flatMap { $0.isTerminated ? nil : $0.bundleIdentifier },
                               missing: "Ainda não há um aplicativo anterior.", completion: completion)
         case .runShortcut: run(shortcut: value ?? "", completion: completion)
+        case .openChromeTab: completion(ChromeTabs.open(value))
+        case .locateDevice: FindMyControl.locate(name: value ?? "", completion: completion)
         }
     }
 

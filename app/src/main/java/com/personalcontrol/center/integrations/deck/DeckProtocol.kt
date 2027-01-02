@@ -39,6 +39,8 @@ enum class DeckActionType {
     @SerialName("lock") LOCK,
     @SerialName("switch_app") SWITCH_APP,
     @SerialName("run_shortcut") RUN_SHORTCUT,
+    @SerialName("open_chrome_tab") OPEN_CHROME_TAB,
+    @SerialName("locate_device") LOCATE_DEVICE,
 }
 
 @Serializable

@@ -153,6 +153,8 @@ final class CompanionModel: ObservableObject, DeckHost {
         }
         switch what {
         case "apps": actions.installedApps(completion: completion)
+        case "chrome_profiles": completion(ChromeTabs.profiles())
+        case "find_devices": FindMyControl.devices(completion: completion)
         case "shortcuts" where shortcutsAllowed: actions.shortcuts(completion: completion)
         default: completion([])
         }

@@ -25,7 +25,12 @@ data class DeckButton(
     val color: Int = 0xFFFFFF,
     val opacity: Float = 0.09f,
     val appIcon: String? = null,
-)
+) {
+    fun needsDeviceSelection(): Boolean {
+        if (action != DeckActionType.RUN_SHORTCUT) return false
+        return value?.trim()?.equals("Localizar iPhone", ignoreCase = true) == true
+    }
+}
 
 /** Páginas de 8 posições fixas (4 × 2); null é uma posição vazia. */
 @Serializable
